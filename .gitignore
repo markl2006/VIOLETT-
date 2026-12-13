@@ -1,0 +1,50 @@
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+credentials/
+
+# Personal and runtime data
+data/
+runtime/
+user-data/
+personal/
+vaults/
+uploads/
+backups/
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+# Model weights and caches
+models/
+model-cache/
+*.gguf
+*.safetensors
+*.pt
+*.pth
+
+# Python
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+
+# Node / frontend
+node_modules/
+dist/
+build/
+.next/
+coverage/
+
+# System / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
