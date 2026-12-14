@@ -1,0 +1,184 @@
+{
+  "schema_version": 1,
+  "snapshot_date": "2026-12-14",
+  "source_git_commit": "38dbf4ae11972135a32b1dce85828065f1cb0a22",
+  "source_self_version": "commit #76 (2026-08-03)",
+  "source_location": "~/iris",
+  "history_imported": false,
+  "scope": "Fresh source snapshot; private runtime data excluded. Paths and identifying examples sanitized as documented in MIGRATION.md.",
+  "manifest_excludes_itself": true,
+  "files": [
+    {
+      "path": ".env.example",
+      "sha256": "eca60dbead1649f3eb9287fdba79cbcc128a9b26a83e175d79c4415e240492cc",
+      "bytes": 36,
+      "source_path": ".env.example",
+      "source_sha256": "eca60dbead1649f3eb9287fdba79cbcc128a9b26a83e175d79c4415e240492cc",
+      "byte_identical_to_original": true
+    },
+    {
+      "path": ".gitignore",
+      "sha256": "14bcf50231234c17790e64d1dceecb39c0e49da1d210aaa7ceea15344f0daa46",
+      "bytes": 382,
+      "source_path": ".gitignore",
+      "source_sha256": "b968ef21e3578ee5883c4a09fb4761da1cecfe43c8821340396bf06ea159a892",
+      "byte_identical_to_original": false
+    },
+    {
+      "path": "ARCHITECTURE.md",
+      "sha256": "3bf738cb3b68a25f2bee2758539b0bcc5b5e9b8911691df14be1e67ad8cc28c9",
+      "bytes": 155104,
+      "source_path": "ARCHITECTURE.md",
+      "source_sha256": "19c6e282f386b0c8b76bb5cee7e820700428ca9f1c73206e756df111ab16e15b",
+      "byte_identical_to_original": false
+    },
+    {
+      "path": "BUILD_SPEC_64-67.md",
+      "sha256": "3b1d6a83b1d5de7becb73cedb2d75fd7916a48bb03f1dcbb6d9585bd8b094e33",
+      "bytes": 19743,
+      "source_path": "BUILD_SPEC_64-67.md",
+      "source_sha256": "3b1d6a83b1d5de7becb73cedb2d75fd7916a48bb03f1dcbb6d9585bd8b094e33",
+      "byte_identical_to_original": true
+    },
+    {
+      "path": "FOR_CLAUDE.md",
+      "sha256": "f318021fb3cd20be573d5dd86805d81281fb372a8984402ea6078a9080947f75",
+      "bytes": 5907,
+      "source_path": "FOR_CLAUDE.md",
+      "source_sha256": "d7916388765ad9c1da73878cd750b96bc1700a3b3f2f89fe11ca527806b95af0",
+      "byte_identical_to_original": false
+    },
+    {
+      "path": "MIGRATION.md",
+      "sha256": "848acd2912556d3ee75ef96222bd1f6aa555f22ba4e1dba49bd5be2bc355b14c",
+      "bytes": 6953,
+      "archive_documentation": true
+    },
+    {
+      "path": "README.md",
+      "sha256": "b1a47852959ee07de1512de438c348a3fd39aee323977a595301e61e2e609a96",
+      "bytes": 2941,
+      "archive_documentation": true
+    },
+    {
+      "path": "README.original.md",
+      "sha256": "28ebaf02e8bfda93605ccbc8e20936048cbd85bae5ed6d49180b53fef8244129",
+      "bytes": 16895,
+      "source_path": "README.md",
+      "source_sha256": "28ebaf02e8bfda93605ccbc8e20936048cbd85bae5ed6d49180b53fef8244129",
+      "byte_identical_to_original": true
+    },
+    {
+      "path": "ROADMAP.md",
+      "sha256": "d95d998fa84cef8716e3ae0bb2e042761ec06aaa5080ea935eb2bf8cb6c3985f",
+      "bytes": 9777,
+      "source_path": "ROADMAP.md",
+      "source_sha256": "d95d998fa84cef8716e3ae0bb2e042761ec06aaa5080ea935eb2bf8cb6c3985f",
+      "byte_identical_to_original": true
+    },
+    {
+      "path": "STATE.md",
+      "sha256": "9d9a9e042b247b21d9aa6df504afe39c2e85ea2096d08eaf2fb20e7025cab435",
+      "bytes": 10899,
+      "source_path": "STATE.md",
+      "source_sha256": "9d9a9e042b247b21d9aa6df504afe39c2e85ea2096d08eaf2fb20e7025cab435",
+      "byte_identical_to_original": true
+    },
+    {
+      "path": "com.mark.iris.check.plist",
+      "sha256": "3987e2031b57b1a9d2b2fee464a3a6b1f9b97b140f3d743b3d9cf722cc29e796",
+      "bytes": 793,
+      "source_path": "com.mark.iris.check.plist",
+      "source_sha256": "acdc38b1b1f1be834f061c7717acfbd392299541fd4829055e67540ac2dbd654",
+      "byte_identical_to_original": false
+    },
+    {
+      "path": "com.mark.iris.learn.plist",
+      "sha256": "f6d72f88b590658b292ef921344cc1dd65515ec10752b47e65d421f370f14754",
+      "bytes": 904,
+      "source_path": "com.mark.iris.learn.plist",
+      "source_sha256": "b856f77ce06102114cea483fa637d83127d761e170cdcd4e6bb60fa37294e8b1",
+      "byte_identical_to_original": false
+    },
+    {
+      "path": "com.mark.iris.think.plist",
+      "sha256": "5c0dae1758f2557a3756c8af693dec4b83f48eb25878ca01c4cadba5806614b5",
+      "bytes": 792,
+      "source_path": "com.mark.iris.think.plist",
+      "source_sha256": "71c5532004dd1f782a7dcf86158cfd98b5fc26c9786004efc0b01ca485c3bc18",
+      "byte_identical_to_original": false
+    },
+    {
+      "path": "iris_branding/irisbrandingv1/IrisTemplate.svg",
+      "sha256": "72d7e9772c90957c79a74a1828f52270079dc9e5cd4a55c29df872c387b70d06",
+      "bytes": 11850,
+      "source_path": "iris_branding/irisbrandingv1/IrisTemplate.svg",
+      "source_sha256": "72d7e9772c90957c79a74a1828f52270079dc9e5cd4a55c29df872c387b70d06",
+      "byte_identical_to_original": true
+    },
+    {
+      "path": "iris_branding/irisbrandingv1/contact_sheet.html",
+      "sha256": "e8bbb53b604ab22af90ea806971fdd95e5246b26605157807572d009b08352c1",
+      "bytes": 372254,
+      "source_path": "iris_branding/irisbrandingv1/contact_sheet.html",
+      "source_sha256": "e8bbb53b604ab22af90ea806971fdd95e5246b26605157807572d009b08352c1",
+      "byte_identical_to_original": true
+    },
+    {
+      "path": "iris_branding/irisbrandingv1/iris-compact.svg",
+      "sha256": "48f7468c9d7ac6ebe011bb51f876da660bec08092209dcd6b06743b246c9a205",
+      "bytes": 11844,
+      "source_path": "iris_branding/irisbrandingv1/iris-compact.svg",
+      "source_sha256": "48f7468c9d7ac6ebe011bb51f876da660bec08092209dcd6b06743b246c9a205",
+      "byte_identical_to_original": true
+    },
+    {
+      "path": "iris_branding/irisbrandingv1/iris-master.svg",
+      "sha256": "3fd88969cff38f2df588135e2dee2fc26110c54aa8c150f8453beb89012438e5",
+      "bytes": 19935,
+      "source_path": "iris_branding/irisbrandingv1/iris-master.svg",
+      "source_sha256": "3fd88969cff38f2df588135e2dee2fc26110c54aa8c150f8453beb89012438e5",
+      "byte_identical_to_original": true
+    },
+    {
+      "path": "iris_branding/irisbrandingv1/iris_logo.py",
+      "sha256": "64f1c8f9ffdbe9d1a67a1258a63fabbf8751e390057f7d8ba39351ac5191398c",
+      "bytes": 22752,
+      "source_path": "iris_branding/irisbrandingv1/iris_logo.py",
+      "source_sha256": "64f1c8f9ffdbe9d1a67a1258a63fabbf8751e390057f7d8ba39351ac5191398c",
+      "byte_identical_to_original": true
+    },
+    {
+      "path": "main.py",
+      "sha256": "df0d9a1f7a45f5c29d4d88e6d25d8d46a15ee2953eaa9832d71cca1734acc71b",
+      "bytes": 395151,
+      "source_path": "main.py",
+      "source_sha256": "346febe29e57c29d718b79e2f66cd4df3484f5c2e86664fd96c4fc5d775972e1",
+      "byte_identical_to_original": false
+    },
+    {
+      "path": "requirements-dev.txt",
+      "sha256": "8004a972c3d5c274d8c808e8d8afe03b9aca8af8eebf3df4298f114d8008b754",
+      "bytes": 7,
+      "source_path": "requirements-dev.txt",
+      "source_sha256": "8004a972c3d5c274d8c808e8d8afe03b9aca8af8eebf3df4298f114d8008b754",
+      "byte_identical_to_original": true
+    },
+    {
+      "path": "requirements.txt",
+      "sha256": "7e20c18a8d41e6126ef324d9315f37549d1625feef451d8f5be82011a9234379",
+      "bytes": 10,
+      "source_path": "requirements.txt",
+      "source_sha256": "7e20c18a8d41e6126ef324d9315f37549d1625feef451d8f5be82011a9234379",
+      "byte_identical_to_original": true
+    },
+    {
+      "path": "test_main.py",
+      "sha256": "1d7ee9680dc77503a7ba3c7c515c5778c383a89100089e2040e782606a7e5ed6",
+      "bytes": 216740,
+      "source_path": "test_main.py",
+      "source_sha256": "ba7d0e42016330f8c99ae167a306169b405d034980066d9144d76c8097a8bdf0",
+      "byte_identical_to_original": false
+    }
+  ]
+}
