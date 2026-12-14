@@ -1,0 +1,241 @@
+{
+  "coverage": "L and R are anatomical sides. Both means simultaneously. Record separate timeline frames for each case and the actual angles achieved. Stop where the silhouette or joint loses anatomical plausibility.",
+  "required_views": [
+    "front",
+    "left",
+    "rear",
+    "right",
+    "three_quarter"
+  ],
+  "required_modes": [
+    "shaded",
+    "clay",
+    "wire"
+  ],
+  "closeups": [
+    "left shoulder and axilla",
+    "right shoulder and axilla",
+    "left elbow",
+    "right elbow",
+    "left wrist and all five digits",
+    "right wrist and all five digits"
+  ],
+  "tests": [
+    {
+      "case": "neutral",
+      "sides": [
+        ""
+      ],
+      "target": "Neutral A-pose",
+      "review": "Smooth collar, deltoid and armpit with independently readable fingers."
+    },
+    {
+      "case": "arms-down",
+      "sides": [
+        ""
+      ],
+      "target": "Natural arms down",
+      "review": "Check for pinching, gaps, collapse and unresolved hand-to-thigh contact."
+    },
+    {
+      "case": "lateral-45",
+      "sides": [
+        ".L",
+        ".R",
+        ".Both"
+      ],
+      "target": "Lateral raise 45°",
+      "review": "Check clavicle/scapular motion, deltoid volume, armpit and clearance."
+    },
+    {
+      "case": "lateral-90",
+      "sides": [
+        ".L",
+        ".R",
+        ".Both"
+      ],
+      "target": "Lateral raise 90°",
+      "review": "Check clavicle/scapular motion, deltoid volume, armpit and clearance."
+    },
+    {
+      "case": "lateral-135",
+      "sides": [
+        ".L",
+        ".R",
+        ".Both"
+      ],
+      "target": "Lateral raise 135°",
+      "review": "Check clavicle/scapular motion, deltoid volume, armpit and clearance."
+    },
+    {
+      "case": "forward-45",
+      "sides": [
+        ".L",
+        ".R",
+        ".Both"
+      ],
+      "target": "Forward reach 45°",
+      "review": "Inspect shoulder volume, upper arm orientation and hand position."
+    },
+    {
+      "case": "forward-90",
+      "sides": [
+        ".L",
+        ".R",
+        ".Both"
+      ],
+      "target": "Forward reach 90°",
+      "review": "Inspect shoulder volume, upper arm orientation and hand position."
+    },
+    {
+      "case": "overhead",
+      "sides": [
+        ".L",
+        ".R",
+        ".Both"
+      ],
+      "target": "Comfortable overhead reach",
+      "review": "Check scapular elevation, shoulder contour, clearance and natural limits."
+    },
+    {
+      "case": "elbow-30",
+      "sides": [
+        ".L",
+        ".R",
+        ".Both"
+      ],
+      "target": "Elbow flexion 30°",
+      "review": "Check hinge alignment and preserve elbow volume and forearm shape."
+    },
+    {
+      "case": "elbow-60",
+      "sides": [
+        ".L",
+        ".R",
+        ".Both"
+      ],
+      "target": "Elbow flexion 60°",
+      "review": "Check hinge alignment and preserve elbow volume and forearm shape."
+    },
+    {
+      "case": "elbow-90",
+      "sides": [
+        ".L",
+        ".R",
+        ".Both"
+      ],
+      "target": "Elbow flexion 90°",
+      "review": "Check hinge alignment and preserve elbow volume and forearm shape."
+    },
+    {
+      "case": "elbow-120",
+      "sides": [
+        ".L",
+        ".R",
+        ".Both"
+      ],
+      "target": "Elbow flexion 120°",
+      "review": "Check hinge alignment and preserve elbow volume and forearm shape."
+    },
+    {
+      "case": "twist-pronation",
+      "sides": [
+        ".L",
+        ".R",
+        ".Both"
+      ],
+      "target": "Forearm pronation 45°",
+      "review": "Check distributed twist, wrist contour and material continuity."
+    },
+    {
+      "case": "twist-supination",
+      "sides": [
+        ".L",
+        ".R",
+        ".Both"
+      ],
+      "target": "Forearm supination 45°",
+      "review": "Check distributed twist and readable palm without corkscrewing."
+    },
+    {
+      "case": "wrist-flex",
+      "sides": [
+        ".L",
+        ".R",
+        ".Both"
+      ],
+      "target": "Wrist flexion about 30°",
+      "review": "Check crease and natural wrist contour."
+    },
+    {
+      "case": "wrist-extend",
+      "sides": [
+        ".L",
+        ".R",
+        ".Both"
+      ],
+      "target": "Wrist extension about 30°",
+      "review": "Check crease and consistent wrist volume."
+    },
+    {
+      "case": "fingers-open",
+      "sides": [
+        ".L",
+        ".R",
+        ".Both"
+      ],
+      "target": "open",
+      "review": "Review five individually coherent digits, including thumb opposition, silhouette, and crossings."
+    },
+    {
+      "case": "fingers-gentle-curl",
+      "sides": [
+        ".L",
+        ".R",
+        ".Both"
+      ],
+      "target": "gentle curl",
+      "review": "Review five individually coherent digits, including thumb opposition, silhouette, and crossings."
+    },
+    {
+      "case": "fingers-relaxed-fist",
+      "sides": [
+        ".L",
+        ".R",
+        ".Both"
+      ],
+      "target": "relaxed fist",
+      "review": "Review five individually coherent digits, including thumb opposition, silhouette, and crossings."
+    },
+    {
+      "case": "fingers-point",
+      "sides": [
+        ".L",
+        ".R",
+        ".Both"
+      ],
+      "target": "point",
+      "review": "Review five individually coherent digits, including thumb opposition, silhouette, and crossings."
+    },
+    {
+      "case": "palm-up-thinking",
+      "sides": [
+        ".L",
+        ".R",
+        ".Both"
+      ],
+      "target": "Palm-up thinking",
+      "review": "Review deliberate gaze and palm, with face and torso clearance."
+    },
+    {
+      "case": "outward-speaking",
+      "sides": [
+        ".L",
+        ".R",
+        ".Both"
+      ],
+      "target": "Outward speaking gesture",
+      "review": "Review shoulder and hand clearance, follow-through and intentional silhouette."
+    }
+  ]
+}

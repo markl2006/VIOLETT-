@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta name="violett-hub" content="">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>VIOLETT G2 — Even Realities HUD</title>
+    <style>
+        :root {
+            --g2-green: #00ff66;
+            --g2-green-glow: rgba(0, 255, 102, 0.45);
+            --g2-dim: #008f3a;
+            --bg: #000000;
+            --card: #0a0d0a;
+            --border: #142817;
+            --text: #e0f2e3;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", Roboto, sans-serif;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            padding: 16px;
+            justify-content: space-between;
+        }
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 12px;
+        }
+        .brand {
+            font-size: 16px;
+            font-weight: 700;
+            color: var(--g2-green);
+            letter-spacing: 1px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .dot {
+            width: 8px;
+            height: 8px;
+            background: var(--g2-green);
+            border-radius: 50%;
+            box-shadow: 0 0 8px var(--g2-green);
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
+
+        /* G2 HUD Waveguide Display Simulator */
+        .hud-container {
+            position: relative;
+            background: #020703;
+            border: 2px solid var(--g2-dim);
+            border-radius: 12px;
+            width: 100%;
+            aspect-ratio: 576 / 288;
+            max-height: 220px;
+            margin: 20px 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            box-shadow: 0 0 25px rgba(0, 255, 102, 0.15), inset 0 0 15px rgba(0, 255, 102, 0.1);
+        }
+        .hud-tag {
+            font-family: "JetBrains Mono", Consolas, monospace;
+            font-size: 11px;
+            color: var(--g2-dim);
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            display: flex;
+            justify-content: space-between;
+        }
+        .hud-display-text {
+            font-family: "JetBrains Mono", monospace;
+            font-size: 18px;
+            line-height: 1.4;
+            font-weight: 700;
+            color: var(--g2-green);
+            text-shadow: 0 0 10px var(--g2-green-glow);
+            text-transform: uppercase;
+            word-break: break-word;
+        }
+        .hud-slide-indicator {
+            font-size: 11px;
+            color: var(--g2-dim);
+            text-align: right;
+            font-family: monospace;
+        }
+
+        /* Controls */
+        .controls-area {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .btn-talk {
+            background: var(--g2-green);
+            color: #000;
+            font-weight: 700;
+            font-size: 16px;
+            padding: 16px;
+            border-radius: 12px;
+            border: none;
+            cursor: pointer;
+            box-shadow: 0 0 20px var(--g2-green-glow);
+            transition: all 0.2s;
+        }
+        .btn-talk:active { transform: scale(0.98); }
+        .btn-talk.active {
+            background: #ef4444;
+            color: #fff;
+            box-shadow: 0 0 20px rgba(239, 68, 68, 0.5);
+        }
+
+        .btn-ring {
+            background: #0f1a11;
+            border: 1px solid var(--g2-dim);
+            color: var(--g2-green);
+            font-weight: 600;
+            font-size: 14px;
+            padding: 14px;
+            border-radius: 12px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .status-pill {
+            font-size: 12px;
+            color: #8b949e;
+            text-align: center;
+            margin-top: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="brand">
+            <div class="dot" id="live-dot"></div>
+            <span>VIOLETT · G2</span>
+        </div>
+        <div style="font-size: 12px; color: var(--g2-dim);" id="battery-status">HUD preview</div>
+    </div>
+
+    <div class="hud-container">
+        <div class="hud-tag"><span>Violett HUD</span></div>
+        <div class="hud-display-text" id="hud-text" aria-live="polite">Ready</div>
+        <div class="hud-slide-indicator" id="slide-num">1 / 1</div>
+    </div>
+    <div class="controls-area">
+        <form id="ask-form">
+            <input id="question" aria-label="Ask Violett" placeholder="Ask Violett" maxlength="600" required>
+            <button class="btn-ring" type="submit">Send to HUD</button>
+        </form>
+        <button class="btn-ring" id="prev">Previous</button>
+        <button class="btn-ring" id="next">Next</button>
+        <button class="btn-talk" id="connect">Connect Even Hub</button>
+        <button class="btn-ring" id="mic" hidden>Start glasses microphone</button>
+        <div class="status-pill" id="conn-status" role="status">Browser HUD preview</div>
+        <a id="phone-dashboard" href="/phone">Open voice dashboard</a>
+    </div>
+
+    <script type="module">
+        const hud = document.getElementById('hud-text');
+        const indicator = document.getElementById('slide-num');
+        const status = document.getElementById('conn-status');
+        const micButton = document.getElementById('mic');
+        const packagedHub = document.querySelector('meta[name="violett-hub"]').content;
+        const hub = new URL(packagedHub || location.origin);
+        document.getElementById('phone-dashboard').href = new URL('/phone', hub);
+        let ws, connecting, bridge, sdk;
+        let recording = false;
+        let micChanging = false;
+        let receivingReply = false;
+        let words = [];
+        let slide = 0;
+
+        function display(message) {
+            hud.textContent = message;
+            if (bridge) {
+                bridge.textContainerUpgrade({containerID: 1, containerName: 'violett', content: message})
+                    .catch(() => { status.textContent = 'Glasses display unavailable.'; });
+            }
+        }
+
+        function paginate(offset = 0) {
+            const total = Math.max(1, Math.ceil(words.length / 12));
+            slide = Math.max(0, Math.min(total - 1, slide + offset));
+            indicator.textContent = `${slide + 1} / ${total}`;
+            display(words.slice(slide * 12, (slide + 1) * 12).join(' ') || 'Ready');
+        }
+
+        function connectHub() {
+            if (connecting) return connecting;
+            if (ws?.readyState === WebSocket.OPEN) return Promise.resolve();
+            const endpoint = new URL('/ws/audio?engine=local&view=hud', hub);
+            endpoint.protocol = hub.protocol === 'https:' ? 'wss:' : 'ws:';
+            const socket = new WebSocket(endpoint);
+            ws = socket;
+            connecting = new Promise((resolve, reject) => {
+                const timeout = setTimeout(() => socket.close(), 12000);
+                socket.onmessage = ({data}) => {
+                    const message = JSON.parse(data);
+                    if (message.type === 'ready') {
+                        clearTimeout(timeout);
+                        connecting = null;
+                        status.textContent = 'Connected to the local hub';
+                        resolve();
+                    } else if (message.type === 'text' && ['violett', 'assistant'].includes(message.role.toLowerCase())) {
+                        if (!receivingReply) {
+                            words = [];
+                            slide = 0;
+                        }
+                        receivingReply = true;
+                        words.push(...message.content.trim().split(/\s+/));
+                        paginate();
+                    } else if (message.type === 'status' && message.state === 'listening') {
+                        receivingReply = false;
+                    } else if (message.type === 'status' && message.state === 'error') {
+                        status.textContent = message.message;
+                    }
+                };
+                socket.onclose = () => {
+                    clearTimeout(timeout);
+                    ws = null;
+                    connecting = null;
+                    status.textContent = 'Disconnected from the local hub';
+                    if (recording) stopMicrophone().catch(() => {});
+                    reject(new Error('Could not connect to Violett.'));
+                };
+            });
+            return connecting;
+        }
+
+        async function stopMicrophone() {
+            recording = false;
+            micButton.textContent = 'Start glasses microphone';
+            if (ws?.readyState === WebSocket.OPEN) ws.send(new Uint8Array(16000));
+            await bridge.audioControl(false);
+        }
+
+        async function toggleMicrophone() {
+            if (micChanging) return;
+            micChanging = true;
+            try {
+                if (recording) {
+                    await stopMicrophone();
+                } else {
+                    await connectHub();
+                    recording = await bridge.audioControl(true, sdk.AudioInputSource.Glasses);
+                    if (!recording) throw new Error('Microphone access was declined.');
+                    micButton.textContent = 'Stop glasses microphone';
+                    status.textContent = 'Listening through the glasses';
+                }
+            } catch (error) {
+                status.textContent = error.message;
+            } finally {
+                micChanging = false;
+            }
+        }
+
+        document.getElementById('connect').onclick = async (event) => {
+            const button = event.currentTarget;
+            button.disabled = true;
+            try {
+                sdk = await import(packagedHub ? './sdk.js' : '/g2/sdk.js');
+                const candidate = await sdk.waitForEvenAppBridge();
+                const result = await candidate.createStartUpPageContainer({
+                    containerTotalNum: 1,
+                    textObject: [{xPosition: 0, yPosition: 0, width: 576, height: 288,
+                        containerID: 1, containerName: 'violett', content: 'Violett ready',
+                        isEventCapture: 1}],
+                });
+                if (result !== sdk.StartUpPageCreateResult.success) throw new Error('Glasses page unavailable.');
+                bridge = candidate;
+                bridge.onEvenHubEvent((event) => {
+                    if (event.audioEvent?.audioPcm && recording && ws?.readyState === WebSocket.OPEN) {
+                        ws.send(event.audioEvent.audioPcm);
+                    }
+                    const system = event.sysEvent;
+                    const gesture = system?.eventType ?? event.textEvent?.eventType;
+                    if (gesture === sdk.OsEventTypeList.CLICK_EVENT &&
+                        (event.textEvent || system?.eventSource === sdk.EventSourceType.TOUCH_EVENT_FROM_RING)) {
+                        toggleMicrophone();
+                    } else if (recording && [
+                        sdk.OsEventTypeList.FOREGROUND_EXIT_EVENT,
+                        sdk.OsEventTypeList.SYSTEM_EXIT_EVENT,
+                        sdk.OsEventTypeList.ABNORMAL_EXIT_EVENT
+                    ].includes(gesture)) {
+                        stopMicrophone().catch(() => {});
+                    } else if (gesture === sdk.OsEventTypeList.SCROLL_TOP_EVENT) {
+                        paginate(-1);
+                    } else if (gesture === sdk.OsEventTypeList.SCROLL_BOTTOM_EVENT) {
+                        paginate(1);
+                    }
+                });
+                micButton.hidden = false;
+                button.hidden = true;
+                status.textContent = 'Even Hub connected. Tap R1 to toggle recording.';
+            } catch (error) {
+                status.textContent = 'Open this page in Even Hub Prototype Mode to connect the glasses.';
+            } finally {
+                button.disabled = false;
+            }
+        };
+        micButton.onclick = toggleMicrophone;
+        document.getElementById('prev').onclick = () => paginate(-1);
+        document.getElementById('next').onclick = () => paginate(1);
+        document.getElementById('ask-form').onsubmit = async (event) => {
+            event.preventDefault();
+            const input = document.getElementById('question');
+            const prompt = input.value.trim();
+            if (!prompt) return;
+            try {
+                await connectHub();
+                ws.send(JSON.stringify({type: 'text_prompt', text: prompt, mute_speech: true}));
+                input.value = '';
+            } catch (error) {
+                status.textContent = error.message;
+            }
+        };
+        window.addEventListener('pagehide', () => {
+            if (recording) bridge.audioControl(false).catch(() => {});
+            ws?.close();
+        });
+    </script>
+</body>
+</html>

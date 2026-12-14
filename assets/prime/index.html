@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#151419">
+    <title>VIOLETT</title>
+    <link rel="icon" href="/prime-assets/icon.svg" type="image/svg+xml">
+    <link rel="manifest" href="/prime-assets/manifest.webmanifest">
+    <link rel="stylesheet" href="/prime-assets/styles.css">
+    <script type="module" src="/prime-assets/app.js"></script>
+</head>
+<body>
+    <svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <symbol id="icon-panel" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M9 5v14"/></symbol>
+        <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+        <symbol id="icon-chat" viewBox="0 0 24 24"><path d="M7 18H5l1.2-3.6A6.8 6.8 0 0 1 5 10.5C5 7 8.1 4 12 4s7 3 7 6.5-3.1 6.5-7 6.5a7.7 7.7 0 0 1-2.3-.35L7 18z"/></symbol>
+        <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M12 18V6m-5 5 5-5 5 5"/></symbol>
+        <symbol id="icon-right" viewBox="0 0 24 24"><path d="M6 12h12m-5-5 5 5-5 5"/></symbol>
+        <symbol id="icon-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1"/></symbol>
+        <symbol id="icon-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></symbol>
+        <symbol id="icon-sound" viewBox="0 0 24 24"><path d="m12 5-5 4H4v6h3l5 4V5zm4 4a4.3 4.3 0 0 1 0 6m2.5-8.5a7.8 7.8 0 0 1 0 11"/></symbol>
+        <symbol id="icon-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M15 5H7a2 2 0 0 0-2 2v8"/></symbol>
+        <symbol id="icon-check" viewBox="0 0 24 24"><path d="m6 12 4 4 8-8"/></symbol>
+        <symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+        <symbol id="icon-devices" viewBox="0 0 24 24"><rect x="3" y="5" width="13" height="11" rx="2"/><path d="M7 20h5"/><rect x="14" y="10" width="7" height="11" rx="1.5"/></symbol>
+    </svg>
+
+    <header class="topbar">
+        <div class="topbar-start">
+            <button class="icon-button history-toggle" id="history-toggle" aria-label="Toggle conversation history" aria-expanded="false" aria-controls="history" type="button">
+                <svg class="icon" aria-hidden="true"><use href="#icon-panel"/></svg>
+            </button>
+            <div class="brand">
+                <span>VIOLETT</span>
+                <span class="waveform" id="waveform" data-state="offline" aria-hidden="true">
+                    <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+                </span>
+            </div>
+        </div>
+        <div class="topbar-end">
+            <div class="gpu-panel" id="gpu-panel" hidden>
+                <span id="gpu-status" class="gpu-status" role="status"></span>
+                <button class="secondary-button gpu-toggle" id="gpu-toggle" type="button" aria-describedby="gpu-status">Pause GPU</button>
+            </div>
+            <button class="connection" id="connection" type="button" aria-haspopup="dialog" title="Connection and devices">
+                <span class="connection-dot" id="connection-dot" data-state="offline" aria-hidden="true"></span>
+                <span id="connection-label" aria-live="polite">Connecting</span>
+            </button>
+        </div>
+    </header>
+
+    <main class="access" id="access" hidden>
+        <form id="access-form" class="access-form">
+            <h1 id="access-heading">Connect this browser</h1>
+            <p id="access-description"></p>
+            <label for="device-name">Device name</label>
+            <input type="text" id="device-name" maxlength="64" autocomplete="off" required placeholder="e.g. My Mac">
+            <div id="pairing-field">
+                <label for="pairing-code">Pairing code</label>
+                <input type="text" id="pairing-code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="128">
+            </div>
+            <p id="access-error" role="alert" class="form-error" hidden></p>
+            <button type="submit" id="access-submit" class="primary-button">Connect <svg class="icon" aria-hidden="true"><use href="#icon-right"/></svg></button>
+        </form>
+    </main>
+
+    <div class="shell" id="shell" hidden>
+        <button class="history-backdrop" id="history-backdrop" aria-label="Close history" type="button" hidden></button>
+        <aside class="history" id="history" aria-label="Conversation history">
+            <button class="new-chat" id="new-chat" type="button">
+                <svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>
+                New conversation
+            </button>
+            <div class="history-content">
+                <h2 class="history-heading">History</h2>
+                <nav id="conversation-list" aria-label="Conversations"></nav>
+                <p id="empty-history" class="empty-history" hidden>No conversations yet.</p>
+            </div>
+            <div class="history-footer">
+                <button type="button" class="device-button" id="device-button" aria-haspopup="dialog">
+                    <svg class="icon" aria-hidden="true"><use href="#icon-devices"/></svg>
+                    <span id="device-label">Devices</span>
+                </button>
+            </div>
+        </aside>
+
+        <main class="workspace" id="workspace" aria-label="Conversation">
+            <div class="scrollpane" id="scrollpane" tabindex="0" aria-label="Messages">
+                <div class="thread">
+                    <section class="empty-state" id="empty-state">
+                        <h1 id="empty-heading">Start a conversation</h1>
+                        <p id="empty-description">Type a message or use your microphone.</p>
+                    </section>
+                    <section class="message-list" id="messages" aria-label="Conversation messages" hidden></section>
+                </div>
+            </div>
+
+            <div class="composer-region">
+                <div class="composer-inner">
+                    <button type="button" class="jump-button" id="jump-latest" hidden>Jump to latest</button>
+                    <div class="notice" id="notice" hidden>
+                        <p role="status" id="notice-text"></p>
+                        <button type="button" class="text-button" id="notice-action" hidden>Retry</button>
+                        <button type="button" class="icon-button notice-dismiss" id="notice-dismiss" aria-label="Dismiss message"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
+                    </div>
+                    <form class="composer" id="composer">
+                        <label class="visually-hidden" for="prompt">Message VIOLETT</label>
+                        <textarea id="prompt" maxlength="8000" placeholder="Message VIOLETT…" rows="2" aria-describedby="composer-hint"></textarea>
+                        <label class="cloud-opt-in" id="cloud-control" hidden><input type="checkbox" id="cloud-opt-in"> Allow Claude for this message <span>(may use credits)</span></label>
+                        <div class="composer-actions">
+                            <div class="voice-controls">
+                                <button type="button" class="icon-button control-button" id="microphone" aria-label="Start recording" aria-pressed="false" title="Start recording">
+                                    <svg class="icon" aria-hidden="true"><use href="#icon-mic"/></svg>
+                                </button>
+                                <button type="button" class="icon-button control-button" id="stop-audio" aria-label="Stop audio playback" title="Stop audio playback" hidden>
+                                    <svg class="icon" aria-hidden="true"><use href="#icon-stop"/></svg>
+                                </button>
+                                <span id="activity" class="activity" role="status" aria-live="polite"></span>
+                            </div>
+                            <button type="button" class="primary-button send-button" id="stop-reply" aria-label="Stop reply" title="Stop reply" hidden>
+                                <svg class="icon" aria-hidden="true"><use href="#icon-stop"/></svg>
+                            </button>
+                            <button type="submit" class="primary-button send-button" id="send" aria-label="Send message" title="Send message">
+                                <svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg>
+                            </button>
+                        </div>
+                    </form>
+                    <p class="composer-hint" id="composer-hint">Enter to send<span aria-hidden="true"> · </span><span class="visually-hidden">, </span>Shift+Enter for a new line</p>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <main class="access" id="loading" aria-live="polite"><div class="access-form loading-panel"><h1>Connecting to Prime</h1><p id="loading-text">Checking the Windows host…</p><button id="connect-retry" class="text-button" type="button" hidden>Try again</button></div></main>
+
+    <dialog id="devices-dialog" aria-labelledby="devices-heading">
+        <div class="dialog-top"><h2 id="devices-heading">Connection &amp; devices</h2><form method="dialog"><button class="icon-button" type="submit" aria-label="Close settings"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button></form></div>
+        <div id="host-details" class="host-details"></div>
+        <section id="device-settings" hidden>
+            <h3>Devices</h3>
+            <p id="session-device"></p>
+            <div id="trusted-devices" class="trusted-devices"></div>
+            <div id="pairing-controls" hidden>
+                <button type="button" class="secondary-button" id="create-pairing-code">Pair another device</button>
+                <div id="issued-pairing" class="issued-pairing" hidden>
+                    <p id="pairing-expiry"></p>
+                    <div class="pairing-value"><output id="issued-code"></output><button type="button" class="icon-button" id="copy-code" aria-label="Copy pairing code"><svg class="icon" aria-hidden="true"><use href="#icon-copy"/></svg></button></div>
+                </div>
+            </div>
+            <button type="button" class="text-button sign-out" id="sign-out">Sign out of this browser</button>
+        </section>
+        <p id="settings-error" class="form-error" role="alert" hidden></p>
+    </dialog>
+
+    <template id="message-template">
+        <article class="message">
+            <h2 class="message-label"></h2>
+            <div class="message-content"></div>
+            <p class="message-state" hidden></p>
+            <div class="message-sources" hidden></div>
+            <div class="message-tools" hidden>
+                <button class="icon-button" type="button" data-action="copy" aria-label="Copy assistant reply" title="Copy reply"><svg class="icon" aria-hidden="true"><use href="#icon-copy"/></svg></button>
+                <button class="icon-button" type="button" data-action="play" aria-label="Play assistant reply" title="Play reply"><svg class="icon" aria-hidden="true"><use href="#icon-sound"/></svg></button>
+                <button class="text-button" type="button" data-action="retry" hidden>Retry reply</button>
+            </div>
+        </article>
+    </template>
+    <noscript><p class="no-script">Enable JavaScript in this browser to use VIOLETT.</p></noscript>
+</body>
+</html>

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#121116">
+    <meta name="color-scheme" content="dark">
+    <title>Sandbox history · Violett</title>
+    <link rel="icon" href="/assets/violett_logo.svg">
+    <link rel="stylesheet" href="/assets/sandbox/sandbox.css?v=feature-history">
+    <script src="/assets/sandbox/sandbox.js?v=archive" defer></script>
+</head>
+<body>
+    <main id="feature-sandbox">
+        <header class="page-title">
+            <h1>Sandbox history</h1>
+            <a href="/genesis" class="back-link"><span aria-hidden="true">←</span> Genesis</a>
+        </header>
+
+        <section class="panel" aria-labelledby="lab-heading">
+            <header class="heading-row">
+                <h2 id="lab-heading">Lab status</h2>
+            </header>
+            <p id="lab-state" class="state-line" role="status">Connecting to the lab…</p>
+            <p id="lab-name" class="current-name" hidden></p>
+            <p id="lab-description" class="muted" hidden></p>
+            <div id="lab-progress" hidden>
+                <div class="split-label"><label for="test-progress">Test cases</label><span id="test-count"></span></div>
+                <progress id="test-progress" max="1" value="0"></progress>
+            </div>
+            <p class="notice" id="connection-error" role="alert" hidden></p>
+        </section>
+
+        <section class="panel" aria-labelledby="gpu-heading">
+            <h2 id="gpu-heading">GPU and compute</h2>
+            <div class="gpu-head">
+                <div><span class="metric-value" id="gpu-load">—</span><span class="metric-label"> utilization</span></div>
+                <p class="meta" id="gpu-spec"></p>
+            </div>
+            <div id="gpu-history" class="gpu-history" role="img" aria-label="GPU utilization, last 60 seconds"></div>
+            <div class="axis"><span>60 seconds ago</span><span>Now</span></div>
+            <div class="compute">
+                <p class="period" id="compute-window">Last 5 min</p>
+                <dl class="compute-values" aria-labelledby="compute-window">
+                    <div><dt>Model calls</dt><dd id="model-calls">—</dd></div>
+                    <div><dt>Inference time</dt><dd id="inference-time">—</dd></div>
+                    <div><dt>Generated tokens</dt><dd id="output-tokens">—</dd></div>
+                </dl>
+                <p id="compute-total" class="meta" hidden></p>
+            </div>
+        </section>
+
+        <section class="panel" aria-labelledby="variants-heading">
+            <header class="heading-row"><h2 id="variants-heading">Variants</h2><span class="meta" id="variant-count"></span></header>
+            <p id="variant-empty" class="muted">Connecting to the lab…</p>
+            <div id="variants"></div>
+            <button id="more-variants" class="text-button" type="button" hidden></button>
+        </section>
+    </main>
+</body>
+</html>

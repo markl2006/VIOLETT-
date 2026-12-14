@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="100%" height="100%">
+  <defs>
+    <radialGradient id="coreGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#c084fc" stop-opacity="1" />
+      <stop offset="45%" stop-color="#8b5cf6" stop-opacity="0.85" />
+      <stop offset="85%" stop-color="#4c1d95" stop-opacity="0.4" />
+      <stop offset="100%" stop-color="#0d0f12" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34d399" />
+      <stop offset="50%" stop-color="#8b5cf6" />
+      <stop offset="100%" stop-color="#c084fc" />
+    </linearGradient>
+    <linearGradient id="innerGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#a78bfa" />
+      <stop offset="100%" stop-color="#10b981" />
+    </linearGradient>
+    <filter id="neonGlow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="8" result="coloredBlur"/>
+      <feMerge>
+        <feMergeNode in="coloredBlur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Background -->
+  <rect width="400" height="400" rx="40" fill="#0b0d11"/>
+
+  <!-- Neural Core Aura -->
+  <circle cx="200" cy="180" r="110" fill="url(#coreGlow)" />
+
+  <!-- Outer Orbital Ring -->
+  <circle cx="200" cy="180" r="125" fill="none" stroke="url(#ringGrad)" stroke-width="3" stroke-dasharray="14 8" opacity="0.75" filter="url(#neonGlow)"/>
+
+  <!-- Inner Hexagonal Aperture -->
+  <polygon points="200,105 265,142 265,218 200,255 135,218 135,142" fill="none" stroke="url(#innerGrad)" stroke-width="4" stroke-linejoin="round" filter="url(#neonGlow)"/>
+
+  <!-- Center Neural Node -->
+  <circle cx="200" cy="180" r="28" fill="#161a22" stroke="#c084fc" stroke-width="3" filter="url(#neonGlow)"/>
+  <circle cx="200" cy="180" r="12" fill="#34d399" filter="url(#neonGlow)"/>
+
+  <!-- Neural Node Satellites -->
+  <circle cx="265" cy="142" r="5" fill="#34d399"/>
+  <circle cx="265" cy="218" r="5" fill="#c084fc"/>
+  <circle cx="200" cy="255" r="5" fill="#34d399"/>
+  <circle cx="135" cy="218" r="5" fill="#c084fc"/>
+  <circle cx="135" cy="142" r="5" fill="#34d399"/>
+  <circle cx="200" cy="105" r="5" fill="#c084fc"/>
+
+  <!-- Typography -->
+  <text x="200" y="325" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="28" font-weight="800" fill="#f3f4f6" letter-spacing="8">V I O L E T T</text>
+  <text x="200" y="352" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="600" fill="#9ca3af" letter-spacing="3.5">COGNITIVE OS // NEURAL HUB</text>
+</svg>

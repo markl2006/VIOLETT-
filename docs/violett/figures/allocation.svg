@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="442.927344pt" height="224.469937pt" viewBox="0 0 442.927344 224.469937" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>2026-11-19T07:05:11.181942</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.10.8, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 224.469937 
+L 442.927344 224.469937 
+L 442.927344 0 
+L 0 0 
+z
+" style="fill: #f8f7fc"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 104.219997 197.865937 
+C 124.797144 197.865937 144.552561 189.682975 159.102799 175.132736 
+C 173.653037 160.582498 181.836 140.827084 181.836 120.249937 
+C 181.836 99.672791 173.653042 79.917377 159.102804 65.367139 
+C 144.552566 50.8169 124.797144 42.633937 104.219997 42.633937 
+L 104.219998 65.142577 
+C 118.829773 65.142577 132.856122 70.952481 143.186791 81.28315 
+C 153.51746 91.613819 159.32736 105.640163 159.32736 120.249937 
+C 159.32736 134.859712 153.517456 148.886056 143.186787 159.216725 
+C 132.856118 169.547394 118.829773 175.357297 104.219998 175.357297 
+z
+" style="fill: #7650c9; stroke: #f8f7fc; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 30.402796 96.265276 
+C 26.617953 107.913832 25.643567 120.294531 27.55958 132.391754 
+C 29.475593 144.488977 34.228132 155.962622 41.427336 165.871477 
+C 48.626541 175.780332 58.07002 183.845824 68.983083 189.406305 
+C 79.896147 194.966786 91.971981 197.865937 104.219997 197.865937 
+L 104.219998 175.357297 
+C 95.523906 175.357297 86.950064 173.2989 79.201789 169.350958 
+C 71.453514 165.403017 64.748644 159.676517 59.637209 152.641231 
+C 54.525774 145.605944 51.151471 137.459655 49.791102 128.870627 
+C 48.430733 120.281599 49.122547 111.491302 51.809785 103.220828 
+z
+" style="fill: #a78bfa; stroke: #f8f7fc; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 80.235362 46.432728 
+C 68.586801 50.217571 57.997868 56.706471 49.33721 65.367129 
+C 40.676552 74.027787 34.187643 84.616718 30.402796 96.265276 
+L 51.809785 103.220828 
+C 54.497027 94.950352 59.104152 87.432211 65.253219 81.283144 
+C 71.402287 75.134076 78.920429 70.526957 87.190907 67.839719 
+z
+" style="fill: #64748b; stroke: #f8f7fc; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 104.220038 42.633937 
+C 100.153984 42.633937 96.094209 42.953442 92.078215 43.589513 
+C 88.062222 44.225584 84.102409 45.176251 80.235362 46.432728 
+L 87.190907 67.839719 
+C 89.93651 66.94762 92.747978 66.272646 95.599333 65.821036 
+C 98.450689 65.369426 101.333129 65.142577 104.220027 65.142577 
+z
+" style="fill: #168579; stroke: #f8f7fc; stroke-linejoin: miter"/>
+   </g>
+   <g id="matplotlib.axis_1"/>
+   <g id="matplotlib.axis_2"/>
+   <g id="text_1">
+    <text style="font-weight: 700; font-size: 11px; font-family: 'DejaVu Sans'; fill: #202336" transform="translate(87.228437 117.126453)">100%</text>
+    <text style="font-weight: 700; font-size: 11px; font-family: 'DejaVu Sans'; fill: #202336" transform="translate(65.371094 129.444047)">Experiments</text>
+   </g>
+   <g id="text_2">
+    <text style="font-weight: 700; font-size: 13.2px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #202336" x="7.2" y="17.229937" transform="rotate(-0 7.2 17.229937)">Proposed experiment allocation</text>
+   </g>
+   <g id="legend_1">
+    <g id="patch_6">
+     <path d="M 211.14 99.066344 
+L 233.14 99.066344 
+L 233.14 91.366344 
+L 211.14 91.366344 
+z
+" style="fill: #7650c9; stroke: #f8f7fc; stroke-linejoin: miter"/>
+    </g>
+    <g id="text_3">
+     <text style="font-size: 11px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #202336" x="241.94" y="99.066344" transform="rotate(-0 241.94 99.066344)">50%  Improve existing capabilities</text>
+    </g>
+    <g id="patch_7">
+     <path d="M 211.14 115.212281 
+L 233.14 115.212281 
+L 233.14 107.512281 
+L 211.14 107.512281 
+z
+" style="fill: #a78bfa; stroke: #f8f7fc; stroke-linejoin: miter"/>
+    </g>
+    <g id="text_4">
+     <text style="font-size: 11px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #202336" x="241.94" y="115.212281" transform="rotate(-0 241.94 115.212281)">30%  Develop new features</text>
+    </g>
+    <g id="patch_8">
+     <path d="M 211.14 131.358219 
+L 233.14 131.358219 
+L 233.14 123.658219 
+L 211.14 123.658219 
+z
+" style="fill: #64748b; stroke: #f8f7fc; stroke-linejoin: miter"/>
+    </g>
+    <g id="text_5">
+     <text style="font-size: 11px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #202336" x="241.94" y="131.358219" transform="rotate(-0 241.94 131.358219)">15%  Explore archived concepts</text>
+    </g>
+    <g id="patch_9">
+     <path d="M 211.14 147.504156 
+L 233.14 147.504156 
+L 233.14 139.804156 
+L 211.14 139.804156 
+z
+" style="fill: #168579; stroke: #f8f7fc; stroke-linejoin: miter"/>
+    </g>
+    <g id="text_6">
+     <text style="font-size: 11px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #202336" x="241.94" y="147.504156" transform="rotate(-0 241.94 147.504156)">5%  Experimental approaches</text>
+    </g>
+   </g>
+  </g>
+ </g>
+</svg>

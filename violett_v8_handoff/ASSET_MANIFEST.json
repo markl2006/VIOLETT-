@@ -1,0 +1,83 @@
+{
+  "note": "Paths are historical session paths, not assumed local Windows paths. Large meshes are not included; supply from existing downloads.",
+  "required_new_asset": "V8 donor A-pose unrigged GLB/FBX, not yet supplied",
+  "assets": [
+    {
+      "filename": "VIOLETT Cosmic Shadow Character Sheet(2).png",
+      "prior_relative_path": "VIOLETT Cosmic Shadow Character Sheet(2).png",
+      "role": "approved visual reference; included in pack as GOLD_STANDARD_ART.png",
+      "bytes": 2952077,
+      "sha256": "1617caf9d5583b183d33efee35f9b668fea162cc5393d67fa6e21f11e99477b2"
+    },
+    {
+      "filename": "Meshy_AI_Starlit_Wraith_1119095317_texture.glb",
+      "prior_relative_path": "Meshy_AI_Starlit_Wraith_1119095317_texture.glb",
+      "role": "original multi-view N1 visual master",
+      "bytes": 27822328,
+      "sha256": "4f7bc2c2f3e530e88f8fbcee8f9b012c1584d02404eae7345cac0043a17a10c4"
+    },
+    {
+      "filename": "Meshy_AI_Starlit_Wraith_1119095341_generate.glb",
+      "prior_relative_path": "Meshy_AI_Starlit_Wraith_1119095341_generate.glb",
+      "role": "untextured source",
+      "bytes": 19553460,
+      "sha256": "8becdc7c294d6a3e12afe5fec49afb0dea7f6375d60af733993d6b0cdb59a14f"
+    },
+    {
+      "filename": "Meshy_AI_Starlit_Wraith_20261119_texture.png",
+      "prior_relative_path": "Meshy_AI_Starlit_Wraith_20261119_texture.png",
+      "role": "original atlas",
+      "bytes": 4854877,
+      "sha256": "34bfabe316f95d6772be83eb4b1d64bd84bd5f3588c3e769f3211f6923ea2995"
+    },
+    {
+      "filename": "Meshy_AI_Starlit_Wraith_20261119_texture.fbx",
+      "prior_relative_path": "Meshy_AI_Starlit_Wraith_20261119_texture.fbx",
+      "role": "original FBX",
+      "bytes": 37728876,
+      "sha256": "506f03dbc4e4a864a587aa0369086ab857bff30ec342259c6b45ab3c9573c19d"
+    },
+    {
+      "filename": "Meshy_AI_Starlit_Wraith_20261119_part-segmentation_split.glb",
+      "prior_relative_path": "Meshy_AI_Starlit_Wraith_20261119_part-segmentation_split.glb",
+      "role": "latest six-part split; verify hash because filename reused",
+      "bytes": 24342916,
+      "sha256": "deedaa12ea69d713ca82b1be1a14809d96c558dd7d0849494d308e6164a56e36"
+    },
+    {
+      "filename": "VIOLETT_True_Form_Living_Rig_V6.glb",
+      "prior_relative_path": "violett_v6/VIOLETT_True_Form_Living_Rig_V6.glb",
+      "role": "motion, eyes and celestial reference",
+      "bytes": 56802492,
+      "sha256": "70a91023662c6f89fb8baf7fd8b43efa4f337cbefe3dbbb8edcacc85031585bf"
+    },
+    {
+      "filename": "VIOLETT_V73_Animation_Repaired.glb",
+      "prior_relative_path": "VIOLETT_V73_Animation_Repaired.glb",
+      "role": "expressive motion reference, not accepted anatomy",
+      "bytes": 59021680,
+      "sha256": "0f4600c7fe9d1f6d91a7621d1a4ed97987d11add68cc173191017f0dca248dd0"
+    },
+    {
+      "filename": "VIOLETT_V74_Independent_Anatomy.glb",
+      "prior_relative_path": "VIOLETT_V74_Independent_Anatomy.glb",
+      "role": "separation proof only",
+      "bytes": 101098308,
+      "sha256": "3a88c772b5bfb8b0eb8f9738f7b7d2cd25a6921856db71324386d6715b00f050"
+    },
+    {
+      "filename": "VIOLETT_V76_Arm_Repair_Study.glb",
+      "prior_relative_path": "VIOLETT_V76_Arm_Repair_Study.glb",
+      "role": "rejected shoulder study",
+      "bytes": 103286976,
+      "sha256": "44f9ca33cfa209ea267072d926c72e6e8fb54e5b45c5f72dbd672c36f0e0b088"
+    },
+    {
+      "filename": "VIOLETT_V77_Continuous_Skin_Study.glb",
+      "prior_relative_path": "VIOLETT_V77_Continuous_Skin_Study.glb",
+      "role": "rejected shoulder study",
+      "bytes": 116904672,
+      "sha256": "d764caeeeb2196758b9027c487576bea100e4a20c5f9abe7c9415fa956b0e2bb"
+    }
+  ]
+}

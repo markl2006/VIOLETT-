@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101016">
+    <meta name="color-scheme" content="dark">
+    <title>VIOLETT Genesis</title>
+    <link rel="icon" href="/assets/violett_logo.svg">
+    <link rel="stylesheet" href="/assets/genesis/genesis.css">
+    <script defer src="/assets/genesis/genesis.js"></script>
+</head>
+<body>
+    <a class="skip" href="#workspace">Skip to workspace</a>
+    <header class="mast">
+        <div class="mast-inner">
+            <div class="identity">
+                <img src="/assets/violett_logo.svg" width="48" height="48" alt="">
+                <div><h1>VIOLETT <span>Genesis</span></h1><p>Evolutionary Research &amp; Development</p></div>
+            </div>
+            <a class="hub-link" href="/">Prime hub <span aria-hidden="true">↗</span></a>
+        </div>
+    </header>
+    <div class="shell">
+        <aside>
+            <nav id="nav" aria-label="Genesis workspace">
+                <a href="#overview">Overview</a>
+                <a href="#evolution">Evolution</a>
+                <a href="#campaigns">Research campaigns</a>
+                <a href="#performance">Performance and fitness</a>
+                <a href="#workers">Active workers</a>
+                <a href="#compute">Compute infrastructure</a>
+                <a href="#memory">Development memory</a>
+                <a href="#release">Release laboratory</a>
+            </nav>
+            <label class="mobile-nav">Workspace <select id="page-select"></select></label>
+            <a class="archive-link" href="/sandbox/history">Sandbox history <span aria-hidden="true">↗</span></a>
+        </aside>
+        <main id="workspace" tabindex="-1">
+            <header class="workspace-head">
+                <h2 id="view-title">Overview</h2>
+                <span id="connection" class="connection" role="status">Connecting</span>
+            </header>
+            <p id="error" role="alert" class="notice" hidden></p>
+            <section data-view="overview" aria-label="Overview">
+                <article class="card mission">
+                    <div class="card-heading"><h3>Research status</h3><span id="mode" class="badge">Connecting</span></div>
+                    <div id="current"></div>
+                    <div class="controls">
+                        <label id="mode-label">Campaign mode <select id="campaign-mode"><option value="reference">Reference implementations</option><option value="qwen">Local Qwen research</option></select></label>
+                        <button id="primary" class="primary" disabled>Start campaign</button>
+                        <button id="stop" hidden>Stop campaign</button>
+                    </div>
+                    <p id="control-message" class="subtle" role="status"></p>
+                    <form id="pairing" class="controls" hidden>
+                        <label>Operator pairing code <input id="pair-code" type="password" autocomplete="off" spellcheck="false" maxlength="120" required></label>
+                        <button type="submit">Unlock controls</button>
+                        <p class="subtle">Get a code on the Violett PC with <code>python -m violett.genesis.api pair</code>.</p>
+                    </form>
+                </article>
+                <div id="totals" class="stats"></div>
+                <div class="overview-grid">
+                    <article class="card"><div class="card-heading"><h3>Latest research</h3><a href="#evolution">Explore lineage <span aria-hidden="true">→</span></a></div><div id="latest"></div></article>
+                    <article class="card"><div class="card-heading"><h3>GPU and compute</h3><a href="#compute">Details <span aria-hidden="true">→</span></a></div><div id="quick-compute"></div></article>
+                </div>
+                <article class="card"><div class="card-heading"><h3>Production baseline</h3></div><div id="baseline"></div></article>
+            </section>
+            <section data-view="evolution" aria-label="Evolution" hidden>
+                <div class="toolbar"><label>Campaign <select id="line-campaign"></select></label></div>
+                <article class="card"><div class="card-heading"><h3>Evolutionary lineage</h3><span id="lineage-count" class="subtle"></span></div><div id="lineage"></div></article>
+                <article class="card" id="variant-panel" hidden><div class="card-heading"><h3 id="variant-name">Variant</h3><span id="variant-badge" class="badge"></span></div><div id="variant-detail"></div></article>
+            </section>
+            <section data-view="campaigns" aria-label="Research campaigns" hidden>
+                <div class="toolbar"><label>Campaign <select id="research-campaign"></select></label></div>
+                <div id="research"></div>
+            </section>
+            <section data-view="performance" aria-label="Performance and fitness" hidden>
+                <div class="toolbar"><label>Campaign <select id="fitness-campaign"></select></label><label>Metric <select id="plot-metric"></select></label></div>
+                <article class="card"><div class="card-heading"><h3 id="plot-title">By generation</h3></div><div id="plot"></div></article>
+                <article class="card"><div class="card-heading"><h3>Implementation comparison</h3></div><div id="comparison"></div></article>
+            </section>
+            <section data-view="workers" aria-label="Active workers" hidden>
+                <article class="card"><div class="card-heading"><h3>Running now</h3><span id="worker-count" class="badge"></span></div><div id="workers"></div></article>
+                <article class="card"><div class="card-heading"><h3>Recent activity</h3></div><div id="events"></div></article>
+            </section>
+            <section data-view="compute" aria-label="Compute infrastructure" hidden>
+                <article class="card"><div class="card-heading"><h3 id="gpu-title">GPU</h3><span class="subtle">Whole device</span></div><div id="gpu-info"></div><canvas id="gpu-chart" role="img" aria-label="GPU utilization over the last minute"></canvas><div class="axis"><span>60 seconds ago</span><span>Now</span></div></article>
+                <article class="card"><div class="card-heading"><h3>Inference usage</h3></div><div id="inference"></div></article>
+                <article class="card"><div class="card-heading"><h3>Scheduling and voice latency</h3></div><div id="scheduling"></div></article>
+                <article class="card stop-card"><div><h3>Emergency shutdown</h3><p class="subtle">Stop Genesis workers and block new research until rearmed.</p></div><button id="emergency" class="danger" disabled>Emergency stop</button></article>
+            </section>
+            <section data-view="memory" aria-label="Development memory" hidden>
+                <div class="toolbar"><label class="search-label">Search engineering records <input id="memory-query" type="search" placeholder="Search objectives, results or lessons…" autocomplete="off"></label><label>Order <select id="memory-order"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="title">Title A–Z</option></select></label></div>
+                <article class="card"><div class="card-heading"><h3>Engineering records</h3><span class="subtle" id="memory-count"></span></div><div id="memory-items" aria-live="polite"></div></article>
+            </section>
+            <section data-view="release" aria-label="Release laboratory" hidden>
+                <article class="card"><div class="card-heading"><h3>Release candidates</h3></div><div id="release-list"></div></article>
+                <article class="card"><div class="card-heading"><h3>Deployment history</h3></div><div id="deployments"></div></article>
+            </section>
+        </main>
+    </div>
+    <dialog id="confirm"><form method="dialog"><h2 id="confirm-title"></h2><p id="confirm-body"></p><div class="dialog-actions"><button value="cancel" autofocus>Cancel</button><button id="confirm-action" value="confirm" class="danger"></button></div></form></dialog>
+</body>
+</html>

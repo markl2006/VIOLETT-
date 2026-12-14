@@ -1,0 +1,16 @@
+{
+  "name": "Project VIOLETT Neural Hub",
+  "short_name": "VIOLETT",
+  "description": "Mark's 24/7 AI Executive Assistant & Cognitive Nervous System",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0d0f12",
+  "theme_color": "#8b5cf6",
+  "icons": [
+    {
+      "src": "/assets/violett_logo.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml"
+    }
+  ]
+}

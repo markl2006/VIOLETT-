@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src 'self' file: blob:; media-src 'self' file: blob:; base-uri 'none'; form-action 'none'">
+  <title>VIOLETT V8 Character Review</title>
+  <link rel="stylesheet" href="review.css">
+  <script defer src="catalog.js"></script>
+  <script defer src="review.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="brand">
+      <h1>VIOLETT</h1>
+      <div id="waveform" class="waveform" role="img" aria-label="Simulated audio amplitude 0 percent"></div>
+      <span class="subheading">V8 character review</span>
+    </div>
+    <label class="check"><input id="reduced-motion" type="checkbox"> Reduced motion</label>
+  </header>
+
+  <main>
+    <section class="review" aria-labelledby="review-title">
+      <div class="title-row">
+        <h2 id="review-title">Review media</h2>
+        <label class="file-picker">Open local file
+          <input id="media-file" type="file" accept="image/*,video/*,.json,.mp4,.webm,.mov,.png,.jpg,.jpeg,.webp">
+        </label>
+      </div>
+
+      <div class="viewer" id="viewer">
+        <p id="placeholder" role="status">Select a reference or open a local file.</p>
+        <img id="image" alt="" hidden>
+        <video id="video" controls playsinline preload="metadata" hidden></video>
+        <pre id="report" tabindex="0" hidden></pre>
+      </div>
+
+      <div class="media-meta">
+        <p class="media-kind" id="media-kind"></p>
+        <h3 id="media-title" hidden></h3>
+        <p class="muted" id="media-note" hidden></p>
+        <p role="status" id="media-status"></p>
+        <a id="source-link" target="_blank" rel="noopener" hidden>Open source file</a>
+      </div>
+    </section>
+
+    <aside aria-label="Review controls">
+      <section class="media-library" aria-labelledby="library-title">
+        <h2 id="library-title">Review library</h2>
+        <div id="library"></div>
+        <p class="muted">V8 anatomy review requires a donor and an articulated body candidate.</p>
+      </section>
+
+      <section class="simulation" aria-labelledby="simulation-title">
+        <h2 id="simulation-title">Simulated events</h2>
+        <p class="muted">Controls change the simulated state while the selected reference plays independently.</p>
+        <fieldset>
+          <legend>Assistant intent</legend>
+          <div class="segmented" id="intent-controls">
+            <button type="button" data-intent="idle" aria-pressed="true">Idle</button>
+            <button type="button" data-intent="listening" aria-pressed="false">Listening</button>
+            <button type="button" data-intent="thinking" aria-pressed="false">Thinking</button>
+            <button type="button" data-intent="speaking" aria-pressed="false">Speaking</button>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Locomotion</legend>
+          <div class="segmented" id="motion-controls">
+            <button type="button" data-locomotion="hovering" aria-pressed="true">Hovering</button>
+            <button type="button" data-locomotion="flying" aria-pressed="false">Flying</button>
+            <button type="button" data-locomotion="settling" aria-pressed="false">Settling</button>
+          </div>
+        </fieldset>
+        <label class="amplitude" for="amplitude">Simulated amplitude <output id="level" for="amplitude">0%</output></label>
+        <input id="amplitude" type="range" min="0" max="100" value="0">
+        <p id="state-status" class="state-status" aria-live="polite">Idle · Hovering</p>
+      </section>
+    </aside>
+
+    <section class="checklist" aria-labelledby="checklist-title">
+      <h2 id="checklist-title">Anatomy review checklist</h2>
+      <ul>
+        <li>Front, rear, both profiles and three-quarter views in shaded, clay and wireframe.</li>
+        <li>Both shoulders in neutral, arms down, lateral raise, forward and overhead reach.</li>
+        <li>Both elbows at progressive flexion, forearm twist, wrist flexion and extension.</li>
+        <li>Finger open, curl, relaxed fist and point, with hand clearance from face and torso.</li>
+      </ul>
+      <p class="muted">Record visible gaps, volume loss, pinching, intersections and color seams alongside the pose diagnostics. Candidate approval remains a separate review step.</p>
+    </section>
+  </main>
+</body>
+</html>
