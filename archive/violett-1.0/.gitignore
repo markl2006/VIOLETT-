@@ -1,0 +1,107 @@
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+credentials/
+
+# Personal and runtime data
+data/
+runtime/
+user-data/
+personal/
+vaults/
+uploads/
+backups/
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+# Model weights and caches
+models/
+model-cache/
+*.gguf
+*.safetensors
+*.pt
+*.pth
+
+# Python
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+
+# Node / frontend
+node_modules/
+dist/
+build/
+.next/
+coverage/
+
+# System / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Local VIOLETT 1.0 exclusions
+.env
+.pytest_cache/
+__pycache__/
+*.pyc
+
+# runtime state
+/state/
+*.log
+*.jsonl
+iris_*.json
+iris_memory.md
+iris_thoughts.md
+iris_sessions/
+iris_file_backups/
+iris_memory_backups/
+IRIS_LOGS/
+
+# machine-specific
+FOR_CLAUDE.md
+com.mark.iris.*.plist
+files.zip
+
+# Additional VIOLETT 1.0 exclusions
+!models/
+models/*
+!models/converter/
+models/converter/*
+!models/converter/config.json
+*.onnx
+*.bin
+*.pfx
+*.p12
+*.token
+*.credentials
+.netrc
+id_rsa
+id_ed25519
+*.zip
+*.wav
+*.mp3
+*.raw
+*.tmp
+*.bak
+*.pyo
+.cache/
+*.egg-info/
+.obsidian/
+obsidian-vault/
+THE VAULT/
+conversations/
+sessions/
+memory/facts.json
+memory/Profile.md
+experiments/voice/samples/
+docs/violett/prime_host_5h/evidence/
