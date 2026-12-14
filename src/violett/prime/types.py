@@ -1,0 +1,106 @@
+"""Values shared across the executive, its adapters and clients."""
+
+from dataclasses import dataclass
+from enum import IntEnum, StrEnum
+from math import isfinite
+
+
+class Intent(StrEnum):
+    QUESTION = "question"
+    TASK = "task"
+    PROJECT = "project"
+    OBJECTIVE = "objective"
+    AUTOMATION = "automation"
+
+
+class Sensitivity(IntEnum):
+    P0 = 0
+    P1 = 1
+    P2 = 2
+
+
+class Status(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    CHECKPOINTED = "checkpointed"
+    AWAITING_APPROVAL = "awaiting_approval"
+    BLOCKED = "blocked"
+    DELEGATED = "delegated"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+@dataclass(frozen=True)
+class UserContext:
+    """Created by the host after verifying an opaque session credential."""
+
+    uid: str
+    session_id: str
+
+
+@dataclass(frozen=True)
+class BrainRequest:
+    text: str
+    project: str = ""
+    conversation: str = "default"
+
+    def __post_init__(self) -> None:
+        for value, limit in ((self.text, 8192), (self.project, 128), (self.conversation, 128)):
+            if not isinstance(value, str) or len(value.encode()) > limit:
+                raise ValueError("Invalid request field")
+        if not self.text.strip() or not self.conversation.strip():
+            raise ValueError("Empty request or conversation")
+
+
+@dataclass(frozen=True)
+class Budget:
+    context_tokens: int = 4096
+    output_tokens: int = 1024
+    max_cost_micros: int = 0
+    seconds: float = 15.0
+    max_steps: int = 4
+
+    def __post_init__(self) -> None:
+        limits = self.context_tokens, self.output_tokens, self.max_steps
+        if any(type(n) is not int or n <= 0 for n in limits):
+            raise ValueError("Invalid job limits")
+        if (
+            type(self.seconds) not in (float, int)
+            or not isfinite(self.seconds)
+            or self.seconds <= 0
+            or type(self.max_cost_micros) is not int
+            or self.max_cost_micros < 0
+        ):
+            raise ValueError("Invalid job budget")
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    name: str
+    arguments: dict[str, int | str | bool]
+
+
+@dataclass(frozen=True)
+class BrainResponse:
+    task_id: str
+    status: Status
+    text: str
+    sources: tuple[str, ...] = ()
+    error: str | None = None
+
+
+class EventKind(StrEnum):
+    START = "start"
+    PLAN = "plan"
+    DELTA = "delta"
+    CHECKPOINT = "checkpoint"
+    FINAL = "final"
+
+
+@dataclass(frozen=True)
+class BrainEvent:
+    task_id: str
+    kind: EventKind
+    text: str = ""
+    response: BrainResponse | None = None

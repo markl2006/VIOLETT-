@@ -9,8 +9,8 @@ secrets/
 credentials/
 
 # Personal and runtime data
-data/
-runtime/
+/data/
+/runtime/
 user-data/
 personal/
 vaults/
@@ -22,7 +22,7 @@ backups/
 *.log
 
 # Model weights and caches
-models/
+/models/
 model-cache/
 *.gguf
 *.safetensors
@@ -59,6 +59,7 @@ __pycache__/
 /state/
 *.log
 *.jsonl
+!/tests/fixtures/**/*.jsonl
 iris_*.json
 iris_memory.md
 iris_thoughts.md
@@ -73,11 +74,6 @@ com.mark.iris.*.plist
 files.zip
 
 # Additional VIOLETT 1.0 exclusions
-!models/
-models/*
-!models/converter/
-models/converter/*
-!models/converter/config.json
 *.onnx
 *.bin
 *.pfx

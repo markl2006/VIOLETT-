@@ -1,0 +1,222 @@
+"""Durable work board, transcript and event history for a single PRIME host."""
+
+import json
+import sqlite3
+from collections.abc import Mapping
+from contextlib import closing
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from time import time
+from typing import Protocol
+from uuid import uuid4
+
+from .planning import Plan, Route
+from .types import (
+    BrainRequest,
+    BrainResponse,
+    Budget,
+    Intent,
+    Sensitivity,
+    Status,
+    ToolCall,
+    UserContext,
+)
+
+TERMINAL = frozenset({Status.SUCCEEDED, Status.FAILED, Status.CANCELLED})
+
+
+@dataclass
+class Job:
+    uid: str
+    request: BrainRequest
+    plan: Plan
+    budget: Budget
+    id: str = field(default_factory=lambda: uuid4().hex)
+    status: Status = Status.QUEUED
+    sensitivity: Sensitivity = Sensitivity.P2
+    sources: tuple[str, ...] = ()
+    corrections: tuple[str, ...] = ()
+    results: list[str] = field(default_factory=list)
+    tainted: bool = False
+    in_flight: str = ""
+    proposed: bool = False
+    preview: str = ""
+    approval_id: str = ""
+    approval_expires: float = 0
+    reply: str = ""
+    error: str | None = None
+    provider: str = ""
+    reserved_micros: int = 0
+    elapsed: float = 0
+
+    def response(self) -> BrainResponse:
+        sources = self.sources if self.plan.route is Route.ANSWER else ()
+        return BrainResponse(self.id, self.status, self.reply, sources, self.error)
+
+    @classmethod
+    def decode(cls, payload: str) -> "Job":
+        values = json.loads(payload)
+        spec = values.pop("plan")
+        contract = Plan(
+            Intent(spec["intent"]),
+            Route(spec["route"]),
+            spec["criteria"],
+            tuple(ToolCall(**call) for call in spec["calls"]),
+            spec["skill"],
+        )
+        return cls(
+            request=BrainRequest(**values.pop("request")),
+            plan=contract,
+            budget=Budget(**values.pop("budget")),
+            status=Status(values.pop("status")),
+            sensitivity=Sensitivity(values.pop("sensitivity")),
+            sources=tuple(values.pop("sources")),
+            corrections=tuple(values.pop("corrections")),
+            **values,
+        )
+
+
+@dataclass(frozen=True)
+class Event:
+    task_id: str
+    name: str
+    fields: dict[str, str | float]
+    timestamp: float = field(default_factory=time)
+
+
+class WorkStore(Protocol):
+    def save(self, job: Job, event: Event) -> None: ...
+    def get(self, user: UserContext, task_id: str) -> Job: ...
+    def board(self, user: UserContext) -> list[Job]: ...
+    def history(self, user: UserContext, request: BrainRequest) -> tuple[str, ...]: ...
+    def pending(self, user: UserContext, job: Job) -> tuple[str, ...]: ...
+    def events(self, user: UserContext, task_id: str) -> list[Event]: ...
+
+
+class SQLiteWorkStore:
+    """One writer process per account. Each small snapshot and event commit together."""
+
+    def __init__(self, roots: Mapping[str, Path]):
+        self._paths: dict[str, Path] = {}
+        for uid, root in roots.items():
+            directory = root / "db"
+            directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            path = directory / "prime.sqlite3"
+            if root.is_symlink() or directory.is_symlink() or path.is_symlink():
+                raise ValueError("Invalid work store location")
+            if path.exists() and path.stat().st_nlink != 1:
+                raise ValueError("Invalid database link")
+            if any(path.samefile(other) for other in self._paths.values() if path.exists()):
+                raise ValueError("Shared database")
+            self._paths[uid] = path
+            with closing(self._connect(uid)) as db, db:
+                db.executescript("""
+                    CREATE TABLE IF NOT EXISTS jobs (
+                      id TEXT PRIMARY KEY, uid TEXT, conversation TEXT, project TEXT,
+                      status TEXT, updated REAL, payload TEXT
+                    );
+                    CREATE INDEX IF NOT EXISTS history ON jobs(uid, conversation, project, updated);
+                    CREATE TABLE IF NOT EXISTS events (
+                      seq INTEGER PRIMARY KEY, uid TEXT, task_id TEXT, name TEXT, fields TEXT, ts REAL
+                    );
+                    CREATE INDEX IF NOT EXISTS timeline ON events(uid, task_id, seq);
+                """)
+                for (payload,) in db.execute(
+                    "SELECT payload FROM jobs WHERE uid=? AND status IN ('queued','running')",
+                    (uid,),
+                ).fetchall():
+                    job = Job.decode(payload)
+                    # An unacknowledged dispatch may already have taken effect.
+                    job.status = Status.BLOCKED if job.in_flight else Status.CHECKPOINTED
+                    job.reply = (
+                        "Review interrupted operation." if job.in_flight else "Ready to resume."
+                    )
+                    self._write(db, job, Event(job.id, "recovered", {"status": job.status}))
+
+    def _connect(self, uid: str) -> sqlite3.Connection:
+        if uid not in self._paths:
+            raise PermissionError("Unknown account")
+        return sqlite3.connect(self._paths[uid], timeout=0.1)
+
+    @staticmethod
+    def _append(db: sqlite3.Connection, uid: str, event: Event) -> None:
+        db.execute(
+            "INSERT INTO events(uid,task_id,name,fields,ts) VALUES(?,?,?,?,?)",
+            (uid, event.task_id, event.name, json.dumps(event.fields), event.timestamp),
+        )
+
+    def _write(self, db: sqlite3.Connection, job: Job, event: Event) -> None:
+        db.execute(
+            """INSERT INTO jobs VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+               status=excluded.status, updated=excluded.updated, payload=excluded.payload""",
+            (
+                job.id,
+                job.uid,
+                job.request.conversation,
+                job.request.project,
+                job.status,
+                event.timestamp,
+                json.dumps(asdict(job)),
+            ),
+        )
+        self._append(db, job.uid, event)
+
+    def save(self, job: Job, event: Event) -> None:
+        with closing(self._connect(job.uid)) as db, db:
+            self._write(db, job, event)
+
+    def get(self, user: UserContext, task_id: str) -> Job:
+        with closing(self._connect(user.uid)) as db, db:
+            row = db.execute(
+                "SELECT payload FROM jobs WHERE uid=? AND id=?", (user.uid, task_id)
+            ).fetchone()
+            if row:
+                return Job.decode(row[0])
+            self._append(db, user.uid, Event("", "lookup_denied", {}))
+        raise LookupError("Task unavailable")
+
+    def board(self, user: UserContext) -> list[Job]:
+        with closing(self._connect(user.uid)) as db:
+            return [
+                Job.decode(row[0])
+                for row in db.execute(
+                    "SELECT payload FROM jobs WHERE uid=? ORDER BY updated DESC", (user.uid,)
+                )
+            ]
+
+    def history(self, user: UserContext, request: BrainRequest) -> tuple[str, ...]:
+        with closing(self._connect(user.uid)) as db:
+            jobs = (
+                Job.decode(row[0])
+                for row in db.execute(
+                    """SELECT payload FROM jobs WHERE uid=? AND conversation=? AND project=?
+                   AND status='succeeded' ORDER BY updated DESC LIMIT 20""",
+                    (user.uid, request.conversation, request.project),
+                )
+            )
+            return tuple(f"User: {job.request.text}\nPRIME: {job.reply}" for job in jobs)
+
+    def pending(self, user: UserContext, job: Job) -> tuple[str, ...]:
+        request = job.request
+        with closing(self._connect(user.uid)) as db:
+            rows = db.execute(
+                """SELECT payload FROM jobs WHERE uid=? AND id!=? AND project=?
+                   AND (project!='' OR conversation=?) AND status NOT IN ('succeeded','failed','cancelled')
+                   ORDER BY updated DESC LIMIT 16""",
+                (user.uid, job.id, request.project, request.conversation),
+            )
+            return tuple(
+                f"{other.status}: {other.request.text} ({len(other.results)} steps verified)"
+                for other in (Job.decode(row[0]) for row in rows)
+            )
+
+    def events(self, user: UserContext, task_id: str) -> list[Event]:
+        with closing(self._connect(user.uid)) as db:
+            return [
+                Event(task_id, name, json.loads(fields), ts)
+                for name, fields, ts in db.execute(
+                    """SELECT name,fields,ts FROM events WHERE uid=? AND task_id=?
+                           ORDER BY seq""",
+                    (user.uid, task_id),
+                )
+            ]
