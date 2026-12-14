@@ -1,0 +1,29 @@
+.env
+.pytest_cache/
+__pycache__/
+*.pyc
+
+# runtime state
+*.log
+*.jsonl
+iris_*.json
+iris_memory.md
+iris_thoughts.md
+iris_sessions/
+iris_file_backups/
+iris_memory_backups/
+IRIS_LOGS/
+
+# machine-specific
+FOR_CLAUDE.md
+com.mark.iris.*.plist
+files.zip
+
+# Extra exclusions for the archived working-copy setup.
+.venv/
+venv/
+.env.*
+!.env.example
+.DS_Store
+scratch.txt
+iris_memory_history.md
