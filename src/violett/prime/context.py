@@ -109,6 +109,10 @@ def _priorities(
     limit: int,
     revision: str,
 ) -> list[Block]:
+    # Keep the rank order inside each tier. Prepending individual records
+    # reverses ties and can evict the best evidence at small budgets.
+    methods = []
+    corrections = []
     blocks = [_record(json.dumps({"pending": text})) for text in pending]
     retrieved = []
     for note in notes:
@@ -116,8 +120,10 @@ def _priorities(
         if not context.text:
             continue
         block = _record(context.text, note.source)
-        if note.supersedes or note.kind in ("conflict", "procedure"):
-            blocks.insert(0, block)
+        if note.kind == "procedure":
+            methods.append(block)
+        elif note.supersedes or note.kind == "conflict":
+            corrections.append(block)
         elif memory_support(note) is Support.ASSUMED and note.kind in {
             "goal",
             "decision",
@@ -130,7 +136,7 @@ def _priorities(
             retrieved.append(block)
     # Retire pre-correction turns while retaining conversations grounded in the current revision.
     turns = [_exchange(turn) for turn in recent if turn.dialogue.revision == revision]
-    return [*blocks, *turns[:2], *retrieved, *turns[2:]]
+    return [*methods, *corrections, *blocks, *turns[:2], *retrieved, *turns[2:]]
 
 
 async def retrieve(

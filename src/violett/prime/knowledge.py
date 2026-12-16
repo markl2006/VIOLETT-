@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS links (
 );
 CREATE INDEX IF NOT EXISTS starts ON items(valid_from) WHERE approved IS NOT NULL;
 CREATE INDEX IF NOT EXISTS ends ON items(valid_until) WHERE approved IS NOT NULL;
+CREATE INDEX IF NOT EXISTS invalid_intervals ON items(id)
+    WHERE approved IS NOT NULL AND valid_until < valid_from;
 CREATE INDEX IF NOT EXISTS link_ends ON links(valid_until);
 """
 _ACTIVE = "approved IS NOT NULL AND valid_from <= ? AND (valid_until IS NULL OR valid_until > ?)"
@@ -81,7 +83,17 @@ def _retired_id(db: sqlite3.Connection, note_id: str) -> bytes:
     return sha256(salt + note_id.encode()).digest()
 
 
+def _check_intervals(db: sqlite3.Connection) -> None:
+    # An earlier writer could close a scheduled correction before its start.
+    # The chain cannot be repaired by guessing which value its owner intended.
+    if db.execute(
+        "SELECT 1 FROM items WHERE approved IS NOT NULL AND valid_until < valid_from LIMIT 1"
+    ).fetchone():
+        raise ValueError("Invalid knowledge interval. Review the affected records offline.")
+
+
 def _records(db: sqlite3.Connection, now: float) -> list[Record]:
+    _check_intervals(db)
     rows = db.execute(f"SELECT * FROM items WHERE {_ACTIVE} ORDER BY id", (now, now))
     return [_decode(row) for row in rows]
 
@@ -265,17 +277,28 @@ class KnowledgeMemory:
             prior = draft.note.supersedes
             if prior:
                 old = _get(db, prior, user)
+                boundary = max(draft.valid_from, now)
                 if (
                     old.approved is None
-                    or (old.valid_until is not None and old.valid_until <= now)
+                    or boundary < old.valid_from
+                    or (
+                        old.valid_until is not None
+                        and (old.valid_until <= now or boundary > old.valid_until)
+                    )
                     or old.note.project != draft.note.project
                     or (key and old.key and key != old.key)
                 ):
                     raise ValueError("Incompatible correction")
+                # BEGIN IMMEDIATE serializes approvals. An already planned handoff
+                # cannot be branched, even while its predecessor remains active.
+                if db.execute(
+                    "SELECT 1 FROM items WHERE approved IS NOT NULL AND json_extract(note, '$.supersedes')=? LIMIT 1",
+                    (prior,),
+                ).fetchone():
+                    raise ValueError("Correct the existing successor instead")
                 key = key or old.key
                 # Closing the old interval permanently avoids resurrection if the
                 # replacement later expires or is itself removed.
-                boundary = max(draft.valid_from, now)
                 db.execute(
                     "UPDATE items SET valid_until=? WHERE id=? AND (valid_until IS NULL OR valid_until>?)",
                     (boundary, prior, boundary),
@@ -403,6 +426,8 @@ class KnowledgeMemory:
         *,
         include: bool,
     ) -> tuple[str, tuple[Note, ...]]:
+        if not include:
+            _check_intervals(db)
         # Each mutation increments revision. Between writes the latest crossed
         # start and end boundaries identify a stable interval, even if two
         # records exchange places at the same instant. No note decoding needed.
