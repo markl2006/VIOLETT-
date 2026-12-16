@@ -6,6 +6,7 @@ from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import AsyncMock
 
 from violett.prime.access import TestSessions, provision
 from violett.prime.actions import ActionGateway
@@ -151,3 +152,48 @@ class CorrectionIntegrity(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(result.sources[0], "Prime/ship.md")
                     self.assertEqual(len(result.sources), 1 if limit == 1200 else 2)
                     self.assertNotIn("private", str(result.sources))
+
+    async def test_markdown_type_cannot_claim_reviewed_procedure_priority(self):
+        await self.approve("A")
+        await self.approve("B", "A")
+        (self.roots["east"] / "vault/Prime/method.md").write_text(
+            "---\nid: method\ntype: procedure\nproject: trip\n---\nAirport gate Z",
+            encoding="utf8",
+        )
+        reviewed = Note(
+            "reviewed", "procedure", "Check gate logs.", "approved", "trip", inferred=True
+        )
+        for hint, expected in ((None, "log/B"), (reviewed, "approved")):
+            with self.subTest(source=expected):
+                procedures = AsyncMock()
+                procedures.suggest.return_value = hint
+                procedures.revision.return_value = reviewed.source
+                host = PrimeBrain(
+                    replace(self.deps, procedures=procedures, budget=Budget(context_tokens=1080))
+                )
+                result = await host.handle(self.key, replace(self.question, conversation=expected))
+                self.assertEqual(result.status, Status.SUCCEEDED)
+                self.assertEqual(result.sources, (expected,))
+                if hint:
+                    procedures.observe.assert_awaited_once()
+                else:
+                    self.assertIn("gate B", result.text)
+                    procedures.observe.assert_not_awaited()
+
+    async def test_source_collision_cannot_credit_an_excluded_procedure(self):
+        source = "method/v1"
+        await self.memory.propose(self.user, Note("gate", "fact", "Airport gate B", source, "trip"))
+        await self.memory.approve(self.user, "gate")
+        procedures = AsyncMock()
+        procedures.suggest.return_value = Note(
+            "reviewed", "procedure", "Large method " * 100, source, "trip", inferred=True
+        )
+        procedures.revision.return_value = source
+        host = PrimeBrain(
+            replace(self.deps, procedures=procedures, budget=Budget(context_tokens=1200))
+        )
+        result = await host.handle(self.key, self.question)
+        self.assertEqual(result.sources, (source,))
+        self.assertIn("gate B", result.text)
+        self.assertFalse(host.inspect(self.key, result.task_id).cognition.procedure)
+        procedures.observe.assert_not_awaited()
