@@ -16,7 +16,7 @@ from typing import TypeVar
 from .associations import Edge, Relation, Support
 from .knowledge_search import LocalSearch, Record, compact, resolve
 from .learning import experiences
-from .memory import Note, VaultMemory, _check_project, _read_notes, _vault_notes
+from .memory import Note, VaultMemory, _check_project
 from .storage import VERSION, connect
 from .types import BrainRequest, Sensitivity, Status, UserContext
 from .work import WorkStore
@@ -394,36 +394,48 @@ class KnowledgeMemory:
 
         return await self._run(user, suggest)
 
+    def _view(
+        self,
+        db: sqlite3.Connection,
+        now: float,
+        user: UserContext,
+        request: BrainRequest,
+        *,
+        include: bool,
+    ) -> tuple[str, tuple[Note, ...]]:
+        # Each mutation increments revision. Between writes the latest crossed
+        # start and end boundaries identify a stable interval, even if two
+        # records exchange places at the same instant. No note decoding needed.
+        version = db.execute(
+            """SELECT uid, revision, salt,
+               (SELECT max(valid_from) FROM items WHERE approved IS NOT NULL AND valid_from<=?),
+               (SELECT max(valid_until) FROM items WHERE approved IS NOT NULL AND valid_until<=?),
+               (SELECT max(valid_until) FROM links WHERE valid_until<=?)
+               FROM owner CROSS JOIN namespace""",
+            (now, now, now),
+        ).fetchone()
+        prefix = repr(tuple(version)).encode()
+        if self._vault:
+            return self._vault._read(user, request, include=include, database=prefix)
+        return sha256(prefix).hexdigest(), ()
+
     async def revision(self, user: UserContext, request: BrainRequest) -> str:
         """Account-wide fingerprint independent of the current search terms."""
         _check_project(user, request)
 
         def fingerprint(db: sqlite3.Connection, now: float) -> str:
-            # Each mutation increments revision. Between writes the latest crossed
-            # start and end boundaries identify a stable interval, even if two
-            # records exchange places at the same instant. No note decoding needed.
-            version = db.execute(
-                """SELECT uid, revision, salt,
-                   (SELECT max(valid_from) FROM items WHERE approved IS NOT NULL AND valid_from<=?),
-                   (SELECT max(valid_until) FROM items WHERE approved IS NOT NULL AND valid_until<=?),
-                   (SELECT max(valid_until) FROM links WHERE valid_until<=?)
-                   FROM owner CROSS JOIN namespace""",
-                (now, now, now),
-            ).fetchone()
-            digest = sha256(repr(tuple(version)).encode())
-            if self._vault:
-                # Obsidian has no trusted revision counter. Size and mtime can be
-                # preserved by an edit, so read through the pinned vault walk.
-                for note in _read_notes(self._roots[user.uid]):
-                    digest.update(repr(note).encode())
-            return digest.hexdigest()
+            return self._view(db, now, user, request, include=False)[0]
 
         return await self._run(user, fingerprint)
 
-    async def retrieve(self, user: UserContext, request: BrainRequest) -> tuple[Note, ...]:
+    async def snapshot(
+        self, user: UserContext, request: BrainRequest
+    ) -> tuple[str, tuple[Note, ...]]:
+        """Read the revision and ranked records in one database read transaction."""
         _check_project(user, request)
 
-        def search(db: sqlite3.Connection, now: float) -> tuple[Note, ...]:
+        def search(db: sqlite3.Connection, now: float) -> tuple[str, tuple[Note, ...]]:
+            version, vault = self._view(db, now, user, request, include=True)
             records = _records(db, now)
             active = _active(records)
             links = _links(db, active, now)
@@ -431,12 +443,11 @@ class KnowledgeMemory:
             # A Markdown ID may coincide with a database ID in another project.
             # Only scoped database matches can seed a reviewed relationship.
             graph_ids = set(visible)
-            if self._vault:
-                for n in _vault_notes(self._roots[user.uid], request.project):
-                    if n.id in visible:
-                        raise ValueError("Knowledge and vault IDs must be distinct")
-                    visible[n.id] = Record(n, confidence=0.5 if n.inferred else 1)
-                    records.append(visible[n.id])
+            for n in vault:
+                if n.id in visible:
+                    raise ValueError("Knowledge and vault IDs must be distinct")
+                visible[n.id] = Record(n, confidence=0.5 if n.inferred else 1)
+                records.append(visible[n.id])
             # Trust filtering, exact-ID searches and top-k ranking may exclude
             # a private duplicate. Its classification still applies to this text.
             levels: dict[str, Sensitivity] = {}
@@ -464,6 +475,12 @@ class KnowledgeMemory:
                 if previous and (not previous.inferred or note.inferred):
                     note = previous
                 unique[key] = replace(note, sensitivity=levels[key])
-            return tuple(compact(n, request.text) for n in list(unique.values())[: self._limit])
+            return version, tuple(
+                compact(n, request.text) for n in list(unique.values())[: self._limit]
+            )
 
         return await self._run(user, search)
+
+    async def retrieve(self, user: UserContext, request: BrainRequest) -> tuple[Note, ...]:
+        _, notes = await self.snapshot(user, request)
+        return notes

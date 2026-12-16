@@ -145,11 +145,19 @@ async def retrieve(
     request = job.request
     state = job.cognition
     instant = bool(state and state.mode is Mode.INSTANT and job.plan.route is Route.ANSWER)
-    if job.dialogue.initialized:
-        await check_fresh(user, job, memory, procedures)
-    elif not instant:
-        job.dialogue.memory_revision = await _revision(memory, user, request)
-    notes = () if instant else await memory.retrieve(user, request)
+    notes: tuple[Note, ...] = ()
+    if not instant:
+        snapshot = getattr(memory, "snapshot", None)
+        if job.dialogue.initialized:
+            await check_fresh(user, job, memory, procedures)
+            notes = await memory.retrieve(user, request)
+        elif snapshot is not None and "snapshot" in vars(type(memory)):
+            # Explicit opt-in only. An inherited hook must not bypass a custom
+            # adapter's authorization checks in retrieve() or revision().
+            job.dialogue.memory_revision, notes = await snapshot(user, request)
+        else:
+            job.dialogue.memory_revision = await _revision(memory, user, request)
+            notes = await memory.retrieve(user, request)
     # Classify the original records before any deduplication or excerpt selection.
     classifications: dict[str, Sensitivity] = {}
     for note in notes:
