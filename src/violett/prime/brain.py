@@ -27,6 +27,7 @@ from .types import (
     BrainResponse,
     Budget,
     EventKind,
+    Mode,
     Sensitivity,
     Status,
     UserContext,
@@ -255,6 +256,11 @@ class PrimeBrain:
                 raise TimeoutError
             async with asyncio.timeout(job.budget.seconds - previous):
                 job.sensitivity = max(job.sensitivity, self.deps.classify_data(user, job.request))
+                if job.cognition and (
+                    not self.deps.controller
+                    or job.cognition.policy != self.deps.controller.policy_id
+                ):
+                    raise ModelError("policy_changed")
                 prompt = await retrieve(
                     user,
                     job,
@@ -363,7 +369,11 @@ class PrimeBrain:
                 approval = None
                 continue
 
+            if self.deps.controller and job.cognition:
+                self.deps.controller.before_round(job, prompt.tools)
             current = for_round(prompt, job)
+            if job.cognition:
+                current = replace(current, think=job.cognition.mode is Mode.DEEP)
             async with self.deps.inference.claim(research=self.deps.research):
                 await check_fresh(authenticate(), job, self.deps.memory, self.deps.procedures)
                 authenticate()
@@ -393,7 +403,7 @@ class PrimeBrain:
                 if job.cognition:
                     CognitiveController.verify(job, answer)
             except ActionError as exc:
-                if not CognitiveController.repair(job, exc.code):
+                if not (self.deps.controller or CognitiveController()).repair(job, exc.code):
                     raise
                 record("candidate_rejected", reason=exc.code)
                 continue
