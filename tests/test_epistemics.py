@@ -28,3 +28,11 @@ class EpistemicTests(unittest.TestCase):
         self.assertEqual(memory_support(replace(note, kind="conflict")), Support.DISPUTED)
         sim = replace(e, status=Support.SIMULATED)
         self.assertEqual(assess([sim], 1).status, Support.SIMULATED)
+
+    def test_revision_retires_prior_observations_only(self) -> None:
+        old = Evidence("sensor", "red", Support.VERIFIED, 1)
+        change = replace(old, observed=2, value="blue", replaces="sensor")
+        self.assertEqual(assess([old, change], 2).value, "blue")
+        fresh = replace(old, observed=3)
+        self.assertEqual(assess([old, change, fresh], 3).status, Support.DISPUTED)
+        self.assertEqual(assess([fresh, change, old], 3).status, Support.DISPUTED)

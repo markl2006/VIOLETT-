@@ -57,9 +57,17 @@ def assess(history: Iterable[Evidence], now: float) -> Belief:
     """Call with one owner's single-valued claim. Only a trusted check may issue VERIFIED."""
     visible = [e for e in history if e.observed <= now]
     # An expired correction must never resurrect the assertion it retired.
-    retired = {e.replaces for e in visible if e.replaces}
+    # Stream order breaks ties for multiple observations in the same clock tick.
+    retired: dict[str, tuple[float, int]] = {}
+    for index, change in enumerate(visible):
+        if change.replaces:
+            cutoff = (change.observed, index)
+            retired[change.replaces] = max(cutoff, retired.get(change.replaces, cutoff))
     active = [
-        e for e in visible if e.source not in retired and (e.expires is None or now < e.expires)
+        e
+        for index, e in enumerate(visible)
+        if (e.source not in retired or (e.observed, index) >= retired[e.source])
+        and (e.expires is None or now < e.expires)
     ]
     sources = tuple(sorted({e.source for e in active}))
     if not active:
