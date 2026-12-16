@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from collections.abc import AsyncGenerator, Callable
-from contextlib import aclosing
+from contextlib import ExitStack, aclosing
 from dataclasses import dataclass, field, replace
 from time import monotonic
 
@@ -122,6 +122,8 @@ class PrimeBrain:
     ) -> AsyncGenerator[BrainEvent, None]:
         self._admit()
         user = self.deps.sessions.authenticate(credential)
+        if user.project and request.project != user.project:
+            raise PermissionError("Mismatched project")
         job = Job(
             user.uid,
             request,
@@ -132,7 +134,6 @@ class PrimeBrain:
         if controller := self.deps.controller:
             job.cognition = controller.select(request, job.plan)
             job.budget = controller.limit(job.cognition, job.plan, job.budget)
-        self.deps.store.save(job, Event(job.id, "queued", {"intent": job.plan.intent}))
         async with aclosing(self._events(credential, job)) as events:
             async for event in events:
                 yield event
@@ -145,7 +146,11 @@ class PrimeBrain:
         job = self.inspect(credential, task_id)
         if job.plan.route is Route.INVESTIGATION:
             raise PermissionError("Use the scoped investigation handler")
-        if job.status not in (Status.CHECKPOINTED, Status.AWAITING_APPROVAL):
+        if (
+            job.in_flight
+            or job.uncertain
+            or job.status not in (Status.CHECKPOINTED, Status.AWAITING_APPROVAL)
+        ):
             raise ValueError("Task is not resumable")
         if approval is not None and (not job.approval_id or approval != job.approval_id):
             raise PermissionError("Invalid approval")
@@ -180,6 +185,7 @@ class PrimeBrain:
         job.status, job.reply = Status.CANCELLED, "Cancelled."
         if job.uncertain:
             job.reply = "Remaining work cancelled. The previous action still needs reconciliation."
+        job.approval_expires = 0
         job.approval_id = job.preview = ""
         self.deps.store.save(job, Event(job.id, "cancelled", {}))
         return job.response()
@@ -213,14 +219,32 @@ class PrimeBrain:
         # The worker owns the deadline, even when a client pauses mid-stream.
         queue: asyncio.Queue[BrainEvent | None] = asyncio.Queue()
 
+        admitted = self.deps.sessions.authenticate(credential)
+
         def authenticate() -> UserContext:
+            current = asyncio.current_task()
+            if current and current.cancelling():
+                raise asyncio.CancelledError
             user = self.deps.sessions.authenticate(credential)
-            if user.uid != job.uid:
+            if (
+                user != admitted
+                or user.uid != job.uid
+                or (user.project and user.project != job.request.project)
+            ):
                 raise PermissionError("Account changed")
             return replace(user, project=job.request.project)
 
         pause = asyncio.Event()
-        task = asyncio.create_task(self._run(authenticate, job, approval, queue.put_nowait, pause))
+        # The worker owns the lease, even if a stream consumer holds a final event.
+        with ExitStack() as lease:
+            lease.enter_context(self.deps.store.lease(admitted, job.id))
+            if job.status is Status.QUEUED:
+                self.deps.store.save(job, Event(job.id, "queued", {"intent": job.plan.intent}))
+            task = asyncio.create_task(
+                self._run(authenticate, job, approval, queue.put_nowait, pause)
+            )
+            held = lease.pop_all()
+        task.add_done_callback(lambda _: held.close())
         worker = _Worker(task, pause)
         self._active[key] = worker
         task.add_done_callback(lambda _: queue.put_nowait(None))
@@ -380,8 +404,11 @@ class PrimeBrain:
         while job.status is Status.RUNNING:
             pending = any(not step.complete for step in job.dialogue.steps)
             if job.plan.skill or job.proposed or pending:
-                await check_fresh(authenticate(), job, self.deps.memory, self.deps.procedures)
-                await execute(job, self.deps.actions, authenticate, record, approval, pause)
+
+                async def fresh() -> None:
+                    await check_fresh(authenticate(), job, self.deps.memory, self.deps.procedures)
+
+                await execute(job, self.deps.actions, authenticate, record, approval, pause, fresh)
                 approval = None
                 continue
 
