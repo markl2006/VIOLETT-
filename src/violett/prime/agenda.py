@@ -150,20 +150,73 @@ def _matches(goal: Goal, proposal: Entry, approval: Entry) -> bool:
     )
 
 
-def _matches_conclusion(goal: Goal, score: Evaluation, data: dict[str, Any]) -> bool:
-    proposal = data.get("proposal")
-    if data["evidence"]["source"] != score.result_digest:
-        return False
-    if not score.passed:
-        return proposal is None and data["review"] == "archived"
-    return (
-        isinstance(proposal, dict)
-        and proposal.get("family", "retrieval") == goal.family
-        and proposal.get("candidate") == goal.candidate
-        and proposal.get("base") == goal.experiment.baseline
-        and proposal.get("dataset") == score.dataset_digest
-        and proposal.get("verification") == score.result_digest
-    )
+@dataclass
+class _Receipts:
+    """Older workers could resolve a different default after approval."""
+
+    observation: Observation | None = None
+    hypothesis: str = ""
+    evaluation: Evaluation | None = None
+    verified: bool = False
+    history: list[Evidence] = field(default_factory=list)
+
+    def accept(self, goal: Goal, entry: Entry) -> bool:
+        spec, data = goal.experiment, entry.data
+        if (
+            entry.name in ("observed", "evaluated", "verified")
+            and data.get("family", "retrieval") != goal.family
+        ):
+            return False
+        if entry.name == "observed":
+            self.observation = spec.observation(**data["result"])
+            return spec.accepts("observe", goal.seed, "", self.observation)
+        if entry.name == "designed":
+            if (
+                not self.observation
+                or data["candidate"] != goal.candidate
+                or data["baseline"] != spec.baseline
+                or data["criteria"] != spec.criteria
+                or data["hypothesis"] != spec.hypothesis(goal.candidate)
+                or entry.at >= goal.expires
+            ):
+                return False
+            self.hypothesis = data["hypothesis"]
+            self.history.append(
+                Evidence("design", "meets_threshold", Support.INFERRED, entry.at, goal.expires)
+            )
+        elif entry.name == "evaluated":
+            self.evaluation = spec.evaluation(**data["result"])
+            self.verified = False
+            return bool(self.hypothesis) and spec.accepts(
+                "evaluate", goal.seed, goal.candidate, self.evaluation
+            )
+        elif entry.name == "verified":
+            self.verified = self.evaluation is not None and data["result"] is True
+            return self.verified
+        elif entry.name == "learned":
+            score = self.evaluation
+            if not self.verified or not score:
+                return False
+            recorded = dict(data["evidence"])
+            recorded["status"] = Support(recorded["status"])
+            evidence = Evidence(**recorded)
+            if evidence.source != score.result_digest or evidence.value != (
+                "meets_threshold" if score.passed else "below_threshold"
+            ):
+                return False
+            self.history.append(evidence)
+            proposal = data.get("proposal")
+            if not score.passed:
+                return proposal is None and data["review"] == "archived"
+            return (
+                isinstance(proposal, dict)
+                and proposal.get("family", "retrieval") == goal.family
+                and proposal.get("candidate") == goal.candidate
+                and proposal.get("base") == spec.baseline
+                and proposal.get("dataset") == score.dataset_digest
+                and proposal.get("verification") == score.result_digest
+            )
+        return True
 
 
 def project(events: list[Event], now: float) -> AgendaItem:
@@ -196,77 +249,25 @@ def project(events: list[Event], now: float) -> AgendaItem:
     if approvals and (len(approvals) != 1 or not _matches(goal, proposal, approvals[0])):
         inactive = inactive or "approval_mismatch"
     approved = approvals[0].revision if approvals and not inactive else 0
-    verified = False
-    hypothesis = stop = review = ""
-    observation = None
-    evaluation = None
-    history: list[Evidence] = []
+    stop = review = ""
+    receipts = _Receipts()
     for entry in changes:
         data = entry.data
         if data.get("stop"):
             stop = data["stop"]
         if entry.name in ("learned", "reviewed"):
-            review = data["review"]
+            review = data.get("review", "")
         # Retain raw receipts in the trace without loading retired response schemas.
         if inactive or not approved or entry.revision <= approved:
             continue
-        # Older workers could resolve a different default after approval. Validate each
-        # persisted result against the pinned experiment before trusting verification.
-        spec = goal.experiment
         try:
-            if entry.name in ("observed", "evaluated", "verified"):
-                if data.get("family", "retrieval") != goal.family:
-                    inactive = "approval_mismatch"
-                    continue
-            if entry.name == "observed":
-                observation = spec.observation(**data["result"])
-                if not spec.accepts("observe", goal.seed, "", observation):
-                    inactive = "approval_mismatch"
-            elif entry.name == "designed":
-                if (
-                    not observation
-                    or data["candidate"] != goal.candidate
-                    or data["baseline"] != spec.baseline
-                    or data["criteria"] != spec.criteria
-                    or data["hypothesis"] != spec.hypothesis(goal.candidate)
-                    or entry.at >= goal.expires
-                ):
-                    inactive = "approval_mismatch"
-                    continue
-                hypothesis = data["hypothesis"]
-                history.append(
-                    Evidence("design", "meets_threshold", Support.INFERRED, entry.at, goal.expires)
-                )
-            elif entry.name == "evaluated":
-                evaluation = spec.evaluation(**data["result"])
-                if not hypothesis or not spec.accepts(
-                    "evaluate", goal.seed, goal.candidate, evaluation
-                ):
-                    inactive = "approval_mismatch"
-                verified = False
-            elif entry.name == "verified":
-                verified = evaluation is not None and data["result"] is True
-                if not verified:
-                    inactive = "approval_mismatch"
-            elif entry.name == "learned":
-                if (
-                    not verified
-                    or not evaluation
-                    or not _matches_conclusion(goal, evaluation, data)
-                ):
-                    inactive = "approval_mismatch"
-                    continue
-                recorded = dict(data["evidence"])
-                recorded["status"] = Support(recorded["status"])
-                history.append(Evidence(**recorded))
+            if not receipts.accept(goal, entry):
+                inactive = "approval_mismatch"
         except (KeyError, TypeError, ValueError):
             inactive = "approval_mismatch"
     if inactive:
         approved = 0
-        verified = False
-        observation = evaluation = None
-        hypothesis = ""
-        history.clear()
+        receipts = _Receipts()
         stop = stop or inactive
         if review == "pending":
             review = "stale"
@@ -280,11 +281,11 @@ def project(events: list[Event], now: float) -> AgendaItem:
         goal,
         approved,
         used,
-        observation,
-        hypothesis,
-        evaluation,
-        verified,
-        assess(history, now),
+        receipts.observation,
+        receipts.hypothesis,
+        receipts.evaluation,
+        receipts.verified,
+        assess(receipts.history, now),
         stop,
         review,
         tuple(entries),

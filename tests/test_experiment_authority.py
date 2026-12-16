@@ -64,6 +64,7 @@ class ApprovalTests(unittest.IsolatedAsyncioTestCase):
         elif trial.op == "evaluate":
             result = spec.evaluate(trial.seed, trial.candidate)
         else:
+            assert trial.evaluation is not None
             result = spec.verify(trial.seed, trial.candidate, trial.evaluation)
         return Measurement(result, 1, 1, "fixture", trial.family)
 
