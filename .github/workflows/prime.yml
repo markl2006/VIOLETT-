@@ -34,3 +34,8 @@ jobs:
       - run: python -m violett.prime.demo
       - run: python -m benchmarks
       - run: python -m benchmarks.cognitive
+      - run: python -m benchmarks.autonomous --seed 263
+      - run: python -m benchmarks.attention --seed 263
+      - run: python -m benchmarks.reasoning --seed 313
+      - run: python -m benchmarks.transfer --items 100
+      - run: python -m benchmarks.transfer_forge

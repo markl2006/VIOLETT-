@@ -96,6 +96,9 @@ class Event:
 
 class WorkStore(Protocol):
     def save(self, job: Job, event: Event) -> None: ...
+    def append_revision(
+        self, job: Job, event: Event, expected: int, *, erase: bool = False
+    ) -> None: ...
     def get(self, user: UserContext, task_id: str) -> Job: ...
     def board(self, user: UserContext) -> list[Job]: ...
     def recent(self, user: UserContext, request: BrainRequest) -> tuple[Job, ...]: ...
@@ -173,7 +176,46 @@ class SQLiteWorkStore:
         self._append(db, job.uid, event)
 
     def save(self, job: Job, event: Event) -> None:
+        if job.plan.route is Route.INVESTIGATION or job.id != event.task_id:
+            raise ValueError("Agenda requires a checked revision")
         with closing(self._connect(job.uid)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute(
+                """SELECT 1 FROM jobs WHERE id=? AND
+                   (uid!=? OR json_extract(payload,'$.plan.route')='investigation')""",
+                (job.id, job.uid),
+            ).fetchone():
+                raise ValueError("Invalid target")
+            self._write(db, job, event)
+
+    def append_revision(
+        self, job: Job, event: Event, expected: int, *, erase: bool = False
+    ) -> None:
+        """The agenda is the task timeline. Never overwrite a newer receipt or a tombstone."""
+        if job.plan.route is not Route.INVESTIGATION or event.task_id != job.id:
+            raise ValueError("Invalid investigation")
+        with closing(self._connect(job.uid)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT payload FROM jobs WHERE id=?", (job.id,)).fetchone()
+            count, last = db.execute(
+                "SELECT count(*), max(seq) FROM events WHERE uid=? AND task_id=?",
+                (job.uid, job.id),
+            ).fetchone()
+            if count != expected or bool(row) != bool(expected):
+                raise ValueError("Stale revision")
+            if row:
+                prior = Job.decode(row[0])
+                if (
+                    prior.uid != job.uid
+                    or prior.plan.route is not Route.INVESTIGATION
+                    or db.execute("SELECT name FROM events WHERE seq=?", (last,)).fetchone()[0]
+                    == "erased"
+                ):
+                    raise ValueError("Invalid prior revision")
+            if erase:
+                if event.name != "erased" or job.status is not Status.CANCELLED:
+                    raise ValueError("Expected tombstone")
+                db.execute("DELETE FROM events WHERE uid=? AND task_id=?", (job.uid, job.id))
             self._write(db, job, event)
 
     def get(self, user: UserContext, task_id: str) -> Job:
@@ -206,7 +248,7 @@ class SQLiteWorkStore:
                 Job.decode(row[0])
                 for row in db.execute(
                     """SELECT payload FROM jobs WHERE uid=? AND conversation=? AND project=?
-                   AND status='succeeded' ORDER BY updated DESC LIMIT 20""",
+                   AND status='succeeded' AND json_extract(payload,'$.plan.route')!='investigation' ORDER BY updated DESC LIMIT 20""",
                     (user.uid, request.conversation, request.project),
                 )
             )
@@ -223,7 +265,8 @@ class SQLiteWorkStore:
             return tuple(
                 f"{other.status}: {other.request.text} ({len(other.results)} steps verified)"
                 for other in (Job.decode(row[0]) for row in rows)
-                if other.dialogue.memory_revision == job.dialogue.memory_revision
+                if other.plan.route is not Route.INVESTIGATION
+                and other.dialogue.memory_revision == job.dialogue.memory_revision
             )
 
     def events(self, user: UserContext, task_id: str) -> list[Event]:

@@ -14,6 +14,7 @@ from .context import DEFAULT_STYLE, Procedures, check_fresh, for_round, retrieve
 from .evidence import check_answer
 from .generation import accept_calls, answer_text, generate
 from .genesis import Forge
+from .investigations import Exploration, Investigations
 from .learning import Experience, experiences
 from .memory import Memory
 from .planning import Route, plan
@@ -27,6 +28,7 @@ from .types import (
     BrainResponse,
     Budget,
     EventKind,
+    Mode,
     Sensitivity,
     Status,
     UserContext,
@@ -53,6 +55,7 @@ class BrainDependencies:
     procedures: Procedures | None = None
     inference: InferenceSlots = field(default_factory=InferenceSlots)
     research: bool = False
+    exploration: Exploration = field(default_factory=Exploration)
 
 
 @dataclass(frozen=True)
@@ -68,6 +71,12 @@ class PrimeBrain:
         self.deps = dependencies
         self._active: dict[tuple[str, str], _Worker] = {}
         self._closed = False
+        self.investigations = Investigations(
+            dependencies.sessions,
+            dependencies.store,
+            dependencies.inference,
+            dependencies.exploration,
+        )
 
     async def shutdown(self) -> None:
         """Stop admission and close live model and tool streams. Paused work stays durable."""
@@ -75,6 +84,7 @@ class PrimeBrain:
         tasks = [w.task for w in self._active.values() if not w.task.done()]
         for task in tasks:
             task.cancel()
+        await self.investigations.shutdown()
         await asyncio.gather(*tasks, return_exceptions=True)
 
     def _admit(self) -> None:
@@ -96,6 +106,9 @@ class PrimeBrain:
             self.deps.router,
             self.deps.budget,
             closed=self._closed,
+            exploration=user.uid in self.deps.exploration.owners,
+            foreground_busy=self.deps.inference.foreground_busy,
+            research_busy=self.deps.inference.research_busy,
         )
 
     def learning(self, credential: str) -> list[Experience]:
@@ -130,6 +143,8 @@ class PrimeBrain:
         """Only the trusted confirmation handler supplies a reviewed step ticket."""
         self._admit()
         job = self.inspect(credential, task_id)
+        if job.plan.route is Route.INVESTIGATION:
+            raise PermissionError("Use the scoped investigation handler")
         if job.status not in (Status.CHECKPOINTED, Status.AWAITING_APPROVAL):
             raise ValueError("Task is not resumable")
         if approval is not None and (not job.approval_id or approval != job.approval_id):
@@ -150,6 +165,8 @@ class PrimeBrain:
     async def cancel(self, credential: str, task_id: str) -> BrainResponse:
         user = self.deps.sessions.authenticate(credential)
         job = self.deps.store.get(user, task_id)
+        if job.plan.route is Route.INVESTIGATION:
+            return (await self.investigations.cancel(credential, task_id)).response()
         if worker := self._active.get((user.uid, job.id)):
             worker.task.cancel()
             await asyncio.gather(worker.task, return_exceptions=True)
@@ -255,6 +272,11 @@ class PrimeBrain:
                 raise TimeoutError
             async with asyncio.timeout(job.budget.seconds - previous):
                 job.sensitivity = max(job.sensitivity, self.deps.classify_data(user, job.request))
+                if job.cognition and (
+                    not self.deps.controller
+                    or job.cognition.policy != self.deps.controller.policy_id
+                ):
+                    raise ModelError("policy_changed")
                 prompt = await retrieve(
                     user,
                     job,
@@ -363,7 +385,11 @@ class PrimeBrain:
                 approval = None
                 continue
 
+            if self.deps.controller and job.cognition:
+                self.deps.controller.before_round(job, prompt.tools)
             current = for_round(prompt, job)
+            if job.cognition:
+                current = replace(current, think=job.cognition.mode is Mode.DEEP)
             async with self.deps.inference.claim(research=self.deps.research):
                 await check_fresh(authenticate(), job, self.deps.memory, self.deps.procedures)
                 authenticate()
@@ -393,7 +419,7 @@ class PrimeBrain:
                 if job.cognition:
                     CognitiveController.verify(job, answer)
             except ActionError as exc:
-                if not CognitiveController.repair(job, exc.code):
+                if not (self.deps.controller or CognitiveController()).repair(job, exc.code):
                     raise
                 record("candidate_rejected", reason=exc.code)
                 continue

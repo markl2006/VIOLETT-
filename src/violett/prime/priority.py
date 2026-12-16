@@ -1,7 +1,7 @@
 """Cooperative priority for local inference sharing one host event loop."""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 
@@ -14,7 +14,7 @@ class InferenceSlots:
         self._foreground = 0
 
     @asynccontextmanager
-    async def claim(self, *, research: bool = False) -> AsyncIterator[None]:
+    async def claim(self, *, research: bool = False) -> AsyncGenerator[None, None]:
         if research and self._foreground:
             raise BlockingIOError("PRIME is using inference")
         if not research:
@@ -35,3 +35,11 @@ class InferenceSlots:
         finally:
             if not research:
                 self._foreground -= 1
+
+    @property
+    def foreground_busy(self) -> bool:
+        return self._foreground > 0
+
+    @property
+    def research_busy(self) -> bool:
+        return self._research is not None

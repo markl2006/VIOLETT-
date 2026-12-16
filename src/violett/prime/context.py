@@ -8,6 +8,7 @@ from typing import Protocol
 
 from .actions import ActionGateway
 from .dialogue import Block
+from .epistemics import Support, memory_support
 from .memory import Memory, Note, assemble
 from .planning import Route
 from .routing import Inference, ModelError, input_size, message_size
@@ -117,7 +118,7 @@ def _priorities(
         block = _record(context.text, note.source)
         if note.supersedes or note.kind in ("conflict", "procedure"):
             blocks.insert(0, block)
-        elif not note.inferred and note.kind in {
+        elif memory_support(note) is Support.ASSUMED and note.kind in {
             "goal",
             "decision",
             "preference",
@@ -156,7 +157,7 @@ async def retrieve(
         classifications[note.source] = max(previous, note.sensitivity)
     if state and not instant:
         notes = _compress(notes, request.text, max(400, job.budget.context_tokens // 3))
-        if any(n.kind == "conflict" for n in notes):
+        if any(memory_support(n) is Support.DISPUTED for n in notes):
             state.note("conflicting_memory")
         if procedures and not job.dialogue.initialized and job.plan.route is Route.ANSWER:
             hint = await procedures.suggest(user, request, actions.describe(user))

@@ -4,6 +4,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from .actions import ActionGateway
+from .planning import Route
 from .routing import ModelRouter
 from .types import Budget, Status, UserContext
 from .work import TERMINAL, Job
@@ -24,6 +25,9 @@ class SelfModel:
     errors: dict[str, int]
     successful_turns: int
     limitations: tuple[str, ...]
+    exploration_configured: bool
+    foreground_busy: bool
+    research_busy: bool
 
 
 def snapshot(
@@ -34,6 +38,9 @@ def snapshot(
     budget: Budget,
     *,
     closed: bool,
+    exploration: bool = False,
+    foreground_busy: bool = False,
+    research_busy: bool = False,
 ) -> SelfModel:
     if any(job.uid != user.uid for job in board):
         raise PermissionError("Mixed account telemetry")
@@ -55,6 +62,11 @@ def snapshot(
         sum(j.metrics.provider_ns for j in board),
         sum(len(j.results) for j in board),
         dict(Counter(j.error for j in board if j.error)),
-        sum(j.status is Status.SUCCEEDED for j in board),
+        sum(
+            j.status is Status.SUCCEEDED and j.plan.route is not Route.INVESTIGATION for j in board
+        ),
         tuple(limitations),
+        exploration,
+        foreground_busy,
+        research_busy,
     )

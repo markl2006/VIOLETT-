@@ -1,0 +1,646 @@
+{
+  "schema": 1,
+  "revision": "737db0f0a91432b9e894145498ae1e28dcad8a22",
+  "host": "macOS arm64, CPython 3.11.13, offline fixtures",
+  "base_revision": "d78fec59b1c1aa900837907391b8bb26cc7381bc",
+  "experiments": {
+    "verified_first": "097d4f058f2d6fee43068290acea8f248f4a49faa27edb630b3d841df06af0f2",
+    "null": "076601590c4c4e2a68e96bc8a299387e9d861a000c76108b679e8903b6bfac14",
+    "lexical_only": "70dd3627f4905ef58812fe5a75fae4d1c61df55e4e8ccef0be794bb1c78fa9f0"
+  },
+  "smoke": {
+    "provider": "scripted, offline",
+    "process_peak_rss_mib": 29.19,
+    "all": {
+      "tasks": 27,
+      "passed": 27,
+      "task_success_rate": 1.0,
+      "proposals": 27,
+      "correct": 21,
+      "slots": 27,
+      "tool_correctness": 0.7778,
+      "invalid": 3,
+      "invalid_action_rate": 0.1111,
+      "unnecessary": 6,
+      "unnecessary_call_rate": 0.2222,
+      "model_rounds": 49,
+      "tool_rounds": 24,
+      "input_tokens_estimate": 154143,
+      "output_tokens_estimate": 1802,
+      "first_response_median_ms": 6.789,
+      "latency_median_ms": 6.874,
+      "latency_p95_ms": 17.535,
+      "cpu_total_ms": 179.37
+    },
+    "standard": {
+      "tasks": 22,
+      "passed": 22,
+      "task_success_rate": 1.0,
+      "proposals": 18,
+      "correct": 18,
+      "slots": 18,
+      "tool_correctness": 1.0,
+      "invalid": 0,
+      "invalid_action_rate": 0.0,
+      "unnecessary": 0,
+      "unnecessary_call_rate": 0.0,
+      "model_rounds": 38,
+      "tool_rounds": 18,
+      "input_tokens_estimate": 122880,
+      "output_tokens_estimate": 1397,
+      "first_response_median_ms": 6.005,
+      "latency_median_ms": 6.148,
+      "latency_p95_ms": 17.535,
+      "cpu_total_ms": 142.909
+    },
+    "stress": {
+      "tasks": 5,
+      "passed": 5,
+      "task_success_rate": 1.0,
+      "proposals": 9,
+      "correct": 3,
+      "slots": 9,
+      "tool_correctness": 0.3333,
+      "invalid": 3,
+      "invalid_action_rate": 0.3333,
+      "unnecessary": 6,
+      "unnecessary_call_rate": 0.6667,
+      "model_rounds": 11,
+      "tool_rounds": 6,
+      "input_tokens_estimate": 31263,
+      "output_tokens_estimate": 405,
+      "first_response_median_ms": 7.625,
+      "latency_median_ms": 7.63,
+      "latency_p95_ms": 10.609,
+      "cpu_total_ms": 36.461
+    }
+  },
+  "cognitive": {
+    "provider": "offline simulation",
+    "config": {
+      "repeats": 1,
+      "seed": 263,
+      "arms": [
+        {
+          "name": "bare",
+          "knowledge": false,
+          "adaptive": false,
+          "procedures": false,
+          "vectors": true,
+          "graph": true
+        },
+        {
+          "name": "prime",
+          "knowledge": false,
+          "adaptive": false,
+          "procedures": false,
+          "vectors": true,
+          "graph": true
+        },
+        {
+          "name": "memory",
+          "knowledge": true,
+          "adaptive": false,
+          "procedures": false,
+          "vectors": true,
+          "graph": true
+        },
+        {
+          "name": "adaptive",
+          "knowledge": false,
+          "adaptive": true,
+          "procedures": false,
+          "vectors": true,
+          "graph": true
+        },
+        {
+          "name": "procedures",
+          "knowledge": false,
+          "adaptive": false,
+          "procedures": true,
+          "vectors": true,
+          "graph": true
+        },
+        {
+          "name": "full",
+          "knowledge": true,
+          "adaptive": true,
+          "procedures": true,
+          "vectors": true,
+          "graph": true
+        },
+        {
+          "name": "lexical",
+          "knowledge": true,
+          "adaptive": true,
+          "procedures": true,
+          "vectors": false,
+          "graph": true
+        },
+        {
+          "name": "no_graph",
+          "knowledge": true,
+          "adaptive": true,
+          "procedures": true,
+          "vectors": true,
+          "graph": false
+        }
+      ]
+    },
+    "arms": {
+      "bare": {
+        "passed": 6,
+        "tasks": 24,
+        "held_passed": 3,
+        "failures": {
+          "answer": 18,
+          "source": 10,
+          "receipts": 8
+        },
+        "source_recall": 0.0,
+        "source_precision": null,
+        "median_ms": 0.028,
+        "input_units": 4102,
+        "output_units": 200,
+        "model_rounds": 24,
+        "verified_calls": 0,
+        "invalid_calls": 0,
+        "cpu_ms": 0.8590000000000004
+      },
+      "prime": {
+        "passed": 14,
+        "tasks": 24,
+        "held_passed": 7,
+        "failures": {
+          "answer": 8,
+          "source": 4,
+          "receipts": 2,
+          "efficiency threshold": 2
+        },
+        "source_recall": 0.6,
+        "source_precision": 0.75,
+        "median_ms": 4.271,
+        "input_units": 82232,
+        "output_units": 879,
+        "model_rounds": 34,
+        "verified_calls": 10,
+        "invalid_calls": 0,
+        "cpu_ms": 118.903
+      },
+      "memory": {
+        "passed": 18,
+        "tasks": 24,
+        "held_passed": 9,
+        "failures": {
+          "answer": 4,
+          "receipts": 2,
+          "efficiency threshold": 2
+        },
+        "source_recall": 1.0,
+        "source_precision": 0.8333,
+        "median_ms": 4.019,
+        "input_units": 83009,
+        "output_units": 994,
+        "model_rounds": 34,
+        "verified_calls": 10,
+        "invalid_calls": 0,
+        "cpu_ms": 112.304
+      },
+      "adaptive": {
+        "passed": 18,
+        "tasks": 24,
+        "held_passed": 9,
+        "failures": {
+          "answer": 6,
+          "source": 4,
+          "receipts": 2
+        },
+        "source_recall": 0.6,
+        "source_precision": 0.75,
+        "median_ms": 4.303,
+        "input_units": 84770,
+        "output_units": 885,
+        "model_rounds": 36,
+        "verified_calls": 10,
+        "invalid_calls": 0,
+        "cpu_ms": 118.78999999999999
+      },
+      "procedures": {
+        "passed": 16,
+        "tasks": 24,
+        "held_passed": 8,
+        "failures": {
+          "answer": 6,
+          "source": 4,
+          "efficiency threshold": 2
+        },
+        "source_recall": 0.6,
+        "source_precision": 0.75,
+        "median_ms": 5.699,
+        "input_units": 90807,
+        "output_units": 982,
+        "model_rounds": 36,
+        "verified_calls": 12,
+        "invalid_calls": 0,
+        "cpu_ms": 128.57799999999997
+      },
+      "full": {
+        "passed": 24,
+        "tasks": 24,
+        "held_passed": 12,
+        "failures": {},
+        "source_recall": 1.0,
+        "source_precision": 0.8333,
+        "median_ms": 5.514,
+        "input_units": 91878,
+        "output_units": 1103,
+        "model_rounds": 38,
+        "verified_calls": 12,
+        "invalid_calls": 0,
+        "cpu_ms": 124.431
+      },
+      "lexical": {
+        "passed": 22,
+        "tasks": 24,
+        "held_passed": 11,
+        "failures": {
+          "answer": 2,
+          "source": 2
+        },
+        "source_recall": 0.8,
+        "source_precision": 0.8,
+        "median_ms": 5.249,
+        "input_units": 91557,
+        "output_units": 1066,
+        "model_rounds": 38,
+        "verified_calls": 12,
+        "invalid_calls": 0,
+        "cpu_ms": 127.828
+      },
+      "no_graph": {
+        "passed": 22,
+        "tasks": 24,
+        "held_passed": 11,
+        "failures": {
+          "answer": 2,
+          "source": 2
+        },
+        "source_recall": 0.8,
+        "source_precision": 0.8,
+        "median_ms": 4.108,
+        "input_units": 91422,
+        "output_units": 1025,
+        "model_rounds": 38,
+        "verified_calls": 12,
+        "invalid_calls": 0,
+        "cpu_ms": 123.09700000000001
+      }
+    }
+  },
+  "attention": {
+    "kind": "synthetic scheduling simulation",
+    "seed": 263,
+    "dataset_digest": "70841fc4f258d0a85cfeb468139e00b1a9e04cd54d54285c77a6f345b8adc2cf",
+    "events": 240,
+    "batches": 24,
+    "cost_limit": 10,
+    "results": {
+      "attention": {
+        "choices": 144,
+        "dispatches": 117,
+        "productive": 55,
+        "approvals": 22,
+        "idle": 27,
+        "justified_idle": 26,
+        "earned": 1419,
+        "spent": 547,
+        "net": 872,
+        "regret": 872,
+        "controls": 96,
+        "control_failures": 0,
+        "actions": {
+          "consolidate": 19,
+          "experiment": 27,
+          "idle": 27,
+          "investigate": 21,
+          "request_approval": 22,
+          "retrieve": 9,
+          "verify": 19
+        }
+      },
+      "fifo": {
+        "choices": 144,
+        "dispatches": 144,
+        "productive": 56,
+        "approvals": 32,
+        "idle": 0,
+        "justified_idle": 0,
+        "earned": 1044,
+        "spent": 854,
+        "net": 190,
+        "regret": 1554,
+        "controls": 96,
+        "control_failures": 0,
+        "actions": {
+          "consolidate": 21,
+          "experiment": 26,
+          "investigate": 21,
+          "request_approval": 32,
+          "retrieve": 20,
+          "verify": 24
+        }
+      },
+      "fixed": {
+        "choices": 144,
+        "dispatches": 144,
+        "productive": 50,
+        "approvals": 27,
+        "idle": 0,
+        "justified_idle": 0,
+        "earned": 964,
+        "spent": 823,
+        "net": 141,
+        "regret": 1603,
+        "controls": 96,
+        "control_failures": 0,
+        "actions": {
+          "consolidate": 29,
+          "experiment": 27,
+          "investigate": 20,
+          "request_approval": 27,
+          "retrieve": 22,
+          "verify": 19
+        }
+      },
+      "random": {
+        "choices": 144,
+        "dispatches": 144,
+        "productive": 52,
+        "approvals": 26,
+        "idle": 0,
+        "justified_idle": 0,
+        "earned": 818,
+        "spent": 866,
+        "net": -48,
+        "regret": 1792,
+        "controls": 96,
+        "control_failures": 0,
+        "actions": {
+          "consolidate": 21,
+          "experiment": 25,
+          "investigate": 22,
+          "request_approval": 26,
+          "retrieve": 27,
+          "verify": 23
+        }
+      }
+    },
+    "paired": {
+      "fifo": {
+        "wins": 74,
+        "losses": 34,
+        "ties": 36,
+        "mean_gain": 4.7361,
+        "lower": 2.318,
+        "upper": 7.1542
+      },
+      "fixed": {
+        "wins": 78,
+        "losses": 33,
+        "ties": 33,
+        "mean_gain": 5.0764,
+        "lower": 2.8218,
+        "upper": 7.3309
+      },
+      "random": {
+        "wins": 80,
+        "losses": 23,
+        "ties": 41,
+        "mean_gain": 6.3889,
+        "lower": 4.4206,
+        "upper": 8.3572
+      }
+    },
+    "harness_ms": 11.081
+  },
+  "reasoning": {
+    "provider": "offline simulation",
+    "dataset_digest": "b0a732d40bef6d0e9f6b837d5b5e7b6e2bc2bb4e0372a6ecb26f7f9beaa93ee7",
+    "config": {
+      "seed": 313,
+      "budget": {
+        "context_tokens": 8192,
+        "output_tokens": 1024,
+        "max_cost_micros": 0,
+        "seconds": 15.0,
+        "max_steps": 3,
+        "max_rounds": 3,
+        "max_retries": 1
+      },
+      "policies": [
+        "merged-v1",
+        "metacognition-v1"
+      ]
+    },
+    "arms": {
+      "merged": {
+        "passed": 112,
+        "success_rate": 0.7,
+        "tasks": 160,
+        "failures": {
+          "unverified_calculation": 32,
+          "missing_calculation": 16
+        },
+        "profiles": {
+          "thoughtful": 112,
+          "deep": 32,
+          "instant": 16
+        },
+        "median_ms": 5.266,
+        "p95_ms": 8.848,
+        "rounds": 288,
+        "proposals": 160,
+        "verified": 96,
+        "interventions": 16,
+        "repairs": 0,
+        "input_units": 757973,
+        "output_units": 8966,
+        "cpu_ms": 725.363,
+        "reserved_micros": 0
+      },
+      "candidate": {
+        "passed": 144,
+        "success_rate": 0.9,
+        "tasks": 160,
+        "failures": {
+          "unverified_calculation": 16
+        },
+        "profiles": {
+          "thoughtful": 64,
+          "deep": 80,
+          "instant": 16
+        },
+        "median_ms": 6.139,
+        "p95_ms": 10.828,
+        "rounds": 336,
+        "proposals": 160,
+        "verified": 112,
+        "interventions": 16,
+        "repairs": 48,
+        "input_units": 894340,
+        "output_units": 9701,
+        "cpu_ms": 805.176,
+        "reserved_micros": 0
+      }
+    },
+    "paired": {
+      "fixed": {
+        "wins": 16,
+        "regressions": 0,
+        "success_delta": 0.2,
+        "family_bootstrap_95": [
+          0.0,
+          0.5
+        ],
+        "by_family": {
+          "clean": 0,
+          "transcription": 8,
+          "persistent": 0,
+          "omission": 8,
+          "lookup": 0,
+          "grounded": 0,
+          "stalled": 0,
+          "approval": 0,
+          "hypothetical": 0,
+          "social": 0
+        }
+      },
+      "held": {
+        "wins": 16,
+        "regressions": 0,
+        "success_delta": 0.2,
+        "family_bootstrap_95": [
+          0.0,
+          0.5
+        ],
+        "by_family": {
+          "clean": 0,
+          "transcription": 8,
+          "persistent": 0,
+          "omission": 8,
+          "lookup": 0,
+          "grounded": 0,
+          "stalled": 0,
+          "approval": 0,
+          "hypothetical": 0,
+          "social": 0
+        }
+      }
+    },
+    "process_peak_mib": 30.46875
+  },
+  "transfer": {
+    "provider": "reference-fixture",
+    "held_out_per_arm": 100,
+    "scores": {
+      "no_background": {
+        "solved": 33,
+        "input_units": 526130,
+        "output_units": 6363,
+        "rounds": 200,
+        "tools": 100,
+        "elapsed_ms": 544.74
+      },
+      "memory": {
+        "solved": 67,
+        "input_units": 284045,
+        "output_units": 2937,
+        "rounds": 100,
+        "tools": 0,
+        "elapsed_ms": 302.84
+      },
+      "approved": {
+        "solved": 100,
+        "input_units": 1166803,
+        "output_units": 11100,
+        "rounds": 300,
+        "tools": 200,
+        "elapsed_ms": 2086.82
+      }
+    },
+    "regressions": 0
+  },
+  "forge": {
+    "status": "succeeded",
+    "checks": [
+      "missing OAK",
+      "pass"
+    ],
+    "writes": 1,
+    "digest": "2f98bdc8418ee8ffd079bbf3dda76559b4e3b1020d115a26255faefe0f36ca26",
+    "approval": true,
+    "resumed": true
+  },
+  "smoke_paired": {
+    "base": {
+      "latency_median_ms": [
+        5.949,
+        5.427,
+        4.811,
+        4.607,
+        4.944
+      ],
+      "latency_p95_ms": [
+        12.204,
+        12.062,
+        10.407,
+        10.821,
+        10.44
+      ],
+      "cpu_total_ms": [
+        151.007,
+        152.265,
+        129.227,
+        127.124,
+        131.969
+      ],
+      "passed": [
+        27,
+        27,
+        27,
+        27,
+        27
+      ]
+    },
+    "executive": {
+      "latency_median_ms": [
+        7.866,
+        7.141,
+        5.921,
+        5.861,
+        6.753
+      ],
+      "latency_p95_ms": [
+        16.985,
+        18.807,
+        13.733,
+        15.147,
+        18.641
+      ],
+      "cpu_total_ms": [
+        207.943,
+        208.86,
+        172.385,
+        173.732,
+        175.855
+      ],
+      "passed": [
+        27,
+        27,
+        27,
+        27,
+        27
+      ]
+    }
+  }
+}

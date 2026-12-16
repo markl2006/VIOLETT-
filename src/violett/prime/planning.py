@@ -13,6 +13,7 @@ class Route(StrEnum):
     ANSWER = "answer"
     TOOLS = "tools"
     FORGE = "forge"
+    INVESTIGATION = "investigation"  # Trusted host only. Never emitted by plan().
     BLOCKED = "blocked"
 
 

@@ -1,6 +1,6 @@
 # VIOLETT
 
-## PRIME 2.0 · Cognitive Engine V1
+## PRIME 2.0 · Autonomous Cognitive Executive V1
 
 [PRIME](src/violett/prime/brain.py) coordinates conversations, account-scoped memory
 and verified actions. A model can propose tools, read their results and continue
@@ -10,6 +10,23 @@ The [cognitive controller](docs/cognitive-engine.md) selects Instant, Thoughtful
 Deep mode and can repair independently checkable answers within the turn budget.
 An opt-in [knowledge store](docs/knowledge.md) and [reviewed procedures](docs/procedures.md)
 give each account durable context. Both require host-controlled review.
+
+### Run an autonomous investigation
+
+The [executive](docs/autonomous-executive.md) can diagnose a missed source, compare
+a candidate ranking rule on unseen synthetic records, reopen its task history,
+verify the result and stop with a review decision. This opt-in experiment uses
+disposable test accounts and restricted CPU workers on macOS or Linux with
+libseccomp. Production retrieval stays unchanged.
+
+```sh
+PYTHONPATH=src uv run --frozen --python 3.11 python -m benchmarks.autonomous --seed 263 --json
+```
+
+See the [measurements and replay instructions](docs/executive-results.md),
+[requirements and release gates](docs/executive-requirements.md),
+[attention comparison](docs/attention.md), [reasoning evaluation](docs/metacognition.md)
+and [procedure transfer and Forge demonstration](docs/transfer.md).
 
 ### Try the offline demo on macOS
 
@@ -39,8 +56,8 @@ real model requires a separate live run and conversational review.
 - [Example reviewed workflow format](skills/check-sums/SKILL.md)
 
 Use synthetic data only. The test host can issue both accounts' credentials.
-Production authentication, Windows hardware qualification and a GENESIS
-worker remain open.
+Production authentication, Windows hardware qualification and a persistent
+GENESIS service remain open.
 
 ## Historical applications
 

@@ -127,6 +127,82 @@ Each JSON line is a skip or a task. The harness runs serially with fresh synthet
 
 Exclude injected transports, warm-ups and skipped rows from warm comparisons. Report missing cases and failures separately. Compare matching tasks, windows, residency and placement with the same number of repeats. Report successes over attempts, tool correctness, reviewer medians, median and p95 latency, decode speed and peak sampled memory. Flag small samples. Recheck any apparent lead on new tasks and reverse candidate order before selecting a default. No RTX 5080 winner or hardware results are established by the offline tests.
 
+## 6. Validate Autonomous Cognitive Executive V1
+
+Use an isolated test checkout, cached dependencies and synthetic inputs only. Keep the Windows server on loopback with cloud features disabled. This protocol uses the installed model and leaves services, weights, grants and production settings unchanged. Record the checkout revision, Python version, model digest and sampling conditions from sections 1–5. Keep raw results local. The [EXPLORE laboratory](../src/violett/prime/sandbox.py) requires macOS or Linux containment. On Windows it must refuse execution. Run the [retrieval investigation](retrieval-lab.md) separately on a supported research host. Do not invoke the worker directly or substitute an unconfined process.
+
+### Offline controls
+
+From the repository root, use these checks before starting any live measurement. They require no Ollama server.
+
+```powershell
+$env:PYTHONPATH = 'src'
+uv run --offline --frozen --python 3.11 python -m unittest discover -s tests -p 'test_*cognition.py' -v
+uv run --offline --frozen --python 3.11 python -m unittest discover -s tests -p 'test_local_models.py' -v
+uv run --offline --frozen --python 3.11 python -m benchmarks.reasoning --seed 313
+```
+
+Stop on a failing command. Verify the [matched reasoning comparison](metacognition.md) has the same dataset digest and limits across reproductions. Check fixed and held-out wins, regressions, approvals, retries, calls and estimated usage. The 160 pairs use a simulated provider. Process peak RSS may be unavailable on Windows. The live model comparison in section 5 uses the default controller. It cannot establish that the experimental policy improves real-model answers.
+
+### Foreground priority during local inference
+
+Run only with authorization for local inference. Use the same warmed model, sampler and 8,192-unit window for every trial. The offline tests exercise PRIME cancellation. The following additional probe checks the [shared inference slot](../src/violett/prime/priority.py) and real streaming adapter in one event loop. Independent command windows do not share this scheduler. The probe starts one synthetic stream, waits for actual text, then requests a short foreground answer. It prints only timings and cancellation status.
+
+```powershell
+$env:VIOLETT_OLLAMA_CONTEXT = '8192'
+@'
+import asyncio
+from contextlib import aclosing
+from time import perf_counter
+from violett.prime.ollama import OllamaProvider
+from violett.prime.priority import InferenceSlots
+from violett.prime.routing import Inference
+from violett.prime.types import Budget, Intent, Message, Sensitivity
+
+async def probe():
+    provider = OllamaProvider.from_env()
+    if provider.token or not provider.url.startswith("http://127.0.0.1"):
+        raise ValueError("Expected token-free loopback")
+    slot, ready = InferenceSlots(), asyncio.Event()
+    limits = Budget(context_tokens=6144, output_tokens=2048, seconds=180)
+    async def request(text, background=False):
+        prompt = Inference(text, Intent.QUESTION, "", Sensitivity.P2, (), "",
+                           messages=(Message("user", text),))
+        start, first = perf_counter(), None
+        async with slot.claim(research=background), aclosing(provider.stream(prompt, limits)) as stream:
+            async for part in stream:
+                if isinstance(part, str) and part and first is None:
+                    first = perf_counter() - start
+                    if background:
+                        ready.set()
+        return first, perf_counter() - start
+
+    short = "Reply with only the word ready."
+    print("idle first/total seconds", await request(short))
+    task = asyncio.create_task(request("List the integers 1 through 300 in order.", True))
+    task.add_done_callback(lambda _: ready.set())
+    try:
+        await ready.wait()
+        if task.done():
+            await task
+            print("inconclusive, no overlap")
+            return
+        print("contended first/total seconds", await request(short))
+        print("background cancelled", task.cancelled())
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+asyncio.run(probe())
+'@ | uv run --offline --frozen --python 3.11 python -
+```
+
+Repeat five times. Keep errors, missing text and no-overlap trials separate. An overlapping trial requires a completed foreground stream, a nonempty first-text time and `background cancelled True`. This shows client cancellation. Check the GPU sampler for lingering work and compare foreground latency with idle trials before concluding that server capacity was released promptly.
+
+### Bounded stress and decision
+
+After a clean foreground check, repeat section 5 with `--candidate configured --contexts 8192 --repeats 10` and a fresh results path. Repeat at 16,384 and then 32,768 only if the previous window remains responsive. Stop on paging, sustained loss of responsiveness, unexpected tool dispatch, repeated timeout or missing local placement. Inspect failed rows even when the process exits successfully. Check that the early crew and corrected route survive, that failed generations produce no unverified action, and that the percentage answer has the expected receipts. Compare early and late warm trials for latency drift, offload and memory growth. Archive the aggregate table with the cold/warm split, skipped cases and an explicit pass, fail or inconclusive verdict. Keep experimental selection disabled pending human review.
+
 ## Optional Mac client over Tailscale
 
 Keep Ollama on Windows loopback. Use an approved HTTPS gateway on the same trusted machine. Restrict the tailnet policy to authorized devices. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) can terminate HTTPS for a loopback gateway. Keep Funnel disabled and never point Serve directly at Ollama.

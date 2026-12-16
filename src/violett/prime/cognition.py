@@ -3,7 +3,7 @@
 import json
 import re
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from .actions import ActionError
 from .planning import Plan, Route
@@ -31,6 +31,8 @@ class CognitiveState:
     repairs: int = 0
     procedure: str = ""
     version: int = 1
+    policy: str = "merged-v1"
+    decisions: list[str] = field(default_factory=list)
 
     @classmethod
     def decode(cls, data: dict[str, Any]) -> "CognitiveState":
@@ -39,14 +41,9 @@ class CognitiveState:
         stages = tuple(
             Stage(s["key"], s["criterion"], tuple(s["requires"])) for s in data["stages"]
         )
-        return cls(
-            **{
-                **data,
-                "mode": Mode(data["mode"]),
-                "stages": stages,
-                "completed": tuple(data["completed"]),
-            }
-        )
+        values = data.copy()
+        values.update(mode=Mode(data["mode"]), stages=stages, completed=tuple(data["completed"]))
+        return cls(**values)
 
     def note(self, issue: str) -> None:
         if issue not in self.uncertainties:
@@ -77,6 +74,8 @@ class CognitiveState:
             ):
                 done.append(stage.key)
         self.completed = tuple(done)
+        if self.decisions and job.status.value == "succeeded":
+            self.decisions.append("stop_accepted")
 
     def instruction(self) -> str:
         if self.mode is Mode.INSTANT:
@@ -167,6 +166,10 @@ class CognitiveController:
     """Choose a profile once. Overrides can change strategy but never expand a host limit."""
 
     adaptive: bool = True
+    policy_id: ClassVar[str] = "merged-v1"
+
+    def before_round(self, job: "Job", tools: tuple[str, ...]) -> None:
+        """Optional policy checkpoint before each generation, including resumed turns."""
 
     def select(self, request: BrainRequest, route: Plan) -> CognitiveState:
         text = request.text.strip()

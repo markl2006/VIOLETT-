@@ -17,7 +17,7 @@ from typing import TypeVar
 from .associations import Edge, Relation, Support
 from .knowledge_search import LocalSearch, Record, compact, resolve
 from .learning import experiences
-from .memory import Note, VaultMemory, _read_notes
+from .memory import Note, VaultMemory, _check_project, _read_notes, _vault_notes
 from .types import BrainRequest, Sensitivity, Status, UserContext
 from .work import WorkStore
 
@@ -398,6 +398,7 @@ class KnowledgeMemory:
 
     async def revision(self, user: UserContext, request: BrainRequest) -> str:
         """Account-wide fingerprint independent of the current search terms."""
+        _check_project(user, request)
 
         def fingerprint(db: sqlite3.Connection, now: float) -> str:
             # Each mutation increments revision. Between writes the latest crossed
@@ -422,23 +423,22 @@ class KnowledgeMemory:
         return await self._run(user, fingerprint)
 
     async def retrieve(self, user: UserContext, request: BrainRequest) -> tuple[Note, ...]:
-        if user.project and user.project != request.project:
-            raise PermissionError("Mismatched project")
+        _check_project(user, request)
 
         def search(db: sqlite3.Connection, now: float) -> tuple[Note, ...]:
             records = _records(db, now)
             active = _active(records)
             links = _links(db, active, now)
             visible = {k: r for k, r in active.items() if r.note.project in ("", request.project)}
+            # A Markdown ID may coincide with a database ID in another project.
+            # Only scoped database matches can seed a reviewed relationship.
+            graph_ids = set(visible)
             if self._vault:
-                vault = _read_notes(self._roots[user.uid])
-                retired = {n.supersedes for n in vault if n.supersedes}
-                for n in vault:
-                    if n.project in ("", request.project) and n.id not in retired:
-                        if n.id in visible or n.id in active:
-                            raise ValueError("Knowledge and vault IDs must be distinct")
-                        visible[n.id] = Record(n, confidence=0.5 if n.inferred else 1)
-                        records.append(visible[n.id])
+                for n in _vault_notes(self._roots[user.uid], request.project):
+                    if n.id in visible:
+                        raise ValueError("Knowledge and vault IDs must be distinct")
+                    visible[n.id] = Record(n, confidence=0.5 if n.inferred else 1)
+                    records.append(visible[n.id])
             # Trust filtering, exact-ID searches and top-k ranking may exclude
             # a private duplicate. Its classification still applies to this text.
             levels: dict[str, Sensitivity] = {}
@@ -449,11 +449,12 @@ class KnowledgeMemory:
             scores = self._search.score(request.text, list(visible.values()), now)
             direct = [visible[k].note for k in sorted(scores, key=scores.__getitem__, reverse=True)]
             hints = []
+            graph_ids.intersection_update(scores)
             for edge in links:
-                if edge.origin in scores and edge.target in scores:
+                if edge.origin in graph_ids and edge.target in graph_ids:
                     continue
                 for seed in (edge.target, edge.origin):
-                    if seed in scores:
+                    if seed in graph_ids:
                         hint = edge.hint(active[edge.origin].note, active[edge.target].note, seed)
                         if hint:
                             hints.append(hint)

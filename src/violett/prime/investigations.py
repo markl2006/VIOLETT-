@@ -1,0 +1,453 @@
+"""PRIME's bounded Evolution path. Host events and owner decisions are the only inputs."""
+
+import asyncio
+import json
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
+from time import monotonic, time
+
+from .access import Sessions
+from .agenda import CRITERIA, QUESTION, AgendaItem, Goal, budget, project
+from .attention import Action, Attention, Decision, Offer
+from .epistemics import Evidence, Support
+from .planning import Plan, Route
+from .priority import InferenceSlots
+from .retrieval_lab import CANDIDATES
+from .sandbox import SECONDS, Laboratory, Measurement, Sandbox
+from .types import BrainRequest, Budget, Intent, Status, UserContext
+from .work import TERMINAL, Event, Job, WorkStore
+
+_TITLE = "Improve source retrieval on synthetic records"
+_OPS = {Action.RETRIEVE: "observe", Action.EXPERIMENT: "evaluate", Action.VERIFY: "verify"}
+_HYPOTHESES = {
+    "verified_first": "When an inference outranks its confirmed source, reranking by provenance will improve source retrieval.",
+    "null": "Repeating the unchanged ranking will improve source retrieval.",
+    "lexical_only": "Removing sparse semantic features will improve source retrieval.",
+}
+
+
+@dataclass(frozen=True)
+class Exploration:
+    """Trusted per-host capabilities. A configured identity still needs approval per goal."""
+
+    owners: frozenset[str] = frozenset()
+    candidates: tuple[str, ...] = ("verified_first",)
+    attention: Attention = field(default_factory=Attention)
+    lab: Laboratory = field(default_factory=Sandbox)
+    quiet: Callable[[], bool] = lambda: False
+    clock: Callable[[], float] = time
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.owners) is not frozenset
+            or len(self.owners) > 2
+            or not set(self.candidates) <= set(CANDIDATES)
+        ):
+            raise ValueError("Invalid exploration capabilities")
+
+    def allows(self, user: UserContext, goal: Goal) -> bool:
+        return (
+            goal.compatible
+            and user.uid in self.owners
+            and goal.candidate in self.candidates
+            and self.clock() < goal.expires
+        )
+
+
+class Investigations:
+    def __init__(
+        self, sessions: Sessions, store: WorkStore, slots: InferenceSlots, policy: Exploration
+    ):
+        self._sessions = sessions
+        self._store = store
+        self._slots = slots
+        self._policy = policy
+        self._clock = policy.clock
+        self._closed = False
+        self._running: dict[tuple[str, str], asyncio.Task[Measurement]] = {}
+
+    async def shutdown(self) -> None:
+        self._closed = True
+        tasks = list(self._running.values())
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    def _admit(self, credential: str) -> UserContext:
+        if self._closed:
+            raise RuntimeError("PRIME is shutting down")
+        return self._sessions.authenticate(credential)
+
+    def _record(self, job: Job, expected: int, name: str, **data: object) -> None:
+        fields: dict[str, str | float] = {
+            "version": 1,
+            "revision": expected + 1,
+            "data": json.dumps(data, sort_keys=True, allow_nan=False),
+        }
+        self._store.append_revision(job, Event(job.id, name, fields, self._clock()), expected)
+
+    def inspect(self, credential: str, task_id: str) -> AgendaItem:
+        user = self._sessions.authenticate(credential)
+        job = self._store.get(user, task_id)
+        if job.plan.route is not Route.INVESTIGATION:
+            raise LookupError("Investigation unavailable")
+        return project(self._store.events(user, task_id), self._clock())
+
+    def agenda(self, credential: str) -> tuple[AgendaItem, ...]:
+        user = self._sessions.authenticate(credential)
+        return tuple(
+            self.inspect(credential, j.id)
+            for j in self._store.board(user)
+            if j.plan.route is Route.INVESTIGATION and j.status not in TERMINAL
+        )
+
+    def _checked(
+        self, credential: str, task_id: str, revision: int
+    ) -> tuple[UserContext, Job, AgendaItem]:
+        user = self._admit(credential)
+        item = self.inspect(credential, task_id)
+        if (
+            type(revision) is not int
+            or item.revision != revision
+            or (user.uid, task_id) in self._running
+        ):
+            raise ValueError("Stale or busy investigation")
+        return user, self._store.get(user, task_id), item
+
+    def propose(self, credential: str, goal: Goal) -> str:
+        user = self._admit(credential)
+        if not self._policy.allows(user, goal):
+            raise PermissionError("Exploration not granted")
+        job = Job(
+            user.uid,
+            BrainRequest(_TITLE, conversation="synthetic-retrieval"),
+            Plan(Intent.OBJECTIVE, Route.INVESTIGATION, CRITERIA),
+            Budget(seconds=goal.calls * SECONDS, max_steps=goal.calls),
+            status=Status.AWAITING_APPROVAL,
+        )
+        self._record(
+            job,
+            0,
+            "proposed",
+            goal=asdict(goal),
+            question=QUESTION,
+            criteria=CRITERIA,
+            budget=budget(goal),
+            scope="synthetic_retrieval_only",
+        )
+        return job.id
+
+    def correct(self, credential: str, task_id: str, revision: int, goal: Goal) -> None:
+        user, job, item = self._checked(credential, task_id, revision)
+        if (
+            not self._policy.allows(user, goal)
+            or goal.calls != item.goal.calls
+            or job.status in TERMINAL
+        ):
+            raise PermissionError("New goal required")
+        job.status = Status.AWAITING_APPROVAL
+        self._record(
+            job,
+            revision,
+            "corrected",
+            goal=asdict(goal),
+            supersedes=revision,
+            budget=budget(goal),
+            used=item.used,
+            question=QUESTION,
+            criteria=CRITERIA,
+        )
+
+    def approve(self, credential: str, task_id: str, revision: int) -> None:
+        user, job, item = self._checked(credential, task_id, revision)
+        if (
+            not self._policy.allows(user, item.goal)
+            or item.approved
+            or item.stop
+            or job.status is not Status.AWAITING_APPROVAL
+        ):
+            raise PermissionError("Approval unavailable")
+        job.status = Status.CHECKPOINTED
+        self._record(
+            job,
+            revision,
+            "approved",
+            scope="synthetic_retrieval_only",
+            goal_revision=revision,
+            expires=item.goal.expires,
+            candidate=item.goal.candidate,
+        )
+
+    def review(self, credential: str, task_id: str, revision: int, *, accept: bool) -> None:
+        """Record disposition for manual engineering review. No installer or grant path."""
+        user, job, item = self._checked(credential, task_id, revision)
+        if (
+            type(accept) is not bool
+            or item.review != "pending"
+            or not self._policy.allows(user, item.goal)
+        ):
+            raise PermissionError("Review unavailable")
+        self._record(
+            job,
+            revision,
+            "reviewed",
+            review="accepted_for_review" if accept else "rejected",
+            deployed=False,
+        )
+
+    def erase(self, credential: str, task_id: str, revision: int) -> None:
+        _, job, _ = self._checked(credential, task_id, revision)
+        job.status, job.reply = Status.CANCELLED, "Erased."
+        self._store.append_revision(
+            job, Event(task_id, "erased", {"version": 1}, self._clock()), revision, erase=True
+        )
+
+    async def cancel(self, credential: str, task_id: str) -> Job:
+        user = self._sessions.authenticate(credential)
+        job = self._store.get(user, task_id)
+        if job.plan.route is not Route.INVESTIGATION:
+            raise LookupError("Investigation unavailable")
+        if job.status not in TERMINAL:
+            item = self.inspect(credential, task_id)
+            job.status, job.reply = Status.CANCELLED, "Cancelled."
+            self._record(job, item.revision, "cancelled", stop="owner_cancelled")
+            if task := self._running.get((user.uid, task_id)):
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        return job
+
+    def _stop(self, job: Job, revision: int, reason: str) -> None:
+        job.status, job.reply = Status.FAILED, reason
+        self._record(job, revision, "stopped", stop=reason)
+
+    async def run(self, credential: str, *, steps: int = 6) -> tuple[Decision, ...]:
+        """A finite batch on a trusted wake event. No timer or unprompted inference."""
+        if type(steps) is not int or not 1 <= steps <= 8:
+            raise ValueError("Expected one to eight transitions")
+        decisions = []
+        for _ in range(steps):
+            decision = await self.monitor(credential)
+            decisions.append(decision)
+            if decision.action in (Action.IDLE, Action.DEFER, Action.APPROVAL):
+                break
+        return tuple(decisions)
+
+    async def monitor(self, credential: str) -> Decision:
+        user = self._admit(credential)
+        available: dict[str, AgendaItem] = {}
+        offers: list[Offer] = []
+        for item in self.agenda(credential):
+            if (user.uid, item.task_id) in self._running:
+                continue
+            if not self._policy.allows(user, item.goal):
+                job = self._store.get(user, item.task_id)
+                self._stop(job, item.revision, item.stop or "scope_revoked")
+                continue
+            available[item.task_id] = item
+            offers.append(item.offer(self._clock()))
+        # Never let an unanswered request starve an already approved goal.
+        approved = [o for o in offers if available[o.task_id].approved]
+        busy = self._slots.foreground_busy or self._slots.research_busy or bool(self._running)
+        quiet = self._policy.quiet()
+        policy = self._policy.attention
+        if approved and policy.select(approved, busy=busy, quiet=quiet).action is not Action.IDLE:
+            offers = approved
+        decision = policy.select(offers, busy=busy, quiet=quiet)
+        if not offers:
+            return Decision("", Action.IDLE, "empty", ())
+        item = available.get(decision.task_id, available[offers[0].task_id])
+        job = self._store.get(user, item.task_id)
+        if decision.action not in (Action.IDLE, Action.DEFER) and (
+            busy
+            or quiet
+            or item.task_id != decision.task_id
+            or item.next_action is not decision.action
+        ):
+            raise PermissionError("Policy cannot authorize that transition")
+        scores = dict(decision.scores)
+        reason = {
+            "policy": self._policy.attention.version,
+            "reason": decision.reason,
+            "selected": decision.action,
+            "authority": item.approved,
+            "remaining": item.goal.calls - item.used,
+            "quiet": quiet,
+            "busy": busy,
+            "options": [
+                {
+                    **asdict(o),
+                    "task_id": "self" if o.task_id == item.task_id else "other",
+                    "score": scores.get(o.task_id),
+                }
+                for o in offers
+            ],
+        }
+        if decision.action in (Action.IDLE, Action.DEFER, Action.APPROVAL):
+            last = item.trace[-1]
+            # A clock tick alone must not invalidate an outstanding approval.
+            if last.name != "attention" or any(
+                last.data.get(k) != reason[k]
+                for k in ("selected", "authority", "reason", "quiet", "busy")
+            ):
+                self._record(job, item.revision, "attention", **reason)
+            return decision
+        if (
+            not item.approved
+            or job.status is not Status.CHECKPOINTED
+            or not self._policy.allows(user, item.goal)
+        ):
+            raise PermissionError("Investigation not approved")
+        self._record(job, item.revision, "attention", **reason)
+        if decision.action in _OPS:
+            await self._measure(credential, user, job, item, _OPS[decision.action])
+            if self._closed or self.inspect(credential, item.task_id).trace[-1].name == "paused":
+                return Decision(item.task_id, Action.DEFER, "interrupted", decision.scores)
+        elif decision.action is Action.INVESTIGATE:
+            self._design(job, item)
+        elif decision.action is Action.CONSOLIDATE:
+            self._learn(job, item)
+        return decision
+
+    def _design(self, job: Job, item: AgendaItem) -> None:
+        result = item.observation
+        if not result or not result.failed:
+            self._stop(job, item.revision + 1, "no_gap")
+        elif (
+            result.signal != "inferred_first"
+            or result.inferred_wins < 1
+            or result.expected_rank < 2
+        ):
+            self._stop(job, item.revision + 1, "unsupported_failure")
+        else:
+            self._record(
+                job,
+                item.revision + 1,
+                "designed",
+                case=result.case_id,
+                gap="tentative_record_above_source",
+                baseline="sparse_hybrid",
+                candidate=item.goal.candidate,
+                hypothesis=_HYPOTHESES[item.goal.candidate],
+                prediction="meets_threshold",
+                criteria=CRITERIA,
+            )
+
+    def _learn(self, job: Job, item: AgendaItem) -> None:
+        score = item.evaluation
+        if not item.verified or not score:
+            raise ValueError("Missing independent validation")
+        # The verified claim is about this exact experiment only.
+        observed = self._clock()
+        if observed >= item.goal.expires:
+            self._stop(job, item.revision + 1, "expired")
+            return
+        evidence = Evidence(
+            score.result_digest,
+            "meets_threshold" if score.passed else "below_threshold",
+            Support.VERIFIED,
+            observed,
+            item.goal.expires,
+            1.0,
+            "design",
+        )
+        job.status, job.reply = Status.SUCCEEDED, score.reason
+        proposal = None
+        if score.passed:
+            proposal = {
+                "candidate": score.candidate,
+                "base": "sparse_hybrid",
+                "dataset": score.dataset_digest,
+                "verification": score.result_digest,
+                "evidence_revision": item.revision,
+                "rollback": "keep_current_ranker",
+                "required": [
+                    "owner_review",
+                    "new_corpus",
+                    "latency",
+                    "privacy",
+                    "regression_suite",
+                ],
+                "deployment_permitted": False,
+            }
+        self._record(
+            job,
+            item.revision + 1,
+            "learned",
+            evidence=asdict(evidence),
+            previous=asdict(item.belief),
+            review="pending" if score.passed else "archived",
+            proposal=proposal,
+            stop=score.reason,
+        )
+
+    async def _measure(
+        self, credential: str, owner: UserContext, job: Job, item: AgendaItem, op: str
+    ) -> None:
+        goal = item.goal
+        if item.used >= goal.calls:
+            self._stop(job, item.revision + 1, "budget_exhausted")
+            return
+        self._record(
+            job, item.revision + 1, "reserved", operation=op, call=item.used + 1, seconds=SECONDS
+        )
+        revision = item.revision + 2
+        key = (job.uid, job.id)
+        start = monotonic()
+
+        async def dispatch() -> Measurement:
+            async with self._slots.claim(research=True):
+                user = self._admit(credential)
+                if (
+                    user.uid != job.uid
+                    or not self._policy.allows(user, goal)
+                    or self._policy.quiet()
+                ):
+                    raise PermissionError
+                async with asyncio.timeout(min(SECONDS, goal.expires - self._clock())):
+                    return await self._policy.lab.run(
+                        op,
+                        goal.seed,
+                        goal.candidate if op != "observe" else "",
+                        item.evaluation if op == "verify" else None,
+                    )
+
+        child = self._running[key] = asyncio.create_task(dispatch())
+        try:
+            reading = await child
+        except (asyncio.CancelledError, BlockingIOError):
+            # Foreground preemption keeps the reservation and leaves a safe checkpoint.
+            if len(self._store.events(owner, job.id)) == revision:
+                self._record(job, revision, "paused", operation=op)
+            current = asyncio.current_task()
+            if current and current.cancelling():
+                raise
+            return
+        except Exception as exc:  # noqa: BLE001 - never persist adapter or subprocess text
+            if len(self._store.events(owner, job.id)) == revision:
+                self._stop(
+                    job, revision, "deadline" if isinstance(exc, TimeoutError) else "worker_failed"
+                )
+            return
+        finally:
+            del self._running[key]
+
+        if len(self._store.events(owner, job.id)) != revision:
+            return
+        user = self._admit(credential)
+        if user.uid != job.uid or not self._policy.allows(user, goal):
+            self._stop(job, revision, "authority_expired")
+            return
+        elapsed = monotonic() - start
+        job.elapsed += elapsed
+        if not isinstance(reading, Measurement) or not reading.valid(op, goal.seed, goal.candidate):
+            self._stop(
+                job, revision, "verification_failed" if op == "verify" else "invalid_receipt"
+            )
+            return
+        self._record(
+            job,
+            revision,
+            {"observe": "observed", "evaluate": "evaluated", "verify": "verified"}[op],
+            wall_ms=round(elapsed * 1000, 3),
+            **asdict(reading),
+        )
