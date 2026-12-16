@@ -80,9 +80,12 @@ def _managed(db: sqlite3.Connection, now: float, user: UserContext) -> dict[str,
     )
 
 
-def _retired_id(db: sqlite3.Connection, note_id: str) -> bytes:
+def _retired_id(db: sqlite3.Connection, note_id: str, *, handoff: bool = False) -> bytes:
     salt = db.execute("SELECT salt FROM namespace").fetchone()[0]
-    return sha256(salt + note_id.encode()).digest()
+    # A NUL prefix is impossible in a record ID. Keep retired handoffs separate
+    # from retired identities so the predecessor can still be inspected and deleted.
+    prefix = b"\0" if handoff else b""
+    return sha256(salt + prefix + note_id.encode()).digest()
 
 
 def _check_intervals(db: sqlite3.Connection) -> None:
@@ -308,10 +311,12 @@ class KnowledgeMemory:
                 # BEGIN IMMEDIATE serializes approvals. An already planned handoff
                 # cannot be branched, even while its predecessor remains active.
                 if db.execute(
-                    "SELECT 1 FROM items WHERE approved IS NOT NULL AND json_extract(note, '$.supersedes')=? LIMIT 1",
-                    (prior,),
+                    """SELECT 1 FROM retired WHERE digest=?
+                       UNION ALL SELECT 1 FROM items WHERE approved IS NOT NULL
+                       AND json_extract(note, '$.supersedes')=? LIMIT 1""",
+                    (_retired_id(db, prior, handoff=True), prior),
                 ).fetchone():
-                    raise ValueError("Correct the existing successor instead")
+                    raise ValueError("Predecessor already superseded")
                 key = key or old.key
                 # Closing the old interval permanently avoids resurrection if the
                 # replacement later expires or is itself removed.
@@ -325,9 +330,13 @@ class KnowledgeMemory:
 
     async def delete(self, user: UserContext, note_id: str) -> None:
         def remove(db: sqlite3.Connection, now: float) -> None:
-            _get(db, note_id, user)
+            record = _get(db, note_id, user)
             if not db.execute("DELETE FROM items WHERE id=?", (note_id,)).rowcount:
                 raise LookupError("Record unavailable")
+            # Deleting a scheduled link must never free up a second branch.
+            if record.approved is not None and record.note.supersedes:
+                digest = _retired_id(db, record.note.supersedes, handoff=True)
+                db.execute("INSERT OR IGNORE INTO retired VALUES(?)", (digest,))
             # The same transaction retires the identity even for an unapproved draft.
             db.execute("INSERT INTO retired VALUES(?)", (_retired_id(db, note_id),))
 
