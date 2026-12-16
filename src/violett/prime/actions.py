@@ -14,6 +14,7 @@ from .types import ToolCall, UserContext
 Arguments = Mapping[str, str | int | bool]
 Handler = Callable[[UserContext, Arguments, str], Awaitable[str]]
 Verifier = Callable[[Arguments, str], bool]
+Input = type[str] | type[int] | type[bool] | tuple[str, ...]
 
 
 class Operation(StrEnum):
@@ -36,7 +37,7 @@ class Tool:
 
     name: str
     description: str
-    inputs: Mapping[str, type[str] | type[int] | type[bool]]
+    inputs: Mapping[str, Input]
     invoke: Handler
     verify: Verifier
     operation: Operation = Operation.OBSERVE
@@ -45,18 +46,55 @@ class Tool:
     outbound: bool = False
     side_effects: str = "none"
     timeout: float = 3.0
+    confirmations: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if not self.name or not isinstance(self.operation, Operation):
             raise ValueError("Invalid tool manifest")
         if not math.isfinite(self.timeout) or self.timeout <= 0:
             raise ValueError("Invalid tool timeout")
-        if self.inputs.keys() & {"uid", "user_id", "session_id"}:
-            raise ValueError("Identity is supplied by the host")
-        if any(t not in (str, int, bool) for t in self.inputs.values()):
-            raise ValueError("Unsupported input schema")
+        if self.inputs.keys() & {"uid", "user_id", "session_id", "project"}:
+            raise ValueError("Identity and project are supplied by the host")
+        for kind in self.inputs.values():
+            if isinstance(kind, tuple):
+                if not kind or not all(type(v) is str for v in kind):
+                    raise ValueError("Expected a nonempty string enumeration")
+            elif kind not in (str, int, bool):
+                raise ValueError("Unsupported input schema")
+        # A verifier may attest to specific actions. Tool names are never proof of delivery.
+        if self.confirmations and (
+            self.operation == Operation.OBSERVE
+            or (
+                self.operation == Operation.DRAFT and not self.confirmations <= {"saved", "drafted"}
+            )
+        ):
+            raise ValueError("Confirmation exceeds tool authority")
+        object.__setattr__(self, "confirmations", frozenset(self.confirmations))
         object.__setattr__(self, "inputs", MappingProxyType(dict(self.inputs)))
         object.__setattr__(self, "scopes", frozenset(self.scopes))
+
+    def definition(self) -> dict[str, object]:
+        """Generate the model-facing schema from the same types used at dispatch."""
+        types = {str: "string", int: "integer", bool: "boolean"}
+        properties = {
+            name: {"type": "string", "enum": list(kind)}
+            if isinstance(kind, tuple)
+            else {"type": types[kind]}
+            for name, kind in self.inputs.items()
+        }
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": self.description,
+                "parameters": {
+                    "type": "object",
+                    "properties": properties,
+                    "required": list(properties),
+                    "additionalProperties": False,
+                },
+            },
+        }
 
     def validate(self, arguments: Arguments) -> Arguments:
         if not isinstance(arguments, Mapping):
@@ -66,7 +104,11 @@ class Tool:
             raise ActionError("invalid_arguments")
         for name, value in snapshot.items():
             # bool is an int subclass. A schema must distinguish true from 1.
-            if type(value) is not self.inputs[name]:
+            kind = self.inputs[name]
+            if isinstance(kind, tuple):
+                if type(value) is not str or value not in kind:
+                    raise ActionError("invalid_arguments")
+            elif type(value) is not kind:
                 raise ActionError("invalid_arguments")
             if isinstance(value, int) and value.bit_length() > 63:
                 raise ActionError("invalid_arguments")
@@ -126,6 +168,19 @@ class ActionGateway:
     def describe(self, user: UserContext) -> tuple[str, ...]:
         return tuple(t.name for t in self._tools.values() if self._grant(user, t))
 
+    def definitions(self, user: UserContext) -> tuple[dict[str, object], ...]:
+        return tuple(self._tools[name].definition() for name in self.describe(user))
+
+    def consequential(self, call: ToolCall) -> bool:
+        """Classify a proposed operation independently of its caller's authority."""
+        tool = self._tools.get(call.name) if type(call.name) is str else None
+        if tool is None:
+            raise ActionError("not_allowed")
+        return tool.operation != Operation.OBSERVE or tool.outbound or tool.side_effects != "none"
+
+    def confirmations(self, call: ToolCall) -> frozenset[str]:
+        return self._tools[call.name].confirmations
+
     def _authorize(
         self, user: UserContext, call: ToolCall, tainted: bool
     ) -> tuple[Tool, Arguments, Decision]:
@@ -140,9 +195,11 @@ class ActionGateway:
         preview = json.dumps(
             {
                 "tool": tool.name,
+                "project": user.project,
                 "arguments": dict(arguments),
                 "operation": tool.operation,
                 "effects": tool.side_effects,
+                "confirms": sorted(tool.confirmations),
                 "outbound": tool.outbound,
                 "scopes": sorted(tool.scopes),
                 "reversible": tool.reversible,
@@ -176,6 +233,11 @@ class ActionGateway:
                 raise TimeoutError
         except TimeoutError:
             raise ActionError("tool_timeout") from None
+        except ActionError as exc:
+            # Only these fixed, actionable codes may reach the next model round.
+            if exc.code in ("division_by_zero", "invalid_arguments", "note_unavailable"):
+                raise ActionError(exc.code) from None
+            raise ActionError("tool_failed") from None
         except Exception:  # noqa: BLE001 - never expose adapter errors to callers
             raise ActionError("tool_failed") from None
         try:
@@ -193,12 +255,15 @@ async def _add(user: UserContext, args: Arguments, step_id: str) -> str:
     return str(int(args["a"]) + int(args["b"]))
 
 
-def demo_gateway(users: tuple[str, ...]) -> ActionGateway:
-    add = Tool(
+def addition_tool() -> Tool:
+    return Tool(
         "add",
         "Add two integers.",
         {"a": int, "b": int},
         _add,
         lambda args, result: result == str(sum(int(args[k]) for k in ("a", "b"))),
     )
-    return ActionGateway([add], {uid: [Grant("add")] for uid in users})
+
+
+def demo_gateway(users: tuple[str, ...]) -> ActionGateway:
+    return ActionGateway([addition_tool()], {uid: [Grant("add")] for uid in users})

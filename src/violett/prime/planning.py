@@ -101,4 +101,10 @@ def plan(user: UserContext, request: BrainRequest, registry: SkillRegistry) -> P
         return Plan(
             kind, Route.TOOLS, "Verify the result against the requested arguments.", (call,)
         )
+    if (
+        kind is Intent.TASK
+        and not text.startswith("/")
+        and re.match(r"^(?:calculate|write|draft|create|add)\b", text, re.IGNORECASE)
+    ):
+        return Plan(kind, Route.ANSWER, "Answer the request using verified evidence for actions.")
     return Plan(kind, Route.BLOCKED, "Needs an approved workflow or a valid command.")

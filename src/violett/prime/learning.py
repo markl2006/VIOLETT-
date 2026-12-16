@@ -26,8 +26,13 @@ def experiences(jobs: list[Job]) -> list[Experience]:
     counts: dict[tuple[str, tuple[str, ...]], int] = {}
     records = []
     for job in reversed(jobs):
-        calls = tuple(call.name for call in job.plan.calls)
-        if not calls:
+        steps = job.dialogue.steps
+        calls = (
+            tuple(s.call.name for s in steps if s.result)
+            if steps
+            else tuple(call.name for call in job.plan.calls)
+        )
+        if not calls and not steps:
             continue
         key = job.plan.skill, calls
         lesson = proposal = ""
@@ -40,9 +45,9 @@ def experiences(jobs: list[Job]) -> list[Experience]:
                     if job.plan.skill
                     else "Review this workflow as a skill candidate."
                 )
-        failure: tuple[str, ...] = ()
-        if job.error:
-            failure = (f"Step {len(job.results) + 1}: {job.error}",)
+        failure = tuple(f"{s.call.name}: {s.error}" for s in steps if s.error)
+        if job.error and not any(s.error == job.error for s in steps):
+            failure += (f"Step {len(job.results) + 1}: {job.error}",)
         records.append(
             Experience(
                 job.id,

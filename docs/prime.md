@@ -1,79 +1,103 @@
-# PRIME executive
+# PRIME developer guide
 
-[PrimeBrain](../src/violett/prime/brain.py) runs one turn for an authenticated server session. It can deliver an answer, verify a bounded tool workflow, request review, or queue a contract for GENESIS Forge. The default host uses synthetic fixtures. Read [the legacy source comparison](legacy-brain.md) for the design rationale.
+[PrimeBrain](../src/violett/prime/brain.py) coordinates an authenticated conversation turn. A turn can answer a question, ask for clarification, run a bounded tool workflow, pause for review or queue a GENESIS contract. See [the conversation engine](conversation.md) for the execution loop and validation results, and [the legacy comparison](legacy-brain.md) for the source review.
 
 ## Run on macOS
 
-Use a Python 3.11+ interpreter with SQLite. The commands below use `python3.11`. Run them from the checkout root. The project has no third-party runtime or test dependencies. The optional `uv.lock` records that empty dependency set.
+From the checkout root, use `uv` and Python 3.11 or later with SQLite. The commands below select Python 3.11 and use [the lockfile](../uv.lock), including `httpx` for Ollama. The first run may download Python or packages. Once installed, the default demos, tests and benchmark run offline.
 
 ```sh
-export PYTHONPATH=src
-python3.11 -m violett.prime
-python3.11 -m violett.prime --ask 'Could you add 18 and 24?'
-python3.11 -m violett.prime --ask '/tool add {"a":1,"b":false}'
-python3.11 -m violett.prime --ask '/forge develop and test a new skill'
-python3.11 -m unittest discover -s tests -v
+PYTHONPATH=src uv run --frozen --python 3.11 python -m violett.prime.demo
+PYTHONPATH=src uv run --frozen --python 3.11 python -m violett.prime
+PYTHONPATH=src uv run --frozen --python 3.11 python -m unittest discover -s tests -v
+PYTHONPATH=src uv run --frozen --python 3.11 python -m benchmarks --json
 ```
 
-Each invocation creates two test accounts. The first command streams different, sourced project answers for the two accounts and verifies addition. The following commands should yield 42, an argument error and a delegation receipt respectively. The CLI sends the **same synthetic input to both fixtures**. Use no real personal data.
+### Compare project data
 
-By default a temporary directory holds both fixtures. Run the following twice to see the counts of previously stored jobs increase. State stays under `~/.violett-prime-demo/<account>/`. A restart creates fresh session credentials. Earlier demo delegations become blocked because the test queue exists only in memory.
+The [project demo](../src/violett/prime/demo.py) gives a simulated model access to a synthetic note through the tool gateway. The initial prompt omits the figures. The simulation uses the search result's note ID, extracts the values from the read result, and passes them to a verified percentage calculation. A successful default run prints four model rounds, three tool rounds and the source `Prime/Projects/line.md#Throughput`. Throughput rises from 80 to 100 units per hour, a 25% increase.
+
+Use `--ask` to rephrase that specific comparison. The simulation recognizes a small set of cues. Its exit check expects the same fixture and outcome.
 
 ```sh
-PYTHONPATH=src python3.11 -m violett.prime --persist
+PYTHONPATH=src uv run --frozen --python 3.11 python -m violett.prime.demo --ask 'How much did throughput increase as a percentage according to my notes?'
 ```
 
-## Turn and module map
+The [benchmark](../benchmarks/README.md) measures scripted scenarios through the real executive, gateway, verifiers and SQLite store. Its [human review sheet](../benchmarks/review.md) covers the conversational judgments that need separate evaluation.
 
-```text
-terminal or host ── credential + BrainRequest ──► brain.PrimeBrain
-                                                     │
-     access.Sessions ── trusted UserContext ──────────┤
-     planning + skills ── intent, plan and criteria ──┤
-     memory + work ── current notes, turns, jobs ─────┤
-                                                     ├─ routing.ModelRouter → answer or proposal
-                                                     ├─ workflow → actions.ActionGateway → verify
-                                                     └─ genesis.Forge → scoped queue receipt
-                                 │
-             work.WorkStore ◄────┴────► types.BrainEvent / BrainResponse → display
-                   │
-             learning.Experience
+### Inspect two isolated accounts
+
+The [two-account demo](../src/violett/prime/__main__.py) sends the same synthetic input to both accounts. Its simpler `MockProvider` quotes the selected Markdown note or mirrors an explicit command. The default Atlas question should produce green for one account and blue for the other. Both verify that 7 + 5 equals 12. Use only synthetic data.
+
+```sh
+PYTHONPATH=src uv run --frozen --python 3.11 python -m violett.prime --ask 'Could you add 18 and 24?'
+PYTHONPATH=src uv run --frozen --python 3.11 python -m violett.prime --ask '/tool add {"a":1,"b":false}'
+PYTHONPATH=src uv run --frozen --python 3.11 python -m violett.prime --ask '/forge develop and test a new skill'
+PYTHONPATH=src uv run --frozen --python 3.11 python -m violett.prime --persist
 ```
 
-1. The host validates an opaque credential. The request body contains only text, project and conversation. Account keys, grants, provider choices and budgets come from trusted setup. `TestSessions` issues revocable random credentials to exactly two configured accounts. Never expose its issuance method as a login API.
-2. The planner recognizes questions, tasks, projects, objectives and automations using a small command grammar. It persists the original request and completion criteria. Unknown conversation text defaults to a question. Recognized work without an implemented route stays blocked. The executive rechecks the plan and active skill before acting.
-3. PRIME retrieves the authenticated vault, recent whole exchanges for this conversation and project, and open work in this project. A prompt includes the configured personality, classified data, a capability list and any explicit call. Memory and tool content carry no authority.
-4. Questions stream through the router. For direct commands such as `add 7 and 5` or `/tool add {"a":7,"b":5}`, a provider must return exactly one matching typed proposal. PRIME executes only the original call. Strings cannot request tools. Approved workflows run without an extra inference call. Substantial project requests take the Forge route.
-5. A nonempty, uninterrupted answer completes a question. Factual correctness still requires separate evaluation. For actions, each tool's verifier must accept the outcome. Only verified checkpoints count toward completion. The final event reads the committed state. A cancelled or failed turn never becomes successful history.
+Expect 42, an argument error and a delegation receipt respectively from the first three commands. Both demos normally use temporary storage. Running the last command twice shows the prior job counts increase under `~/.violett-prime-demo/<account>/`. The host issues fresh credentials on restart. It marks earlier demo delegations blocked because the test queue exists only in memory.
 
-### API and work management
+## Module map
 
-See [the runnable composition root](../src/violett/prime/__main__.py) for dependency setup. In a trusted host, use either `await brain.handle(credential, request)` or the equivalent event stream.
+| Module | Responsibility |
+| --- | --- |
+| [access](../src/violett/prime/access.py), [types](../src/violett/prime/types.py) | Authenticate an opaque credential, keep account identity outside request text and define typed requests, messages, events and budgets. |
+| [brain](../src/violett/prime/brain.py), [planning](../src/violett/prime/planning.py) | Coordinate the turn, recognize explicit commands, choose a route and manage interruption. |
+| [context](../src/violett/prime/context.py), [memory](../src/violett/prime/memory.py), [dialogue](../src/violett/prime/dialogue.py) | Assemble scoped notes, complete exchanges and task context. Retain paired proposals and observations. |
+| [routing](../src/violett/prime/routing.py), [generation](../src/violett/prime/generation.py) | Choose an eligible provider, bound generation, collect complete proposals and account for usage. |
+| [workflow](../src/violett/prime/workflow.py), [actions](../src/violett/prime/actions.py), [builtins](../src/violett/prime/builtins.py) | Apply policy and schemas, request review, run authorized handlers and verify each result. |
+| [evidence](../src/violett/prime/evidence.py) | Check known calculation and action claims against verified results before releasing an answer. |
+| [work](../src/violett/prime/work.py), [learning](../src/violett/prime/learning.py) | Persist jobs, events and checkpoints and derive reviewable experience. |
+| [skills](../src/violett/prime/skills.py), [genesis](../src/violett/prime/genesis.py) | Select host-approved workflows or pass a scoped contract to Forge. |
+
+## Host API
+
+Create `BrainDependencies` in trusted host code. Supply the session verifier, work store, memory adapter, router and gateway. The host also controls the budget, data classification, personality, approved skills and Forge grants. `TestSessions` can issue and revoke credentials for either configured account. Keep issuance outside any client-facing API.
+
+Call `await brain.handle(credential, request)` for a single `BrainResponse`. To handle progress and text separately, consume the equivalent event stream in an async function.
 
 ```python
 from contextlib import aclosing
 from violett.prime.types import BrainRequest, EventKind
 
-request = BrainRequest("What is the launch color?", project="atlas")
+request = BrainRequest("What is the launch color?", project="atlas", conversation="design")
+printed = False
 async with aclosing(brain.stream(credential, request)) as events:
     async for event in events:
         if event.kind is EventKind.DELTA:
             print(event.text, end="", flush=True)
+            printed = True
         elif event.response is not None:
+            print("" if printed else event.response.text)
             print(event.response.status, event.response.sources)
 ```
 
-- `START` supplies the task ID. `PLAN` gives the criterion. `DELTA` is provisional answer text. `CHECKPOINT` follows verification. `FINAL` carries the current response. Render text as inert data. The minimal Answer plan accepts only a panel layout hint and drops unknown fields and actions.
-- `board(credential)` and `inspect(credential, task_id)` return private snapshots, including original arguments. The server must keep these out of model inputs and general logs. Use `request_pause(credential, task_id)` to stop a live multi-step workflow at the next verified boundary. Use `cancel` for active or pending work. Closing a stream stops its active worker. Cancellation cannot undo an already dispatched operation.
-- For `awaiting_approval`, show the exact `preview` to the authenticated reviewer. Only after explicit confirmation may the host call `await brain.resume(credential, task_id, approval=job.approval_id)`. Declining uses `cancel`. Tickets bind account, session, task, step, preview, taint and a five-minute expiry. A changed session or expired consent requires fresh review. An approval never applies to a later step.
-- `SQLiteWorkStore` expects one host process and one event loop. Each account has its own `db/prime.sqlite3`. Each transaction updates a job snapshot and appends an event. Audit fields include time, owner, task, stage, tool name, argument hash, budget reservation and outcome where applicable. The private snapshot stores full inputs and results. It needs protected storage. The demo uses small synchronous SQLite transactions and asynchronous provider, vault and tool I/O.
-- Startup recovers safe unfinished jobs to `checkpointed`. Call `await brain.resume(credential, task_id)` to continue. Verified steps retain stable IDs and are skipped. An in-flight operation with no receipt becomes `blocked` for reconciliation. Never automatically replay a possible side effect. Integrations must deduplicate the provided step ID. The board retains blocked, failed and cancelled work for inspection.
+`START` supplies the task ID. `PLAN` gives the completion criterion. `CHECKPOINT` follows verification. The provider streams into PRIME, which holds the answer until the generation and evidence checks finish. It then emits answer chunks as `DELTA` events. `FINAL` carries the persisted response, including approval and error messages that may have no deltas. Render all text as inert data.
+
+### Authorization, pause and recovery
+
+- Use `board(credential)` to list work and `inspect(credential, task_id)` to read a private snapshot, including arguments, results and metrics. Keep raw snapshots and credentials out of prompts and general logs.
+- For `awaiting_approval`, show the exact `job.preview` to the authenticated reviewer. After explicit confirmation, call `await brain.resume(credential, task_id, approval=job.approval_id)`. Each ticket binds the account, session, task, step, preview, exposure to untrusted data and five-minute expiry. A new session or expired ticket requires a new review. The model cannot issue approval.
+- Use `request_pause(credential, task_id)` to request a pause at a tool boundary. Check the returned status. Resume a `checkpointed` job with `await brain.resume(credential, task_id)`. Observed steps retain their results and stable IDs. The executive rechecks the plan before continuing.
+- Call `await brain.cancel(credential, task_id)` to stop remaining work or decline an action. Closing the stream stops its active worker. `await brain.shutdown()` closes admission and cancels live workers. Cancellation cannot undo an operation already dispatched.
+- `SQLiteWorkStore` expects one writer process per account. A transaction saves the snapshot and appends an event in `db/prime.sqlite3`. On restart, safe unfinished work becomes resumable. An operation interrupted in flight without a receipt is blocked for reconciliation. Check its actual outcome before any retry. Integrations must deduplicate stable step IDs.
+
+## Tools and completion
+
+The project demo registers `search_notes`, `read_note`, `calculate`, `project_state` and `add`. Search returns up to four excerpts and read accepts an exact note ID. Both require an exact active project match. The calculator accepts two integers for addition, subtraction, multiplication, division or percentage change from left to right. Project state returns up to 16 recent job IDs and statuses.
+
+A capable provider can propose tools in ordinary conversation. Only registered, granted tools appear in the model's schemas. The host checks each proposal, validates its arguments and verifies its result independently. Consequential model proposals require review. Some read-only errors return as controlled observations so the model can try an alternative. Identical calls within the turn are rejected.
+
+Developer commands remain available. For `/tool add {"a":7,"b":5}` the model must propose exactly the requested operation. A host can activate a reviewed [SKILL.md](../skills/check-sums/SKILL.md) with `load_skill(path, approved_sha256)` and `SkillRegistry({uid: [skill]})`. The command `/skill check-sums` then uses declarative calls through the same gateway. No skill grants its own permissions.
+
+A successful response satisfies the implemented checks. Those checks cover specific action phrases, calculation results and recognized percentage requests. They cannot establish the truth of arbitrary prose or verify every possible paraphrase. Unsupported workflows can remain blocked. Review the final status and source evidence before treating a request as complete.
 
 ## Memory and learning
 
-Obsidian remains authoritative. The read-only POSIX adapter scans small Markdown fixtures under `vault/Prime/` and its People, Projects, Preferences, Decisions and Commitments directories. It excludes linked files, Inbox drafts and oversized notes. A future Windows host needs an equivalent safe filesystem adapter. Project strings are filters, never filesystem paths.
+Obsidian remains authoritative. The read-only POSIX adapter scans small Markdown fixtures under `vault/Prime/` and its People, Projects, Preferences, Decisions and Commitments directories. It excludes linked files, Inbox proposals and oversized notes. A Windows host needs an equivalent safe filesystem adapter. Project strings act as filters.
 
-A fixture can use this flat frontmatter. Use a unique ID for each revision and omit `supersedes` on the first note.
+Use flat frontmatter, a unique ID for each revision and `supersedes` only on a correction.
 
 ```markdown
 ---
@@ -89,41 +113,40 @@ supersedes: atlas-store-v1
 We chose SQLite so the demo works offline. We rejected a separate database service.
 ```
 
-Only explicit confirmed user records retire earlier claims. Other records remain inferred. The reader applies supersession chains before lexical ranking. It packs whole corrections, checkpoints, notes and exchanges into the remaining input budget, including source anchors and rationale. When a correction applies, it omits raw historical exchanges because they have no claim IDs. Full transcripts and job evidence stay in SQLite. This conservative approach can omit unrelated conversation details. It does not write summaries or edit the vault.
+Confirmed user corrections retire earlier claims before lexical ranking. Other sources remain inferred. PRIME includes recent successful exchanges matching the active correction revision and omits earlier ones. An intervening correction can invalidate a paused turn. Context compaction drops whole background records and exchanges, keeping the current question with its tool-call and result pairs. If those cannot fit, the turn stops. This adapter does not edit the vault or generate summaries.
 
-`learning(credential)` derives private experience records from stored tool workflows. Each references the task, objective, verified steps, failed approach, corrections, evidence, source anchors and skill version. The third verified run with the same skill version and tool sequence yields a review suggestion. This simple similarity heuristic needs evaluation. Suggestions cannot install a skill, write memory or change code.
+`learning(credential)` derives account-local experience from tool workflows, including verified results, failed approaches, corrections and source references. Three successful runs with the same skill key and tool sequence can produce a review suggestion. This heuristic never installs skills, writes memory or changes code.
 
-### Tools and skills
+## Providers and budgets
 
-The demo registers only integer addition. Each trusted tool declares a scalar schema, operation, required scopes, timeout, effects, reversibility, async handler and independent verifier. The gateway enforces per-account grants twice, including immediately before invocation. Execute and outbound steps need review unless explicitly automated, reversible and free of untrusted context. Retrieved records and prior tool results force review for consequential steps. The handler receives server identity and immutable arguments. Third-party Python is outside the trust boundary and must never be loaded as a tool without review and isolation.
+The default job allows four tool rounds, four steps in total, 15 seconds, 8,192 input units per generation, 2,048 output units across the job and zero paid spend. A final answer generation can follow the fourth tool round. PRIME uses conservative UTF-8 byte estimates with input framing and schemas. Where supplied, provider counts and duration contribute to `job.metrics`. The router filters providers by privacy and budget and pins the selected provider for continuation.
 
-A host can pin an approved [SKILL.md](../skills/check-sums/SKILL.md) with `load_skill(path, approved_sha256)` and pass `SkillRegistry({uid: [skill]})` in its dependencies. The pin must come from trusted review. Only the declarative JSON calls are interpreted. Use `/skill check-sums` after activation. The tests cover mutation, inactive versions, unauthorized calls and mid-workflow approval. Full lifecycle review, sandboxing and version evaluation remain future work.
+### Optional local model
 
-## Providers and GENESIS
-
-The default router is local and deterministic. The mock quotes the first selected note or echoes the question. It can mirror one explicit call. It cannot reason autonomously. Provider selection uses task preference and latency, then the allowed fallback order. No fallback occurs after visible output. The budget reserves one unit per UTF-8 byte plus framing as a conservative token proxy. It also caps steps, elapsed time and cumulative provider cost reservations. A real adapter must enforce its tokenizer window, deadline and monetary ceiling.
-
-For Windows Qwen, implement [Provider](../src/violett/prime/routing.py). Set a unique name, local classification, latency flag and reservation. Supply an async generator `stream(prompt, budget)` that isolates each request's model state, yields text chunks or a typed call, propagates cancellation and raises on truncation. Register the adapter with `ModelRouter((qwen,), preferred={Intent.QUESTION: qwen.name})`. Keep model loading, GPU admission, telemetry and transport outside PRIME. Run the same isolation, timeout, failure and action-proposal cases before enabling it.
-
-### Optional billable smoke test
-
-An [Anthropic adapter](../src/violett/prime/anthropic.py) supports a text-only test with a single buffered response. After approval, supply `ANTHROPIC_API_KEY`, an approved model identifier and a verified upper-bound reservation in millionths of a dollar through the environment. The command sends one synthetic P0 request without account history or tools.
+Follow the [Windows and Mac Ollama guide](windows-ollama.md) before selecting a live endpoint. Configure `VIOLETT_OLLAMA_MODEL` and `VIOLETT_OLLAMA_URL`. The [adapter](../src/violett/prime/ollama.py) accepts loopback HTTP or an approved tailnet HTTPS gateway with a bearer token. The host must provide that gateway and authorize access separately. No command below pulls weights.
 
 ```sh
-PYTHONPATH=src python3.11 -m violett.prime.anthropic --allow-cloud \
+PYTHONPATH=src uv run --frozen --python 3.11 python -m violett.prime.demo --live
+PYTHONPATH=src uv run --frozen --python 3.11 python -m violett.prime.demo --live --chat
+```
+
+The first checks the throughput task against a configured server. The second keeps a synthetic conversation open until a blank line. The live demo allows 180 seconds and reserves 2,048 units of the configured context window for output. The offline suite uses an in-process transport. It cannot establish real Qwen behavior, GPU usage or Windows readiness.
+
+### Optional billable cloud smoke test
+
+The [Anthropic adapter](../src/violett/prime/anthropic.py) supports a single buffered text response. After approval, supply `ANTHROPIC_API_KEY`, an approved model and a verified upper-bound reservation in millionths of a dollar through the environment. This command sends a synthetic P0 request without history or tools.
+
+```sh
+PYTHONPATH=src uv run --frozen --python 3.11 python -m violett.prime.anthropic --allow-cloud \
   --model "$APPROVED_MODEL" --reserved-micros "$WORST_CASE_MICROS"
 ```
 
-The router enforces the configured reservation. It never fetches live pricing. Stopping a request cannot guarantee cancellation of remote billing. A key alone enables nothing. PRIME defaults to P2 and zero spend. An approved host must separately provide a trusted classifier, per-account provider allowlist and budget. P2, included history and pending tasks stay local. Normal tests mock HTTPS.
+PRIME defaults to P2 and zero spend. A cloud route requires a trusted data classifier, an account allowlist and sufficient budget. P2 stays local. The router enforces configured reservations without fetching live prices. Stopping a request cannot guarantee cancellation of remote billing.
 
-### Forge handoff
+## Forge and remaining work
 
-`/forge <objective>` and recognized research or development requests use the job boundary in [genesis.py](../src/violett/prime/genesis.py). The host must grant the specific account and project. PRIME passes a goal, owner, project, expiring read scope, deliverables, acceptance criteria and remaining budget. It never sends the full prompt, credential or vault. The demo grants no private resources. The queue accepts and cancels jobs without running a worker. Only a matching receipt yields `delegated`. Unconfirmed cancellation keeps work open.
+`/forge <objective>` and recognized research or engineering requests use the Forge contract. The host must grant the specific account and project. PRIME passes the owner, goal, project, expiring read scope, deliverables, acceptance criteria and remaining budget. The in-memory test queue acknowledges requests and accepts cancellations. A matching receipt yields `delegated`. No worker produces a deliverable. Production needs an authenticated job service, per-owner checkpoints, artifact verification and release controls.
 
-Replace `TestQueue` with an authenticated, idempotent job service. Enforce revocable resource grants through a trusted gateway and store checkpoints per owner. Add a result manifest, source and test evidence, reproducible checks, artifact verification and user review before any success transition. Evolution and production promotion remain outside this path.
+The earlier [architecture note](../archive/violett-1.0/Architecture.md) remains in the archive. The December 2026 Official Architecture and Technical Spec were consulted outside Git for the initial executive. Synchronizing approved revisions and milestone numbering remains a follow-up. No private document exports belong in this checkout.
 
-## Specification and release gaps
-
-The baseline commit contains a brief [historical architecture note](../archive/violett-1.0/Architecture.md). The December 2026 Official Architecture, its technical tab and the separate Technical Spec were consulted outside Git. The newer Mac-first sequencing guides this slice. **Follow-up** — synchronize approved revisions and milestone numbering in the repository with owner approval. This branch includes no private document exports.
-
-The suite exercises the implemented interfaces with synthetic data, including process exits after a checkpoint and after an unacknowledged dispatch. Its off-scope file canaries test vault exclusion. There are no upload, search-index or shared-project APIs to certify yet. Production still needs authenticated devices, OS isolation and encryption, retention and backup controls, hybrid search and reviewed vault writes, scheduling and notifications, real Forge verification, a Windows host, voice and an adaptive client. A host administrator can access this demo's data. Do not deploy it or store real user data.
+The synthetic host lacks production device authentication, OS isolation, encryption at rest and retention controls. Its SQLite snapshots contain complete inputs and results accessible to a host administrator. Voice, an adaptive client, scheduling, hybrid search, reviewed vault writes and Windows deployment remain separate work. Keep real user data out of these fixtures.

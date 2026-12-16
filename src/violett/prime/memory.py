@@ -129,7 +129,7 @@ def _search(root: Path, request: BrainRequest) -> tuple[Note, ...]:
             continue
         hits = len(query & _terms(note.text + " " + note.kind))
         priority = note.kind in {"decision", "goal", "commitment", "preference"}
-        if hits or note.project or note.supersedes or priority:
+        if hits or note.id == request.text or note.project or note.supersedes or priority:
             rank = (bool(note.supersedes), not note.inferred, hits, priority)
             ranked.append((rank, note))
     ranked.sort(key=lambda pair: pair[0], reverse=True)
