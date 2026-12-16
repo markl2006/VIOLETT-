@@ -19,6 +19,8 @@ The default remains `CognitiveController()`. New fields in the private job snaps
 
 ## What changes on a turn
 
+Both policies use the same [source check](../src/violett/prime/dialogue.py). A completed search with no hits, an inference or a procedure hint alone cannot complete the source stage. PRIME records final progress before clearing private context. When a direct product or price comparison still requires a calculator receipt and the grant or tool budget is exhausted, verification stops without paying for a prose revision. A wrong transcription with a valid receipt can still be repaired.
+
 - Social turns retain Instant. Explicit profile choices keep the merged retry behavior. Planned actions, grants and approval tickets remain under the existing host workflow.
 - Auto mode chooses Deep for dependent checks, such as obtaining sources before arithmetic, or a checkable task with explicit uncertainty or potential external consequences. A long prompt or hypothetical alone is insufficient. The risk signal assumes unknown reversibility for potential actions. The gateway's actual operation and grants determine authority.
 - Before generation the policy checks admitted tools, confirmed background or tool observations, and recent errors. Missing tools can lower the selected mode. Two consecutive identical observation errors or exhausted recovery allowance stop further generation. A confirmed source is evidence availability only. Relevance and truth still require independent checks.

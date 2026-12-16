@@ -1,5 +1,7 @@
 # Cognitive Executive stabilization results
 
+These are historical PR 7 results. Use merge `ce066eb` for the original suite and the [correctness report](correctness.md) for the subsequent build and reproduction steps.
+
 Measured `dd50785179f0ceff94fe118520b3c3beb68c5ac6` against merged PR 6 at `ffddafbce79e4a804a80f01105ba2aa6ee03cc26` on macOS arm64, CPython 3.11.13. All fixtures were synthetic. [Machine-readable results](../benchmarks/results-stabilization.json) include per-run values, stage counts, costs, controls and all six [experiment traces](../benchmarks/stabilization-evidence). The [audit](stabilization-audit.md) and [release matrix](executive-requirements.md) distinguish fixed defects from open risks.
 
 ## 1. Deterministic software regression

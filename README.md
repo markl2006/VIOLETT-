@@ -1,6 +1,6 @@
 # VIOLETT
 
-## PRIME 2.0 · Cognitive Executive stabilization
+## PRIME 2.0 · Cognitive Executive
 
 [PRIME](src/violett/prime/brain.py) coordinates conversations, account-scoped memory
 and verified actions. A model can propose tools, read their results and continue
@@ -10,6 +10,11 @@ The [cognitive controller](docs/cognitive-engine.md) selects Instant, Thoughtful
 Deep mode and can repair independently checkable answers within the turn budget.
 An opt-in [knowledge store](docs/knowledge.md) and [reviewed procedures](docs/procedures.md)
 give each account durable context. Both require host-controlled review.
+
+The [correctness report and module map](docs/correctness.md) cover the current
+build, [150 held-out retrieval questions](docs/retrieval-quality.md) and
+[seven local Qwen configurations](docs/qualification.md). All published results
+use offline fixtures. Live inference and continuous service operation remain open.
 
 ### Run an autonomous investigation
 
@@ -26,8 +31,7 @@ PYTHONPATH=src uv run --frozen --python 3.11 python -m benchmarks.autonomous --s
 The [second family](docs/experiments.md) measures how often related evidence fits
 within a byte limit. Add `--family context` to the command above.
 
-See the [audit](docs/stabilization-audit.md),
-[current measurements and replay instructions](docs/stabilization-results.md),
+See the [previous stabilization measurements](docs/stabilization-results.md),
 [account upgrade and restore procedure](docs/state-recovery.md),
 [requirements and release gates](docs/executive-requirements.md),
 [attention comparison](docs/attention.md), [reasoning evaluation](docs/metacognition.md)
@@ -44,6 +48,7 @@ PYTHONPATH=src uv run --frozen --python 3.11 python -m violett.prime.demo
 PYTHONPATH=src uv run --frozen --python 3.11 python -m unittest discover -s tests -v
 PYTHONPATH=src uv run --frozen --python 3.11 python -m benchmarks
 PYTHONPATH=src uv run --frozen --python 3.11 python -m benchmarks.cognitive
+PYTHONPATH=src uv run --frozen --python 3.11 python -m benchmarks.lifecycle
 ```
 
 The simulated model searches a synthetic project, reads the matching note, and
