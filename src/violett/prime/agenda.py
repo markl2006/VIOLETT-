@@ -13,8 +13,6 @@ from .work import Event
 
 # Existing schema-1 retrieval goals predate a family discriminator.
 VERSION = RETRIEVAL.version
-QUESTION = RETRIEVAL.question
-CRITERIA = RETRIEVAL.criteria
 # Schema-1 default selections were implicit. Never consult a newer registry for them.
 _LEGACY_DEFAULT = {("retrieval", 1): "verified_first", ("context", 1): "pack_pairs"}
 

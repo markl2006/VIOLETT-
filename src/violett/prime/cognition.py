@@ -61,10 +61,7 @@ class CognitiveState:
                 continue
             if (
                 stage.key == "sources"
-                and (
-                    verified & {"read_note", "search_notes"}
-                    or any(not s.startswith("procedure:") for s in job.sources)
-                )
+                and job.dialogue.has_confirmed_source()
                 or stage.key == "calculate"
                 and "calculate" in verified
                 or stage.key in ("option_a", "option_b")
@@ -125,6 +122,13 @@ _PRODUCT = re.compile(
     r"\b(?:multiply|product of)\s+(-?\d{1,18})\s+(?:by|and)\s+(-?\d{1,18})(?!\w|[.,]\d)",
     re.IGNORECASE,
 )
+
+
+def _product_request(request: BrainRequest) -> tuple[int, int] | None:
+    match = _PRODUCT.search(request.text)
+    if not match or len(re.findall(r"\d+", request.text)) != 2:
+        return None
+    return int(match[1]), int(match[2])
 
 
 def _observed_product(job: "Job", a: int, b: int) -> bool:
@@ -216,11 +220,23 @@ class CognitiveController:
         return budget
 
     @staticmethod
+    def can_retry(job: "Job", code: str, tools: tuple[str, ...]) -> bool:
+        """A hard contract requiring a new receipt cannot be repaired in prose."""
+        required = code == "missing_comparison" or (
+            code == "missing_calculation" and _product_request(job.request) is not None
+        )
+        return not required or (
+            "calculate" in tools
+            and len(job.dialogue.steps) < job.budget.max_steps
+            and job.metrics.tool_rounds < job.budget.max_rounds
+        )
+
+    @staticmethod
     def verify(job: "Job", answer: str) -> None:
         _verify_prices(job, answer)
-        match = _PRODUCT.search(job.request.text)
-        if match and len(re.findall(r"\d+", job.request.text)) == 2:
-            a, b = map(int, match.groups())
+        product = _product_request(job.request)
+        if product:
+            a, b = product
             if not _observed_product(job, a, b):
                 raise ActionError("missing_calculation")
             if not re.search(rf"(?<![.\d-]){a * b}(?!\d|\.\d)", answer):
