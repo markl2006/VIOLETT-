@@ -1,6 +1,6 @@
 # VIOLETT
 
-## PRIME 2.0 · Autonomous Cognitive Executive V1
+## PRIME 2.0 · Cognitive Executive stabilization
 
 [PRIME](src/violett/prime/brain.py) coordinates conversations, account-scoped memory
 and verified actions. A model can propose tools, read their results and continue
@@ -23,7 +23,12 @@ libseccomp. Production retrieval stays unchanged.
 PYTHONPATH=src uv run --frozen --python 3.11 python -m benchmarks.autonomous --seed 263 --json
 ```
 
-See the [measurements and replay instructions](docs/executive-results.md),
+The [second family](docs/experiments.md) measures how often related evidence fits
+within a byte limit. Add `--family context` to the command above.
+
+See the [audit](docs/stabilization-audit.md),
+[current measurements and replay instructions](docs/stabilization-results.md),
+[account upgrade and restore procedure](docs/state-recovery.md),
 [requirements and release gates](docs/executive-requirements.md),
 [attention comparison](docs/attention.md), [reasoning evaluation](docs/metacognition.md)
 and [procedure transfer and Forge demonstration](docs/transfer.md).

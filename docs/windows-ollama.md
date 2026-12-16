@@ -77,7 +77,7 @@ For bounded stress, repeat with `--repeats 10` and a fresh file. Record successe
 
 ## 6. Check autonomous investigation separately
 
-Windows must refuse `--investigation` with `unsupported_sandbox`. On a supported macOS or Linux research host, run the synthetic [retrieval investigation](retrieval-lab.md) independently in the approved sandbox. Do not invoke the worker directly.
+See the [containment decision](experiments.md#windows-containment-decision). Windows must refuse `--investigation` with `unsupported_sandbox`. On a supported macOS or Linux research host, run the synthetic [retrieval investigation](retrieval-lab.md) independently in the approved sandbox. Do not invoke the worker directly.
 
 ```sh
 PYTHONPATH=src uv run --offline --frozen --python 3.11 python -m benchmarks.diagnostics --investigation
