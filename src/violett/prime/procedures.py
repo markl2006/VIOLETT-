@@ -15,7 +15,8 @@ from uuid import uuid4
 
 from .actions import args_hash
 from .learning import experiences
-from .memory import Note
+from .memory import Memory, Note
+from .reference import REFERENCE, current_reference, subject, verified_reference
 from .types import BrainRequest, BrainResponse, Status, UserContext
 from .work import Job, WorkStore
 
@@ -36,6 +37,8 @@ def _integers(text: str) -> list[int]:
 
 
 def _operation(request: BrainRequest) -> str:
+    if subject(request):
+        return REFERENCE
     text = request.text.casefold()
     if text.lstrip().startswith("/"):
         return ""
@@ -54,7 +57,9 @@ def _operation(request: BrainRequest) -> str:
 def _fingerprint(request: BrainRequest) -> str:
     text = request.text.casefold()
     op, operands = _operation(request), _integers(text)
-    if len(operands) == 2:
+    if op == REFERENCE:
+        key = json.dumps([op, subject(request)])
+    elif len(operands) == 2:
         if op in ("add", "multiply"):
             operands.sort()
         elif op == "subtract" and re.search(r"\bsubtract\b.*\bfrom\b", text):
@@ -101,6 +106,10 @@ class Evaluation:
         return sum(o.assisted for o in self.outcomes)
 
     @property
+    def regressions(self) -> int:
+        return sum(o.baseline and not o.assisted for o in self.outcomes)
+
+    @property
     def passed(self) -> bool:
         return self.total >= 2 and self.baseline < self.assisted == self.total
 
@@ -128,6 +137,13 @@ class Procedure:
         )
         if self.operation == "percent_change":
             text += " Use the earlier value as the nonzero baseline and the later value second."
+        if self.operation == REFERENCE:
+            text = (
+                f"Reviewed method for project references: {method}. Search for the record key. "
+                "Read its only confirmed match by ID, including when the preview is clipped. "
+                "Match the Record heading and return the unique Reference value followed by "
+                "the source in brackets. Ask if missing or ambiguous."
+            )
         return Note(
             self.source, "procedure", text, self.source, project=self.project, inferred=True
         )
@@ -167,9 +183,15 @@ def _verified(store: WorkStore, user: UserContext, job: Job) -> tuple[str, ...]:
         or not all(job.results)
         or verified != expected
         or any(requested.get(i) != args_hash(c) for (i, _), c in zip(expected, calls))
-        or actions[-1] not in {"calculate", "add"}
-        or not set(actions[:-1]) <= {"search_notes", "read_note"}
     ):
+        raise ValueError("Missing verified workflow evidence")
+    if subject(job.request):
+        verified_reference(job)
+        return actions
+    if actions[-1] not in {"calculate", "add"} or not set(actions[:-1]) <= {
+        "search_notes",
+        "read_note",
+    }:
         raise ValueError("Expected a verified read-only arithmetic workflow")
     op = "add" if actions[-1] == "add" else calls[-1].arguments.get("operation")
     if op not in _CUES or _operation(job.request) != op:
@@ -195,10 +217,16 @@ class ProcedureLibrary:
     """Host-only lifecycle methods. No procedure grants capabilities or dispatches a tool."""
 
     def __init__(
-        self, roots: Mapping[str, Path], store: WorkStore, *, clock: Callable[[], float] = time
+        self,
+        roots: Mapping[str, Path],
+        store: WorkStore,
+        *,
+        clock: Callable[[], float] = time,
+        memory: Memory | None = None,
     ) -> None:
         self._store = store
         self._clock = clock
+        self._memory = memory
         self._paths: dict[str, Path] = {}
         for uid, root in roots.items():
             path = root / "db" / "procedures.sqlite3"
@@ -272,6 +300,34 @@ class ProcedureLibrary:
 
     async def inspect(self, user: UserContext, source: str) -> Procedure:
         with self._db(user.uid) as db:
+            item = self._get(db, user.uid, source)
+        if item.operation != REFERENCE or item.status not in (
+            "proposed",
+            "validated",
+            "active",
+            "retired",
+        ):
+            return item
+        if self._memory is None:
+            raise PermissionError("Reference procedures require the current project memory")
+        for task_id in item.examples:
+            try:
+                job = await asyncio.to_thread(self._store.get, user, task_id)
+                if _verified(self._store, user, job) == item.tools and await current_reference(
+                    user, job, self._memory
+                ):
+                    continue
+            except (LookupError, ValueError):
+                pass
+            with self._db(user.uid, write=True) as db:
+                db.execute(
+                    """UPDATE versions SET status='revoked' WHERE uid=? AND source=?
+                       AND status IN ('proposed','validated','active','retired')""",
+                    (user.uid, source),
+                )
+                return self._get(db, user.uid, source)
+        # An owner may retire or withdraw a method during asynchronous source checks.
+        with self._db(user.uid) as db:
             return self._get(db, user.uid, source)
 
     async def failed_approaches(self, user: UserContext, source: str) -> dict[str, tuple[str, ...]]:
@@ -282,8 +338,18 @@ class ProcedureLibrary:
             job = await asyncio.to_thread(self._store.get, user, key)
             records = experiences([job])
             reasons = records[0].failed_approaches if records else ()
+            if item.operation == REFERENCE and not reasons and job.status == Status.SUCCEEDED:
+                # A completed reply can still fail the independent task check.
+                if records and records[0].successful_actions == ("search_notes",):
+                    reasons = ("missing_reference_read",)
+                else:
+                    reasons = ("unsupported_reference",)
             result[key] = reasons or (job.error or job.status.value,)
         return result
+
+    async def failure_patterns(self, user: UserContext, source: str) -> dict[str, int]:
+        attempts = await self.failed_approaches(user, source)
+        return dict(Counter(reason for reasons in attempts.values() for reason in reasons))
 
     async def propose(self, user: UserContext, task_ids: tuple[str, ...]) -> Procedure:
         """A trusted review selects the examples. Reject repeated identical tasks."""
@@ -306,7 +372,17 @@ class ProcedureLibrary:
             if job.status in (Status.BLOCKED, Status.FAILED):
                 failures.append(job.id)
                 continue
-            paths.add(_verified(self._store, user, job))
+            try:
+                paths.add(_verified(self._store, user, job))
+            except ValueError:
+                if op != REFERENCE or job.status is not Status.SUCCEEDED:
+                    raise
+                failures.append(job.id)
+                continue
+            if op == REFERENCE and (
+                self._memory is None or not await current_reference(user, job, self._memory)
+            ):
+                raise ValueError("Reference training evidence is unavailable or stale")
             examples.append(job.id)
             if any(s.error for s in job.dialogue.steps):
                 failures.append(job.id)
@@ -339,8 +415,8 @@ class ProcedureLibrary:
         self, user: UserContext, source: str, cases: tuple[Trial, ...], run: Runner
     ) -> Evaluation:
         """Score both arms independently. Never trust a model-reported pass flag."""
+        candidate = await self.inspect(user, source)
         with self._db(user.uid) as db:
-            candidate = self._get(db, user.uid, source)
             training = db.execute(
                 "SELECT training FROM versions WHERE uid=? AND source=?", (user.uid, source)
             ).fetchone()[0]
@@ -409,6 +485,11 @@ class ProcedureLibrary:
                 )
             )
         report = Evaluation(tuple(outcomes))
+        if (
+            candidate.operation == REFERENCE
+            and (await self.inspect(user, source)).status != "proposed"
+        ):
+            raise ValueError("Review evidence changed during evaluation")
         with self._db(user.uid, write=True) as db:
             updated = db.execute(
                 """UPDATE versions SET status=?, report=? WHERE uid=? AND source=? AND status='proposed'""",
@@ -429,6 +510,7 @@ class ProcedureLibrary:
         """Called by the host only after the owner reviews this exact immutable version."""
         if type(ttl_seconds) not in (float, int) or not 0 < ttl_seconds <= 365 * 86400:
             raise ValueError("Invalid approval lifetime")
+        await self.inspect(user, source)
         with self._db(user.uid, write=True) as db:
             item = self._get(db, user.uid, source)
             if item.status != "validated" or not item.report or not item.report.passed:
@@ -474,7 +556,8 @@ class ProcedureLibrary:
             db.execute(
                 "UPDATE versions SET status='active' WHERE uid=? AND source=?", (user.uid, prior[0])
             )
-            return self._get(db, user.uid, prior[0])
+        restored = await self.inspect(user, prior[0])
+        return restored if restored.status == "active" else None
 
     async def revision(self, user: UserContext, request: BrainRequest) -> str:
         with self._db(user.uid) as db:
@@ -483,7 +566,13 @@ class ProcedureLibrary:
                    AND status='active' AND expires>?""",
                 (user.uid, request.project, _operation(request), self._clock()),
             ).fetchone()
-            return str(row[0]) if row else ""
+        if (
+            row
+            and subject(request)
+            and (self._memory is None or (await self.inspect(user, row[0])).status != "active")
+        ):
+            return ""
+        return str(row[0]) if row else ""
 
     async def suggest(
         self, user: UserContext, request: BrainRequest, tools: tuple[str, ...]
@@ -491,7 +580,8 @@ class ProcedureLibrary:
         source = await self.revision(user, request)
         if not source:
             return None
-        item = await self.inspect(user, source)
+        with self._db(user.uid) as db:
+            item = self._get(db, user.uid, source)
         if item.status != "active" or not set(item.tools) <= set(tools):
             return None
         return item.hint()
@@ -506,13 +596,19 @@ class ProcedureLibrary:
             Status.BLOCKED,
         ):
             return
+        failed = job.status != Status.SUCCEEDED
+        if not failed and subject(job.request):
+            try:
+                _verified(self._store, user, job)
+            except ValueError:
+                failed = True
         with self._db(user.uid, write=True) as db:
             item = self._get(db, user.uid, source)
             if item.project != job.request.project or item.operation != _operation(job.request):
                 raise ValueError("Procedure does not apply")
             db.execute(
                 "INSERT OR IGNORE INTO uses VALUES(?,?,?,?)",
-                (user.uid, source, job.id, int(job.status != Status.SUCCEEDED)),
+                (user.uid, source, job.id, int(failed)),
             )
             db.execute(
                 """UPDATE versions SET status='suspended' WHERE uid=? AND source=?
