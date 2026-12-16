@@ -197,7 +197,11 @@ class ActionGateway:
         if tool is None or not (grant := self._grant(user, tool)):
             raise ActionError("not_allowed")
         arguments = tool.validate(call.arguments)
-        consequential = tool.operation == Operation.EXECUTE or tool.outbound
+        consequential = (
+            tool.operation == Operation.EXECUTE
+            or tool.outbound
+            or (tool.operation == Operation.OBSERVE and tool.side_effects != "none")
+        )
         automatic = grant.automatic and tool.reversible and not tainted
         preview = json.dumps(
             {
@@ -236,6 +240,9 @@ class ActionGateway:
         try:
             async with asyncio.timeout_at(deadline):
                 result = await tool.invoke(user, arguments, step_id)
+            current = asyncio.current_task()
+            if current and current.cancelling():
+                raise asyncio.CancelledError
             if asyncio.get_running_loop().time() >= deadline:
                 raise TimeoutError
         except TimeoutError:

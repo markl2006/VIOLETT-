@@ -1,5 +1,7 @@
 # Autonomous Cognitive Executive V1 evaluation
 
+This is the historical PR 6 report. Use the [stabilization comparison](stabilization-results.md) for the current code, additional experiment family and matched latency measurements.
+
 All measurements below use disposable synthetic data on macOS arm64 with CPython 3.11.13. The measured implementation is `737db0f0a91432b9e894145498ae1e28dcad8a22`. The base is PR #5 at `d78fec5`. See the [machine-readable results](../benchmarks/results-executive.json) and [release matrix](executive-requirements.md). No live model, cloud, GPU or human quality scores are included.
 
 ## Reproduce the investigation

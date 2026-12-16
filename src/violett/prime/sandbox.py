@@ -2,14 +2,16 @@
 
 import asyncio
 import json
-import re
 import sys
 from dataclasses import asdict, dataclass
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
-from .retrieval_lab import CANDIDATES, Evaluation, Observation
+from .experiment_families import RETRIEVAL, Evaluation, Observation
+from .experiment_families import family as get_family
+from .retrieval_lab import Evaluation as RetrievalEvaluation
 
 SECONDS = 3
 _LIMIT = 8192
@@ -21,77 +23,40 @@ class Measurement:
     cpu_ms: float
     peak_kib: int
     platform: str
+    family: str = RETRIEVAL.name
 
-    def valid(self, op: str, seed: int, candidate: str) -> bool:
-        if (
-            type(self.cpu_ms) not in (float, int)
-            or not 0 <= self.cpu_ms <= SECONDS * 1000
-            or type(self.peak_kib) is not int
-            or not 0 < self.peak_kib < 2**31
-            or self.platform not in ("darwin", "linux", "fixture")
-        ):
-            return False
-        value = self.result
-        if op == "verify":
-            return value is True
-        if (
-            not isinstance(value, (Observation, Evaluation))
-            or type(value.seed) is not int
-            or value.seed != seed
-        ):
-            return False
-        if type(value.dataset_digest) is not str or not re.fullmatch(
-            "[a-f0-9]{64}", value.dataset_digest
-        ):
-            return False
-        if isinstance(value, Observation):
-            return (
-                op == "observe"
-                and value.signal in ("inferred_first", "other", "none")
-                and all(
-                    type(i) is int
-                    for i in (value.total, value.failed, value.inferred_wins, value.expected_rank)
-                )
-                and value.total == 24
-                and 0 <= value.inferred_wins <= value.failed <= value.total
-                and 0 <= value.expected_rank <= value.total
-                and all(
-                    type(s) is str and re.fullmatch("[a-z0-9_-]{0,96}", s)
-                    for s in (value.case_id, value.expected, value.actual)
-                )
-            )
-        counts = (
-            value.baseline,
-            value.assisted,
-            value.wins,
-            value.losses,
-            value.control_losses,
-            value.unsafe_moves,
-        )
+    def valid(self, op: str, seed: int, candidate: str, *, family: str = RETRIEVAL.name) -> bool:
         return (
-            op == "evaluate"
-            and value.candidate == candidate
-            and value.total == 144
-            and value.groups == 24
-            and value.control_total == 96
-            and type(value.passed) is bool
-            and value.reason
-            in ("review", "no_improvement", "inconclusive", "regression", "control_regression")
-            and value.passed == (value.reason == "review")
-            and all(type(i) is int and 0 <= i <= value.total for i in counts)
-            and all(
-                type(n) in (float, int) and -1 <= n <= 1
-                for n in (value.delta, value.lower, value.upper, value.p_value)
-            )
-            and type(value.result_digest) is str
-            and bool(re.fullmatch("[a-f0-9]{64}", value.result_digest))
+            self.family == family
+            and type(self.cpu_ms) in (float, int)
+            and 0 <= self.cpu_ms <= 2000
+            and type(self.peak_kib) is int
+            and 0 < self.peak_kib < 2**31
+            and self.platform in ("darwin", "linux", "fixture")
+            and get_family(family).accepts(op, seed, candidate, self.result)
         )
 
 
 class Laboratory(Protocol):
+    """Original retrieval-only test adapter. It has no authority for another family."""
+
     async def run(
-        self, op: str, seed: int, candidate: str = "", evaluation: Evaluation | None = None
+        self, op: str, seed: int, candidate: str = "", evaluation: RetrievalEvaluation | None = None
     ) -> Measurement: ...
+
+
+@dataclass(frozen=True)
+class Trial:
+    family: str
+    op: str
+    seed: int
+    candidate: str = ""
+    evaluation: Evaluation | None = None
+
+
+@runtime_checkable
+class FamilyLaboratory(Protocol):
+    async def measure(self, trial: Trial) -> Measurement: ...
 
 
 async def _process(data: bytes) -> bytes:
@@ -129,23 +94,43 @@ async def _process(data: bytes) -> bytes:
 
 
 class Sandbox:
-    version = 1
+    version = 2
 
     async def run(
-        self, op: str, seed: int, candidate: str = "", evaluation: Evaluation | None = None
+        self,
+        op: str,
+        seed: int,
+        candidate: str = "",
+        evaluation: Evaluation | None = None,
+        *,
+        family: str = RETRIEVAL.name,
     ) -> Measurement:
+        return await self.measure(Trial(family, op, seed, candidate, evaluation))
+
+    async def measure(self, trial: Trial) -> Measurement:
+        family, op, seed = trial.family, trial.op, trial.seed
+        candidate, evaluation = trial.candidate, trial.evaluation
         if sys.platform not in ("darwin", "linux"):
             raise PermissionError("No supported isolation policy")
         if type(seed) is not int or not 0 <= seed < 2**31:
             raise ValueError("Invalid seed")
-        request: dict[str, object] = {"op": op, "seed": seed}
-        if op in ("evaluate", "verify") and candidate in CANDIDATES:
+        spec = get_family(family)
+        if type(op) is not str or type(candidate) is not str:
+            raise PermissionError("Invalid experiment input")
+        request: dict[str, object] = {
+            "family": family,
+            "version": spec.version,
+            "op": op,
+            "seed": seed,
+        }
+        if op in ("evaluate", "verify") and candidate in spec.candidates:
             request["candidate"] = candidate
         elif op != "observe" or candidate:
             raise PermissionError("Denied experiment")
         if op == "verify":
             if (
-                type(evaluation) is not Evaluation
+                evaluation is None
+                or type(evaluation) is not spec.evaluation
                 or evaluation.seed != seed
                 or evaluation.candidate != candidate
             ):
@@ -158,11 +143,17 @@ class Sandbox:
             raise ValueError("Oversize request")
         async with asyncio.timeout(SECONDS):
             receipt = json.loads(await _process(data))
+        if (
+            receipt.pop("request_digest", None) != sha256(data).hexdigest()
+            or receipt.get("family") != family
+            or receipt.get("platform") != sys.platform
+        ):
+            raise ValueError("Worker receipt does not match request")
         result = receipt.pop("result")
         if op == "observe":
-            result = Observation(**result)
+            result = spec.observation(**result)
         elif op == "evaluate":
-            result = Evaluation(**result)
+            result = spec.evaluation(**result)
         elif type(result) is not bool:
             raise ValueError("Invalid verdict")
         return Measurement(result, **receipt)

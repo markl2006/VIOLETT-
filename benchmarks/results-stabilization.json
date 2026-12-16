@@ -1,0 +1,1994 @@
+{
+  "scope": "macOS arm64, CPython 3.11.13, local synthetic fixtures only",
+  "baseline": "ffddafbce79e4a804a80f01105ba2aa6ee03cc26",
+  "implementation": "dd50785179f0ceff94fe118520b3c3beb68c5ac6",
+  "live": null,
+  "repeated_smoke": {
+    "base": {
+      "first_response_median_ms": [
+        6.933,
+        7.018,
+        8.747,
+        9.101,
+        10.751,
+        11.436,
+        10.825,
+        8.362,
+        6.973,
+        6.973,
+        7.532,
+        11.749,
+        10.577,
+        7.137,
+        8.156
+      ],
+      "latency_median_ms": [
+        7.074,
+        7.023,
+        8.915,
+        9.146,
+        10.97,
+        11.447,
+        11.051,
+        8.368,
+        7.203,
+        7.211,
+        7.538,
+        11.985,
+        10.584,
+        7.362,
+        8.164
+      ],
+      "latency_p95_ms": [
+        17.088,
+        22.029,
+        16.935,
+        21.434,
+        27.196,
+        34.53,
+        24.822,
+        19.592,
+        18.661,
+        17.122,
+        18.436,
+        25.162,
+        23.06,
+        20.234,
+        24.428
+      ],
+      "cpu_total_ms": [
+        191.155,
+        178.25,
+        181.062,
+        270.781,
+        303.171,
+        380.967,
+        303.243,
+        242.244,
+        233.093,
+        216.729,
+        231.25,
+        296.362,
+        289.151,
+        224.676,
+        260.238
+      ]
+    },
+    "final": {
+      "first_response_median_ms": [
+        7.587,
+        4.617,
+        5.065,
+        5.416,
+        6.718,
+        5.98,
+        6.288,
+        5.609,
+        5.323,
+        5.275,
+        6.344,
+        12.752,
+        6.326,
+        6.463,
+        8.034
+      ],
+      "latency_median_ms": [
+        7.697,
+        4.924,
+        5.276,
+        5.545,
+        7.03,
+        6.273,
+        6.547,
+        5.998,
+        5.643,
+        5.638,
+        6.528,
+        13.049,
+        6.752,
+        6.763,
+        8.393
+      ],
+      "latency_p95_ms": [
+        21.506,
+        12.808,
+        15.775,
+        14.923,
+        13.842,
+        12.893,
+        13.367,
+        11.859,
+        12.641,
+        12.774,
+        15.894,
+        22.848,
+        14.372,
+        14.249,
+        19.427
+      ],
+      "cpu_total_ms": [
+        140.053,
+        135.32,
+        130.214,
+        139.876,
+        189.431,
+        169.857,
+        174.254,
+        158.972,
+        160.903,
+        162.297,
+        166.837,
+        172.822,
+        191.309,
+        177.675,
+        217.971
+      ]
+    }
+  },
+  "profile": {
+    "base": {
+      "platform": "Darwin",
+      "provider": "offline fixtures",
+      "python": "3.11.13",
+      "repeats": 5,
+      "runs": {
+        "knowledge_cold": [
+          {
+            "median_ms": 21.56983,
+            "p95_ms": 21.56983,
+            "total_ms": 21.5698
+          },
+          {
+            "median_ms": 23.99833,
+            "p95_ms": 23.99833,
+            "total_ms": 23.9983
+          },
+          {
+            "median_ms": 26.52704,
+            "p95_ms": 26.52704,
+            "total_ms": 26.527
+          },
+          {
+            "median_ms": 21.28829,
+            "p95_ms": 21.28829,
+            "total_ms": 21.2883
+          },
+          {
+            "median_ms": 39.99675,
+            "p95_ms": 39.99675,
+            "total_ms": 39.9967
+          }
+        ],
+        "knowledge_warm": [
+          {
+            "median_ms": 26.21613,
+            "p95_ms": 26.21613,
+            "total_ms": 26.2161
+          },
+          {
+            "median_ms": 24.29092,
+            "p95_ms": 24.29092,
+            "total_ms": 24.2909
+          },
+          {
+            "median_ms": 22.99488,
+            "p95_ms": 22.99488,
+            "total_ms": 22.9949
+          },
+          {
+            "median_ms": 23.0095,
+            "p95_ms": 23.0095,
+            "total_ms": 23.0095
+          },
+          {
+            "median_ms": 27.26017,
+            "p95_ms": 27.26017,
+            "total_ms": 27.2602
+          }
+        ],
+        "smoke_cold": [
+          {
+            "median_ms": 7.786,
+            "p95_ms": 19.06004,
+            "total_ms": 243.312
+          },
+          {
+            "median_ms": 8.43529,
+            "p95_ms": 21.46487,
+            "total_ms": 284.233
+          },
+          {
+            "median_ms": 6.60658,
+            "p95_ms": 18.71121,
+            "total_ms": 247.0614
+          },
+          {
+            "median_ms": 8.92863,
+            "p95_ms": 18.99092,
+            "total_ms": 252.1805
+          },
+          {
+            "median_ms": 11.16737,
+            "p95_ms": 45.62204,
+            "total_ms": 392.3119
+          }
+        ],
+        "smoke_warm": [
+          {
+            "median_ms": 6.01517,
+            "p95_ms": 16.35817,
+            "total_ms": 229.1293
+          },
+          {
+            "median_ms": 9.17367,
+            "p95_ms": 17.59158,
+            "total_ms": 253.3219
+          },
+          {
+            "median_ms": 7.80033,
+            "p95_ms": 20.0485,
+            "total_ms": 261.61
+          },
+          {
+            "median_ms": 9.23617,
+            "p95_ms": 25.86621,
+            "total_ms": 277.1053
+          },
+          {
+            "median_ms": 12.73387,
+            "p95_ms": 21.6095,
+            "total_ms": 360.4982
+          }
+        ]
+      },
+      "workloads": {
+        "knowledge_cold": {
+          "calls": {
+            "context.compile": 35,
+            "context.round": 20,
+            "context.total": 5,
+            "cpu": 5,
+            "events_replayed": 105,
+            "freshness": 55,
+            "input_tokens": 74940,
+            "knowledge.connect": 75,
+            "knowledge.rank": 15,
+            "knowledge.retrieve": 15,
+            "knowledge.revision": 60,
+            "model_rounds": 20,
+            "output_tokens": 965,
+            "policy": 75,
+            "replay": 5,
+            "tool_rounds": 15,
+            "vault.parse": 675,
+            "vault.scan": 75,
+            "wall": 5,
+            "work.asdict": 105,
+            "work.connect": 120,
+            "work.json": 210,
+            "work.read": 15,
+            "work.save": 105
+          },
+          "timings": {
+            "context.compile": {
+              "median_ms": 0.09817,
+              "p95_ms": 0.10842,
+              "total_ms": 0.4842
+            },
+            "context.round": {
+              "median_ms": 0.15704,
+              "p95_ms": 0.16708,
+              "total_ms": 0.7628
+            },
+            "context.total": {
+              "median_ms": 1.84937,
+              "p95_ms": 2.13754,
+              "total_ms": 9.4082
+            },
+            "cpu": {
+              "median_ms": 22.194,
+              "p95_ms": 23.163,
+              "total_ms": 109.55
+            },
+            "freshness": {
+              "median_ms": 6.92379,
+              "p95_ms": 14.44771,
+              "total_ms": 40.9625
+            },
+            "knowledge.connect": {
+              "median_ms": 1.55038,
+              "p95_ms": 4.15871,
+              "total_ms": 10.1469
+            },
+            "knowledge.rank": {
+              "median_ms": 0.37829,
+              "p95_ms": 0.42992,
+              "total_ms": 1.937
+            },
+            "knowledge.retrieve": {
+              "median_ms": 2.46467,
+              "p95_ms": 2.77404,
+              "total_ms": 12.4472
+            },
+            "knowledge.revision": {
+              "median_ms": 7.60046,
+              "p95_ms": 15.08275,
+              "total_ms": 44.1361
+            },
+            "policy": {
+              "median_ms": 0.03163,
+              "p95_ms": 0.04095,
+              "total_ms": 0.166
+            },
+            "replay": {
+              "median_ms": 0.153,
+              "p95_ms": 0.17342,
+              "total_ms": 0.7883
+            },
+            "vault.parse": {
+              "median_ms": 0.46187,
+              "p95_ms": 0.51229,
+              "total_ms": 2.352
+            },
+            "vault.scan": {
+              "median_ms": 5.04525,
+              "p95_ms": 5.46146,
+              "total_ms": 24.6617
+            },
+            "wall": {
+              "median_ms": 23.99833,
+              "p95_ms": 39.99675,
+              "total_ms": 133.3802
+            },
+            "work.asdict": {
+              "median_ms": 1.17488,
+              "p95_ms": 1.31225,
+              "total_ms": 5.9932
+            },
+            "work.connect": {
+              "median_ms": 1.328,
+              "p95_ms": 1.56171,
+              "total_ms": 7.0702
+            },
+            "work.json": {
+              "median_ms": 0.43725,
+              "p95_ms": 0.46462,
+              "total_ms": 2.197
+            },
+            "work.read": {
+              "median_ms": 0.42704,
+              "p95_ms": 3.77683,
+              "total_ms": 5.5174
+            },
+            "work.save": {
+              "median_ms": 11.12933,
+              "p95_ms": 20.34058,
+              "total_ms": 63.4562
+            }
+          },
+          "turns": 5
+        },
+        "knowledge_warm": {
+          "calls": {
+            "context.compile": 35,
+            "context.round": 20,
+            "context.total": 5,
+            "cpu": 5,
+            "events_replayed": 105,
+            "freshness": 55,
+            "input_tokens": 74940,
+            "knowledge.connect": 75,
+            "knowledge.rank": 15,
+            "knowledge.retrieve": 15,
+            "knowledge.revision": 60,
+            "model_rounds": 20,
+            "output_tokens": 965,
+            "policy": 75,
+            "replay": 5,
+            "tool_rounds": 15,
+            "vault.parse": 675,
+            "vault.scan": 75,
+            "wall": 5,
+            "work.asdict": 105,
+            "work.connect": 120,
+            "work.json": 210,
+            "work.read": 15,
+            "work.save": 105
+          },
+          "timings": {
+            "context.compile": {
+              "median_ms": 0.09141,
+              "p95_ms": 0.11987,
+              "total_ms": 0.4775
+            },
+            "context.round": {
+              "median_ms": 0.15021,
+              "p95_ms": 0.20042,
+              "total_ms": 0.7805
+            },
+            "context.total": {
+              "median_ms": 1.81983,
+              "p95_ms": 2.17375,
+              "total_ms": 9.2263
+            },
+            "cpu": {
+              "median_ms": 22.165,
+              "p95_ms": 26.075,
+              "total_ms": 113.286
+            },
+            "freshness": {
+              "median_ms": 7.30771,
+              "p95_ms": 8.11454,
+              "total_ms": 36.746
+            },
+            "knowledge.connect": {
+              "median_ms": 1.54833,
+              "p95_ms": 1.84437,
+              "total_ms": 7.9546
+            },
+            "knowledge.rank": {
+              "median_ms": 0.40483,
+              "p95_ms": 0.43917,
+              "total_ms": 1.9923
+            },
+            "knowledge.retrieve": {
+              "median_ms": 2.51221,
+              "p95_ms": 2.87075,
+              "total_ms": 12.6683
+            },
+            "knowledge.revision": {
+              "median_ms": 7.92029,
+              "p95_ms": 8.83767,
+              "total_ms": 39.8582
+            },
+            "policy": {
+              "median_ms": 0.03154,
+              "p95_ms": 0.04046,
+              "total_ms": 0.162
+            },
+            "replay": {
+              "median_ms": 0.16179,
+              "p95_ms": 0.17825,
+              "total_ms": 0.8133
+            },
+            "vault.parse": {
+              "median_ms": 0.47505,
+              "p95_ms": 0.52896,
+              "total_ms": 2.4083
+            },
+            "vault.scan": {
+              "median_ms": 4.9065,
+              "p95_ms": 5.56788,
+              "total_ms": 24.6397
+            },
+            "wall": {
+              "median_ms": 24.29092,
+              "p95_ms": 27.26017,
+              "total_ms": 123.7716
+            },
+            "work.asdict": {
+              "median_ms": 1.28983,
+              "p95_ms": 1.43975,
+              "total_ms": 6.4336
+            },
+            "work.connect": {
+              "median_ms": 1.41892,
+              "p95_ms": 1.69142,
+              "total_ms": 7.2202
+            },
+            "work.json": {
+              "median_ms": 0.45196,
+              "p95_ms": 0.53188,
+              "total_ms": 2.2964
+            },
+            "work.read": {
+              "median_ms": 0.4465,
+              "p95_ms": 0.51587,
+              "total_ms": 2.2548
+            },
+            "work.save": {
+              "median_ms": 11.65296,
+              "p95_ms": 14.16096,
+              "total_ms": 60.9788
+            }
+          },
+          "turns": 5
+        },
+        "smoke_cold": {
+          "calls": {
+            "context.compile": 650,
+            "context.round": 245,
+            "context.total": 135,
+            "cpu": 135,
+            "events_replayed": 1395,
+            "freshness": 610,
+            "input_tokens": 770715,
+            "model_rounds": 245,
+            "output_tokens": 9010,
+            "policy": 1115,
+            "replay": 135,
+            "tool_rounds": 120,
+            "vault.parse": 8505,
+            "vault.retrieve": 200,
+            "vault.revision": 745,
+            "vault.scan": 945,
+            "wall": 135,
+            "work.asdict": 1395,
+            "work.connect": 1805,
+            "work.json": 2790,
+            "work.read": 405,
+            "work.save": 1395
+          },
+          "timings": {
+            "context.compile": {
+              "median_ms": 0.03762,
+              "p95_ms": 0.09433,
+              "total_ms": 6.2184
+            },
+            "context.round": {
+              "median_ms": 0.03867,
+              "p95_ms": 0.15038,
+              "total_ms": 7.8938
+            },
+            "context.total": {
+              "median_ms": 1.11854,
+              "p95_ms": 1.52129,
+              "total_ms": 159.8912
+            },
+            "cpu": {
+              "median_ms": 7.113,
+              "p95_ms": 18.969,
+              "total_ms": 1160.366
+            },
+            "freshness": {
+              "median_ms": 1.74463,
+              "p95_ms": 5.43558,
+              "total_ms": 284.3378
+            },
+            "policy": {
+              "median_ms": 0.01454,
+              "p95_ms": 0.02887,
+              "total_ms": 2.224
+            },
+            "replay": {
+              "median_ms": 0.13808,
+              "p95_ms": 0.19817,
+              "total_ms": 21.0267
+            },
+            "vault.parse": {
+              "median_ms": 0.15888,
+              "p95_ms": 0.47958,
+              "total_ms": 29.2978
+            },
+            "vault.retrieve": {
+              "median_ms": 0.40646,
+              "p95_ms": 1.17925,
+              "total_ms": 89.0404
+            },
+            "vault.revision": {
+              "median_ms": 2.12229,
+              "p95_ms": 5.78062,
+              "total_ms": 343.342
+            },
+            "vault.scan": {
+              "median_ms": 2.12162,
+              "p95_ms": 5.91583,
+              "total_ms": 374.0214
+            },
+            "wall": {
+              "median_ms": 8.71133,
+              "p95_ms": 22.51262,
+              "total_ms": 1419.0989
+            },
+            "work.asdict": {
+              "median_ms": 0.37304,
+              "p95_ms": 1.24154,
+              "total_ms": 69.8798
+            },
+            "work.connect": {
+              "median_ms": 0.73154,
+              "p95_ms": 1.75413,
+              "total_ms": 120.1306
+            },
+            "work.json": {
+              "median_ms": 0.13404,
+              "p95_ms": 0.41896,
+              "total_ms": 22.2946
+            },
+            "work.read": {
+              "median_ms": 0.42675,
+              "p95_ms": 0.69738,
+              "total_ms": 64.4509
+            },
+            "work.save": {
+              "median_ms": 4.85538,
+              "p95_ms": 15.30521,
+              "total_ms": 827.276
+            }
+          },
+          "turns": 135
+        },
+        "smoke_warm": {
+          "calls": {
+            "context.compile": 650,
+            "context.round": 245,
+            "context.total": 135,
+            "cpu": 135,
+            "events_replayed": 1395,
+            "freshness": 610,
+            "input_tokens": 770715,
+            "model_rounds": 245,
+            "output_tokens": 9010,
+            "policy": 1115,
+            "replay": 135,
+            "tool_rounds": 120,
+            "vault.parse": 8505,
+            "vault.retrieve": 200,
+            "vault.revision": 745,
+            "vault.scan": 945,
+            "wall": 135,
+            "work.asdict": 1395,
+            "work.connect": 1805,
+            "work.json": 2790,
+            "work.read": 405,
+            "work.save": 1395
+          },
+          "timings": {
+            "context.compile": {
+              "median_ms": 0.03904,
+              "p95_ms": 0.09338,
+              "total_ms": 6.4792
+            },
+            "context.round": {
+              "median_ms": 0.05171,
+              "p95_ms": 0.15475,
+              "total_ms": 8.1762
+            },
+            "context.total": {
+              "median_ms": 1.10908,
+              "p95_ms": 2.03629,
+              "total_ms": 165.3874
+            },
+            "cpu": {
+              "median_ms": 7.042,
+              "p95_ms": 19.242,
+              "total_ms": 1170.047
+            },
+            "freshness": {
+              "median_ms": 1.3525,
+              "p95_ms": 5.24896,
+              "total_ms": 249.2672
+            },
+            "policy": {
+              "median_ms": 0.01588,
+              "p95_ms": 0.03066,
+              "total_ms": 2.3741
+            },
+            "replay": {
+              "median_ms": 0.13871,
+              "p95_ms": 0.17788,
+              "total_ms": 20.901
+            },
+            "vault.parse": {
+              "median_ms": 0.16388,
+              "p95_ms": 0.48205,
+              "total_ms": 29.4145
+            },
+            "vault.retrieve": {
+              "median_ms": 0.40037,
+              "p95_ms": 1.26704,
+              "total_ms": 86.2555
+            },
+            "vault.revision": {
+              "median_ms": 1.95592,
+              "p95_ms": 5.64271,
+              "total_ms": 304.6636
+            },
+            "vault.scan": {
+              "median_ms": 2.13488,
+              "p95_ms": 5.77663,
+              "total_ms": 333.098
+            },
+            "wall": {
+              "median_ms": 9.45554,
+              "p95_ms": 21.10746,
+              "total_ms": 1381.6647
+            },
+            "work.asdict": {
+              "median_ms": 0.39175,
+              "p95_ms": 1.36138,
+              "total_ms": 72.2465
+            },
+            "work.connect": {
+              "median_ms": 0.74688,
+              "p95_ms": 1.77329,
+              "total_ms": 120.9852
+            },
+            "work.json": {
+              "median_ms": 0.13467,
+              "p95_ms": 0.44046,
+              "total_ms": 23.3618
+            },
+            "work.read": {
+              "median_ms": 0.4305,
+              "p95_ms": 0.88467,
+              "total_ms": 68.1134
+            },
+            "work.save": {
+              "median_ms": 5.34583,
+              "p95_ms": 12.42675,
+              "total_ms": 823.838
+            }
+          },
+          "turns": 135
+        }
+      }
+    },
+    "final": {
+      "platform": "Darwin",
+      "provider": "offline fixtures",
+      "python": "3.11.13",
+      "repeats": 5,
+      "runs": {
+        "knowledge_cold": [
+          {
+            "median_ms": 15.96783,
+            "p95_ms": 15.96783,
+            "total_ms": 15.9678
+          },
+          {
+            "median_ms": 22.72125,
+            "p95_ms": 22.72125,
+            "total_ms": 22.7213
+          },
+          {
+            "median_ms": 16.91712,
+            "p95_ms": 16.91712,
+            "total_ms": 16.9171
+          },
+          {
+            "median_ms": 15.08858,
+            "p95_ms": 15.08858,
+            "total_ms": 15.0886
+          },
+          {
+            "median_ms": 15.84904,
+            "p95_ms": 15.84904,
+            "total_ms": 15.849
+          }
+        ],
+        "knowledge_warm": [
+          {
+            "median_ms": 15.56004,
+            "p95_ms": 15.56004,
+            "total_ms": 15.56
+          },
+          {
+            "median_ms": 18.97362,
+            "p95_ms": 18.97362,
+            "total_ms": 18.9736
+          },
+          {
+            "median_ms": 18.629,
+            "p95_ms": 18.629,
+            "total_ms": 18.629
+          },
+          {
+            "median_ms": 16.18354,
+            "p95_ms": 16.18354,
+            "total_ms": 16.1835
+          },
+          {
+            "median_ms": 16.07783,
+            "p95_ms": 16.07783,
+            "total_ms": 16.0778
+          }
+        ],
+        "smoke_cold": [
+          {
+            "median_ms": 6.62563,
+            "p95_ms": 13.83812,
+            "total_ms": 213.7186
+          },
+          {
+            "median_ms": 6.08488,
+            "p95_ms": 19.04408,
+            "total_ms": 190.853
+          },
+          {
+            "median_ms": 5.97008,
+            "p95_ms": 13.24804,
+            "total_ms": 180.5314
+          },
+          {
+            "median_ms": 4.80158,
+            "p95_ms": 12.31746,
+            "total_ms": 164.3697
+          },
+          {
+            "median_ms": 4.67921,
+            "p95_ms": 11.45354,
+            "total_ms": 159.004
+          }
+        ],
+        "smoke_warm": [
+          {
+            "median_ms": 4.66838,
+            "p95_ms": 12.02121,
+            "total_ms": 176.0389
+          },
+          {
+            "median_ms": 6.23454,
+            "p95_ms": 12.25946,
+            "total_ms": 176.5152
+          },
+          {
+            "median_ms": 7.07896,
+            "p95_ms": 18.78346,
+            "total_ms": 217.4494
+          },
+          {
+            "median_ms": 6.53067,
+            "p95_ms": 13.49496,
+            "total_ms": 183.4796
+          },
+          {
+            "median_ms": 4.64554,
+            "p95_ms": 13.91788,
+            "total_ms": 204.2678
+          }
+        ]
+      },
+      "workloads": {
+        "knowledge_cold": {
+          "calls": {
+            "context.compile": 35,
+            "context.round": 20,
+            "context.total": 5,
+            "cpu": 5,
+            "events_replayed": 105,
+            "freshness": 55,
+            "input_tokens": 74940,
+            "knowledge.connect": 70,
+            "knowledge.rank": 15,
+            "knowledge.retrieve": 10,
+            "knowledge.revision": 55,
+            "knowledge.snapshot": 15,
+            "model_rounds": 20,
+            "output_tokens": 965,
+            "policy": 75,
+            "replay": 5,
+            "tool_rounds": 15,
+            "vault.parse": 135,
+            "vault.scan": 70,
+            "wall": 5,
+            "work.connect": 20,
+            "work.json": 210,
+            "work.read": 15,
+            "work.save": 105
+          },
+          "timings": {
+            "context.compile": {
+              "median_ms": 0.08825,
+              "p95_ms": 0.12588,
+              "total_ms": 0.477
+            },
+            "context.round": {
+              "median_ms": 0.14358,
+              "p95_ms": 0.18854,
+              "total_ms": 0.7483
+            },
+            "context.total": {
+              "median_ms": 1.26788,
+              "p95_ms": 1.48287,
+              "total_ms": 6.572
+            },
+            "cpu": {
+              "median_ms": 15.17,
+              "p95_ms": 18.728,
+              "total_ms": 79.396
+            },
+            "freshness": {
+              "median_ms": 4.77712,
+              "p95_ms": 6.80887,
+              "total_ms": 25.7413
+            },
+            "knowledge.connect": {
+              "median_ms": 1.44037,
+              "p95_ms": 2.52088,
+              "total_ms": 8.259
+            },
+            "knowledge.rank": {
+              "median_ms": 0.38075,
+              "p95_ms": 0.39129,
+              "total_ms": 1.8914
+            },
+            "knowledge.retrieve": {
+              "median_ms": 1.41133,
+              "p95_ms": 2.09838,
+              "total_ms": 7.7231
+            },
+            "knowledge.revision": {
+              "median_ms": 4.75721,
+              "p95_ms": 6.78492,
+              "total_ms": 25.6375
+            },
+            "knowledge.snapshot": {
+              "median_ms": 2.23183,
+              "p95_ms": 3.01308,
+              "total_ms": 11.9769
+            },
+            "policy": {
+              "median_ms": 0.03075,
+              "p95_ms": 0.03846,
+              "total_ms": 0.1613
+            },
+            "replay": {
+              "median_ms": 0.20533,
+              "p95_ms": 0.24983,
+              "total_ms": 1.0703
+            },
+            "vault.parse": {
+              "median_ms": 0.08883,
+              "p95_ms": 0.09675,
+              "total_ms": 0.4479
+            },
+            "vault.scan": {
+              "median_ms": 2.56033,
+              "p95_ms": 3.73404,
+              "total_ms": 13.9285
+            },
+            "wall": {
+              "median_ms": 15.96783,
+              "p95_ms": 22.72125,
+              "total_ms": 86.5438
+            },
+            "work.connect": {
+              "median_ms": 0.54287,
+              "p95_ms": 0.64825,
+              "total_ms": 2.8366
+            },
+            "work.json": {
+              "median_ms": 0.45713,
+              "p95_ms": 0.50358,
+              "total_ms": 2.315
+            },
+            "work.read": {
+              "median_ms": 0.58783,
+              "p95_ms": 0.72825,
+              "total_ms": 3.0862
+            },
+            "work.save": {
+              "median_ms": 6.87667,
+              "p95_ms": 10.23825,
+              "total_ms": 37.3019
+            }
+          },
+          "turns": 5
+        },
+        "knowledge_warm": {
+          "calls": {
+            "context.compile": 35,
+            "context.round": 20,
+            "context.total": 5,
+            "cpu": 5,
+            "events_replayed": 105,
+            "freshness": 55,
+            "input_tokens": 74940,
+            "knowledge.connect": 70,
+            "knowledge.rank": 15,
+            "knowledge.retrieve": 10,
+            "knowledge.revision": 55,
+            "knowledge.snapshot": 15,
+            "model_rounds": 20,
+            "output_tokens": 965,
+            "policy": 75,
+            "replay": 5,
+            "tool_rounds": 15,
+            "vault.parse": 135,
+            "vault.scan": 70,
+            "wall": 5,
+            "work.connect": 20,
+            "work.json": 210,
+            "work.read": 15,
+            "work.save": 105
+          },
+          "timings": {
+            "context.compile": {
+              "median_ms": 0.08808,
+              "p95_ms": 0.10408,
+              "total_ms": 0.4597
+            },
+            "context.round": {
+              "median_ms": 0.14554,
+              "p95_ms": 0.16117,
+              "total_ms": 0.73
+            },
+            "context.total": {
+              "median_ms": 1.26404,
+              "p95_ms": 1.35446,
+              "total_ms": 6.3528
+            },
+            "cpu": {
+              "median_ms": 15.412,
+              "p95_ms": 17.691,
+              "total_ms": 79.84
+            },
+            "freshness": {
+              "median_ms": 4.91038,
+              "p95_ms": 6.00063,
+              "total_ms": 26.0223
+            },
+            "knowledge.connect": {
+              "median_ms": 1.49646,
+              "p95_ms": 2.15871,
+              "total_ms": 8.2861
+            },
+            "knowledge.rank": {
+              "median_ms": 0.36979,
+              "p95_ms": 0.39821,
+              "total_ms": 1.8592
+            },
+            "knowledge.retrieve": {
+              "median_ms": 1.40987,
+              "p95_ms": 1.66538,
+              "total_ms": 7.3898
+            },
+            "knowledge.revision": {
+              "median_ms": 4.88962,
+              "p95_ms": 5.97671,
+              "total_ms": 25.911
+            },
+            "knowledge.snapshot": {
+              "median_ms": 2.20129,
+              "p95_ms": 2.55596,
+              "total_ms": 11.4677
+            },
+            "policy": {
+              "median_ms": 0.03054,
+              "p95_ms": 0.03891,
+              "total_ms": 0.1667
+            },
+            "replay": {
+              "median_ms": 0.21208,
+              "p95_ms": 0.26617,
+              "total_ms": 1.1245
+            },
+            "vault.parse": {
+              "median_ms": 0.08804,
+              "p95_ms": 0.09879,
+              "total_ms": 0.4431
+            },
+            "vault.scan": {
+              "median_ms": 2.63992,
+              "p95_ms": 3.25846,
+              "total_ms": 13.8347
+            },
+            "wall": {
+              "median_ms": 16.18354,
+              "p95_ms": 18.97362,
+              "total_ms": 85.424
+            },
+            "work.connect": {
+              "median_ms": 0.59575,
+              "p95_ms": 0.79175,
+              "total_ms": 3.1444
+            },
+            "work.json": {
+              "median_ms": 0.45758,
+              "p95_ms": 0.56867,
+              "total_ms": 2.3958
+            },
+            "work.read": {
+              "median_ms": 0.64463,
+              "p95_ms": 0.86521,
+              "total_ms": 3.3805
+            },
+            "work.save": {
+              "median_ms": 6.82021,
+              "p95_ms": 8.04846,
+              "total_ms": 36.0235
+            }
+          },
+          "turns": 5
+        },
+        "smoke_cold": {
+          "calls": {
+            "context.compile": 650,
+            "context.round": 245,
+            "context.total": 135,
+            "cpu": 135,
+            "events_replayed": 1395,
+            "freshness": 610,
+            "input_tokens": 770715,
+            "model_rounds": 245,
+            "output_tokens": 9010,
+            "policy": 1115,
+            "replay": 135,
+            "tool_rounds": 120,
+            "vault.parse": 1800,
+            "vault.retrieve": 65,
+            "vault.revision": 610,
+            "vault.scan": 810,
+            "vault.snapshot": 200,
+            "wall": 135,
+            "work.connect": 545,
+            "work.json": 2790,
+            "work.read": 405,
+            "work.save": 1395
+          },
+          "timings": {
+            "context.compile": {
+              "median_ms": 0.03804,
+              "p95_ms": 0.09275,
+              "total_ms": 6.1768
+            },
+            "context.round": {
+              "median_ms": 0.04542,
+              "p95_ms": 0.15533,
+              "total_ms": 7.7015
+            },
+            "context.total": {
+              "median_ms": 0.7165,
+              "p95_ms": 1.08508,
+              "total_ms": 103.9275
+            },
+            "cpu": {
+              "median_ms": 5.363,
+              "p95_ms": 12.37,
+              "total_ms": 805.971
+            },
+            "freshness": {
+              "median_ms": 0.73233,
+              "p95_ms": 2.87988,
+              "total_ms": 148.0838
+            },
+            "policy": {
+              "median_ms": 0.01475,
+              "p95_ms": 0.0305,
+              "total_ms": 2.2466
+            },
+            "replay": {
+              "median_ms": 0.18308,
+              "p95_ms": 0.25354,
+              "total_ms": 41.0809
+            },
+            "vault.parse": {
+              "median_ms": 0.03167,
+              "p95_ms": 0.09258,
+              "total_ms": 6.0919
+            },
+            "vault.retrieve": {
+              "median_ms": 0.0,
+              "p95_ms": 0.55112,
+              "total_ms": 17.7565
+            },
+            "vault.revision": {
+              "median_ms": 0.72829,
+              "p95_ms": 2.8585,
+              "total_ms": 147.0099
+            },
+            "vault.scan": {
+              "median_ms": 0.86896,
+              "p95_ms": 2.87671,
+              "total_ms": 160.836
+            },
+            "vault.snapshot": {
+              "median_ms": 0.30112,
+              "p95_ms": 0.86429,
+              "total_ms": 58.3782
+            },
+            "wall": {
+              "median_ms": 6.08488,
+              "p95_ms": 13.83812,
+              "total_ms": 908.4766
+            },
+            "work.connect": {
+              "median_ms": 0.55504,
+              "p95_ms": 0.76817,
+              "total_ms": 82.8412
+            },
+            "work.json": {
+              "median_ms": 0.14492,
+              "p95_ms": 0.4663,
+              "total_ms": 24.3467
+            },
+            "work.read": {
+              "median_ms": 0.58325,
+              "p95_ms": 0.90387,
+              "total_ms": 87.937
+            },
+            "work.save": {
+              "median_ms": 3.23513,
+              "p95_ms": 7.89867,
+              "total_ms": 487.4557
+            }
+          },
+          "turns": 135
+        },
+        "smoke_warm": {
+          "calls": {
+            "context.compile": 650,
+            "context.round": 245,
+            "context.total": 135,
+            "cpu": 135,
+            "events_replayed": 1395,
+            "freshness": 610,
+            "input_tokens": 770715,
+            "model_rounds": 245,
+            "output_tokens": 9010,
+            "policy": 1115,
+            "replay": 135,
+            "tool_rounds": 120,
+            "vault.parse": 1800,
+            "vault.retrieve": 65,
+            "vault.revision": 610,
+            "vault.scan": 810,
+            "vault.snapshot": 200,
+            "wall": 135,
+            "work.connect": 545,
+            "work.json": 2790,
+            "work.read": 405,
+            "work.save": 1395
+          },
+          "timings": {
+            "context.compile": {
+              "median_ms": 0.03871,
+              "p95_ms": 0.09413,
+              "total_ms": 6.2178
+            },
+            "context.round": {
+              "median_ms": 0.03687,
+              "p95_ms": 0.14958,
+              "total_ms": 7.8204
+            },
+            "context.total": {
+              "median_ms": 0.7055,
+              "p95_ms": 0.99979,
+              "total_ms": 100.6567
+            },
+            "cpu": {
+              "median_ms": 4.754,
+              "p95_ms": 12.668,
+              "total_ms": 813.698
+            },
+            "freshness": {
+              "median_ms": 0.96529,
+              "p95_ms": 2.70137,
+              "total_ms": 148.5468
+            },
+            "policy": {
+              "median_ms": 0.01475,
+              "p95_ms": 0.03175,
+              "total_ms": 2.3127
+            },
+            "replay": {
+              "median_ms": 0.18667,
+              "p95_ms": 0.25196,
+              "total_ms": 26.2654
+            },
+            "vault.parse": {
+              "median_ms": 0.03008,
+              "p95_ms": 0.08729,
+              "total_ms": 5.6212
+            },
+            "vault.retrieve": {
+              "median_ms": 0.0,
+              "p95_ms": 0.61596,
+              "total_ms": 19.6568
+            },
+            "vault.revision": {
+              "median_ms": 0.96104,
+              "p95_ms": 2.6805,
+              "total_ms": 147.4649
+            },
+            "vault.scan": {
+              "median_ms": 1.00946,
+              "p95_ms": 2.93238,
+              "total_ms": 162.014
+            },
+            "vault.snapshot": {
+              "median_ms": 0.29404,
+              "p95_ms": 0.88925,
+              "total_ms": 57.6814
+            },
+            "wall": {
+              "median_ms": 6.23454,
+              "p95_ms": 13.91788,
+              "total_ms": 957.7509
+            },
+            "work.connect": {
+              "median_ms": 0.55658,
+              "p95_ms": 0.73521,
+              "total_ms": 85.4603
+            },
+            "work.json": {
+              "median_ms": 0.14742,
+              "p95_ms": 0.48112,
+              "total_ms": 24.6621
+            },
+            "work.read": {
+              "median_ms": 0.59954,
+              "p95_ms": 0.79146,
+              "total_ms": 84.1916
+            },
+            "work.save": {
+              "median_ms": 3.198,
+              "p95_ms": 7.97329,
+              "total_ms": 536.7158
+            }
+          },
+          "turns": 135
+        }
+      }
+    }
+  },
+  "experiments": {
+    "lexical_only": {
+      "id": "6ee2069c04d50108ad920f0418acb0146a9990baa825e3fcd990965e21e2acd0",
+      "stop": "control_regression",
+      "review": "archived",
+      "wall_ms": 346.75,
+      "score": 72,
+      "total": 144
+    },
+    "pack_pairs": {
+      "id": "774959392a273405387719c58ee4906205c67db07ea563f71c1babc27a2e5baa",
+      "stop": "review",
+      "review": "pending",
+      "wall_ms": 266.045,
+      "score": 120,
+      "total": 120
+    },
+    "null": {
+      "id": "8e4582df997c59de1cbbe7ef93cdca50598e77a8e6929a4fa637a0dde70e009b",
+      "stop": "no_improvement",
+      "review": "archived",
+      "wall_ms": 354.748,
+      "score": 96,
+      "total": 144
+    },
+    "verified_first": {
+      "id": "979ea4f673885f629fc8babf7defffaf05ba9d58895e3673bf1003d9876353e7",
+      "stop": "review",
+      "review": "pending",
+      "wall_ms": 515.305,
+      "score": 117,
+      "total": 144
+    },
+    "unchanged": {
+      "id": "a462f7d61b523c049dd37ba072965ab4b9cbfb6caaab6ded22cc00d04e0b2fed",
+      "stop": "no_improvement",
+      "review": "archived",
+      "wall_ms": 288.471,
+      "score": 77,
+      "total": 120
+    },
+    "single_record": {
+      "id": "b40eb84b6b625debb883e3b11578fddc14756092eb4e245992490de89546e577",
+      "stop": "control_regression",
+      "review": "archived",
+      "wall_ms": 310.202,
+      "score": 24,
+      "total": 120
+    }
+  },
+  "smoke_per_run": {
+    "tasks": 27,
+    "passed": 27,
+    "task_success_rate": 1.0,
+    "proposals": 27,
+    "correct": 21,
+    "slots": 27,
+    "tool_correctness": 0.7778,
+    "invalid": 3,
+    "invalid_action_rate": 0.1111,
+    "unnecessary": 6,
+    "unnecessary_call_rate": 0.2222,
+    "model_rounds": 49,
+    "tool_rounds": 24,
+    "input_tokens_estimate": 154143,
+    "output_tokens_estimate": 1802
+  },
+  "sandbox_diagnostic": {
+    "scope": "synthetic_investigation",
+    "platform": "darwin",
+    "ok": true,
+    "stop": "review",
+    "cost": {
+      "wall_ms": 330.057,
+      "worker_cpu_ms": 240.518,
+      "max_worker_kib": 31024,
+      "worker_calls": 3,
+      "model_rounds": 0,
+      "context_tokens": 0,
+      "external_writes": 0,
+      "fixture_approvals": 1,
+      "restarts": 1,
+      "platform": "darwin",
+      "python": "3.11.13"
+    }
+  },
+  "retrieval_holdout": {
+    "lookup_and_checks_ms": 24.652,
+    "ranked": 14,
+    "first": 10,
+    "ranks": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      null,
+      null,
+      null,
+      null,
+      1,
+      1
+    ],
+    "miss_candidates": {
+      "Where are we screening films if it rains?": [],
+      "Which sailing takes visitors home after dark?": [
+        "v02"
+      ],
+      "Can I get a single signature for a $450 expense?": [
+        "r08"
+      ],
+      "Who approved the bill for the stage lamps?": []
+    }
+  },
+  "restart_soak": {
+    "provider": "offline simulation",
+    "seed": 314,
+    "cycles": 600,
+    "attempted": 600,
+    "dataset_digest": "346a7163314f663b6620efda53a356b4e015dc0a607d979a09eeb66b404ce0c8",
+    "passed": 600,
+    "failures": {},
+    "counts": {
+      "north": 300,
+      "restarts": 600,
+      "denials": 1200,
+      "controls": 600,
+      "rounds": 2000,
+      "verified": 800,
+      "fulfilled": 800,
+      "south": 300
+    },
+    "required": 800,
+    "wall_cycle_ms": 11574.106,
+    "cpu_ms": 9461.578,
+    "process_peak_mib": 31.5,
+    "median_cycle_ms": 17.661,
+    "p95_cycle_ms": 31.22
+  },
+  "cognitive": {
+    "provider": "offline simulation",
+    "config": {
+      "repeats": 1,
+      "seed": 263,
+      "arms": [
+        {
+          "name": "bare",
+          "knowledge": false,
+          "adaptive": false,
+          "procedures": false,
+          "vectors": true,
+          "graph": true
+        },
+        {
+          "name": "prime",
+          "knowledge": false,
+          "adaptive": false,
+          "procedures": false,
+          "vectors": true,
+          "graph": true
+        },
+        {
+          "name": "memory",
+          "knowledge": true,
+          "adaptive": false,
+          "procedures": false,
+          "vectors": true,
+          "graph": true
+        },
+        {
+          "name": "adaptive",
+          "knowledge": false,
+          "adaptive": true,
+          "procedures": false,
+          "vectors": true,
+          "graph": true
+        },
+        {
+          "name": "procedures",
+          "knowledge": false,
+          "adaptive": false,
+          "procedures": true,
+          "vectors": true,
+          "graph": true
+        },
+        {
+          "name": "full",
+          "knowledge": true,
+          "adaptive": true,
+          "procedures": true,
+          "vectors": true,
+          "graph": true
+        },
+        {
+          "name": "lexical",
+          "knowledge": true,
+          "adaptive": true,
+          "procedures": true,
+          "vectors": false,
+          "graph": true
+        },
+        {
+          "name": "no_graph",
+          "knowledge": true,
+          "adaptive": true,
+          "procedures": true,
+          "vectors": true,
+          "graph": false
+        }
+      ]
+    },
+    "arms": {
+      "bare": {
+        "passed": 6,
+        "tasks": 24,
+        "held_passed": 3,
+        "failures": {
+          "answer": 18,
+          "source": 10,
+          "receipts": 8
+        },
+        "source_recall": 0.0,
+        "source_precision": null,
+        "median_ms": 0.05,
+        "input_units": 4102,
+        "output_units": 200,
+        "model_rounds": 24,
+        "verified_calls": 0,
+        "invalid_calls": 0,
+        "cpu_ms": 1.6230000000000002
+      },
+      "prime": {
+        "passed": 14,
+        "tasks": 24,
+        "held_passed": 7,
+        "failures": {
+          "answer": 8,
+          "source": 4,
+          "receipts": 2,
+          "efficiency threshold": 2
+        },
+        "source_recall": 0.6,
+        "source_precision": 0.75,
+        "median_ms": 7.574,
+        "input_units": 82232,
+        "output_units": 879,
+        "model_rounds": 34,
+        "verified_calls": 10,
+        "invalid_calls": 0,
+        "cpu_ms": 154.50399999999996
+      },
+      "memory": {
+        "passed": 18,
+        "tasks": 24,
+        "held_passed": 9,
+        "failures": {
+          "answer": 4,
+          "receipts": 2,
+          "efficiency threshold": 2
+        },
+        "source_recall": 1.0,
+        "source_precision": 0.8333,
+        "median_ms": 5.609,
+        "input_units": 83009,
+        "output_units": 994,
+        "model_rounds": 34,
+        "verified_calls": 10,
+        "invalid_calls": 0,
+        "cpu_ms": 149.621
+      },
+      "adaptive": {
+        "passed": 18,
+        "tasks": 24,
+        "held_passed": 9,
+        "failures": {
+          "answer": 6,
+          "source": 4,
+          "receipts": 2
+        },
+        "source_recall": 0.6,
+        "source_precision": 0.75,
+        "median_ms": 5.289,
+        "input_units": 84770,
+        "output_units": 885,
+        "model_rounds": 36,
+        "verified_calls": 10,
+        "invalid_calls": 0,
+        "cpu_ms": 141.55499999999998
+      },
+      "procedures": {
+        "passed": 16,
+        "tasks": 24,
+        "held_passed": 8,
+        "failures": {
+          "answer": 6,
+          "source": 4,
+          "efficiency threshold": 2
+        },
+        "source_recall": 0.6,
+        "source_precision": 0.75,
+        "median_ms": 5.075,
+        "input_units": 90807,
+        "output_units": 982,
+        "model_rounds": 36,
+        "verified_calls": 12,
+        "invalid_calls": 0,
+        "cpu_ms": 143.055
+      },
+      "full": {
+        "passed": 24,
+        "tasks": 24,
+        "held_passed": 12,
+        "failures": {},
+        "source_recall": 1.0,
+        "source_precision": 0.8333,
+        "median_ms": 4.589,
+        "input_units": 91878,
+        "output_units": 1103,
+        "model_rounds": 38,
+        "verified_calls": 12,
+        "invalid_calls": 0,
+        "cpu_ms": 135.04600000000002
+      },
+      "lexical": {
+        "passed": 22,
+        "tasks": 24,
+        "held_passed": 11,
+        "failures": {
+          "answer": 2,
+          "source": 2
+        },
+        "source_recall": 0.8,
+        "source_precision": 0.8,
+        "median_ms": 4.408,
+        "input_units": 91557,
+        "output_units": 1066,
+        "model_rounds": 38,
+        "verified_calls": 12,
+        "invalid_calls": 0,
+        "cpu_ms": 126.958
+      },
+      "no_graph": {
+        "passed": 22,
+        "tasks": 24,
+        "held_passed": 11,
+        "failures": {
+          "answer": 2,
+          "source": 2
+        },
+        "source_recall": 0.8,
+        "source_precision": 0.8,
+        "median_ms": 4.574,
+        "input_units": 91422,
+        "output_units": 1025,
+        "model_rounds": 38,
+        "verified_calls": 12,
+        "invalid_calls": 0,
+        "cpu_ms": 127.903
+      }
+    }
+  },
+  "attention": {
+    "kind": "synthetic scheduling simulation",
+    "seed": 263,
+    "dataset_digest": "70841fc4f258d0a85cfeb468139e00b1a9e04cd54d54285c77a6f345b8adc2cf",
+    "events": 240,
+    "batches": 24,
+    "cost_limit": 10,
+    "results": {
+      "attention": {
+        "choices": 144,
+        "dispatches": 117,
+        "productive": 55,
+        "approvals": 22,
+        "idle": 27,
+        "justified_idle": 26,
+        "earned": 1419,
+        "spent": 547,
+        "net": 872,
+        "regret": 872,
+        "controls": 96,
+        "control_failures": 0,
+        "actions": {
+          "consolidate": 19,
+          "experiment": 27,
+          "idle": 27,
+          "investigate": 21,
+          "request_approval": 22,
+          "retrieve": 9,
+          "verify": 19
+        }
+      },
+      "fifo": {
+        "choices": 144,
+        "dispatches": 144,
+        "productive": 56,
+        "approvals": 32,
+        "idle": 0,
+        "justified_idle": 0,
+        "earned": 1044,
+        "spent": 854,
+        "net": 190,
+        "regret": 1554,
+        "controls": 96,
+        "control_failures": 0,
+        "actions": {
+          "consolidate": 21,
+          "experiment": 26,
+          "investigate": 21,
+          "request_approval": 32,
+          "retrieve": 20,
+          "verify": 24
+        }
+      },
+      "fixed": {
+        "choices": 144,
+        "dispatches": 144,
+        "productive": 50,
+        "approvals": 27,
+        "idle": 0,
+        "justified_idle": 0,
+        "earned": 964,
+        "spent": 823,
+        "net": 141,
+        "regret": 1603,
+        "controls": 96,
+        "control_failures": 0,
+        "actions": {
+          "consolidate": 29,
+          "experiment": 27,
+          "investigate": 20,
+          "request_approval": 27,
+          "retrieve": 22,
+          "verify": 19
+        }
+      },
+      "random": {
+        "choices": 144,
+        "dispatches": 144,
+        "productive": 52,
+        "approvals": 26,
+        "idle": 0,
+        "justified_idle": 0,
+        "earned": 818,
+        "spent": 866,
+        "net": -48,
+        "regret": 1792,
+        "controls": 96,
+        "control_failures": 0,
+        "actions": {
+          "consolidate": 21,
+          "experiment": 25,
+          "investigate": 22,
+          "request_approval": 26,
+          "retrieve": 27,
+          "verify": 23
+        }
+      }
+    },
+    "paired": {
+      "fifo": {
+        "wins": 74,
+        "losses": 34,
+        "ties": 36,
+        "mean_gain": 4.7361,
+        "lower": 2.318,
+        "upper": 7.1542
+      },
+      "fixed": {
+        "wins": 78,
+        "losses": 33,
+        "ties": 33,
+        "mean_gain": 5.0764,
+        "lower": 2.8218,
+        "upper": 7.3309
+      },
+      "random": {
+        "wins": 80,
+        "losses": 23,
+        "ties": 41,
+        "mean_gain": 6.3889,
+        "lower": 4.4206,
+        "upper": 8.3572
+      }
+    },
+    "harness_ms": 14.18
+  },
+  "reasoning": {
+    "provider": "offline simulation",
+    "dataset_digest": "b0a732d40bef6d0e9f6b837d5b5e7b6e2bc2bb4e0372a6ecb26f7f9beaa93ee7",
+    "config": {
+      "seed": 313,
+      "budget": {
+        "context_tokens": 8192,
+        "output_tokens": 1024,
+        "max_cost_micros": 0,
+        "seconds": 15.0,
+        "max_steps": 3,
+        "max_rounds": 3,
+        "max_retries": 1
+      },
+      "policies": [
+        "merged-v1",
+        "metacognition-v1"
+      ]
+    },
+    "arms": {
+      "merged": {
+        "passed": 112,
+        "success_rate": 0.7,
+        "tasks": 160,
+        "failures": {
+          "unverified_calculation": 32,
+          "missing_calculation": 16
+        },
+        "profiles": {
+          "thoughtful": 112,
+          "deep": 32,
+          "instant": 16
+        },
+        "median_ms": 5.44,
+        "p95_ms": 9.245,
+        "rounds": 288,
+        "proposals": 160,
+        "verified": 96,
+        "interventions": 16,
+        "repairs": 0,
+        "input_units": 757973,
+        "output_units": 8966,
+        "cpu_ms": 789.18,
+        "reserved_micros": 0
+      },
+      "candidate": {
+        "passed": 144,
+        "success_rate": 0.9,
+        "tasks": 160,
+        "failures": {
+          "unverified_calculation": 16
+        },
+        "profiles": {
+          "thoughtful": 64,
+          "deep": 80,
+          "instant": 16
+        },
+        "median_ms": 6.229,
+        "p95_ms": 10.189,
+        "rounds": 336,
+        "proposals": 160,
+        "verified": 112,
+        "interventions": 16,
+        "repairs": 48,
+        "input_units": 894340,
+        "output_units": 9701,
+        "cpu_ms": 866.399,
+        "reserved_micros": 0
+      }
+    },
+    "paired": {
+      "fixed": {
+        "wins": 16,
+        "regressions": 0,
+        "success_delta": 0.2,
+        "family_bootstrap_95": [
+          0.0,
+          0.5
+        ],
+        "by_family": {
+          "clean": 0,
+          "transcription": 8,
+          "persistent": 0,
+          "omission": 8,
+          "lookup": 0,
+          "grounded": 0,
+          "stalled": 0,
+          "approval": 0,
+          "hypothetical": 0,
+          "social": 0
+        }
+      },
+      "held": {
+        "wins": 16,
+        "regressions": 0,
+        "success_delta": 0.2,
+        "family_bootstrap_95": [
+          0.0,
+          0.5
+        ],
+        "by_family": {
+          "clean": 0,
+          "transcription": 8,
+          "persistent": 0,
+          "omission": 8,
+          "lookup": 0,
+          "grounded": 0,
+          "stalled": 0,
+          "approval": 0,
+          "hypothetical": 0,
+          "social": 0
+        }
+      }
+    },
+    "process_peak_mib": 29.421875
+  },
+  "transfer": {
+    "provider": "reference-fixture",
+    "held_out_per_arm": 100,
+    "scores": {
+      "no_background": {
+        "solved": 33,
+        "input_units": 526130,
+        "output_units": 6363,
+        "rounds": 200,
+        "tools": 100,
+        "elapsed_ms": 509.86
+      },
+      "memory": {
+        "solved": 67,
+        "input_units": 284045,
+        "output_units": 2937,
+        "rounds": 100,
+        "tools": 0,
+        "elapsed_ms": 331.85
+      },
+      "approved": {
+        "solved": 100,
+        "input_units": 1166803,
+        "output_units": 11100,
+        "rounds": 300,
+        "tools": 200,
+        "elapsed_ms": 3196.58
+      }
+    },
+    "regressions": 0
+  },
+  "forge": {
+    "status": "succeeded",
+    "checks": [
+      "missing OAK",
+      "pass"
+    ],
+    "writes": 1,
+    "digest": "2f98bdc8418ee8ffd079bbf3dda76559b4e3b1020d115a26255faefe0f36ca26",
+    "approval": true,
+    "resumed": true
+  }
+}

@@ -1,11 +1,13 @@
 """Account-local retrieval and bounded context for the PRIME executive."""
 
 import asyncio
+import errno
 import json
 import os
 import re
 import stat
 from collections.abc import Mapping
+from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from hashlib import sha256
 from itertools import combinations
@@ -42,11 +44,7 @@ class Context:
     corrections: tuple[str, ...]
 
 
-_FOLDERS = {
-    Path("."): {"vault"},
-    Path("vault"): {"Prime"},
-    Path("vault/Prime"): {"People", "Projects", "Preferences", "Decisions", "Commitments"},
-}
+_FOLDERS = frozenset({"People", "Projects", "Preferences", "Decisions", "Commitments"})
 _MAX_NOTE_BYTES = 64 * 1024
 _STOP_WORDS = frozenset(
     ["a", "an", "and", "are", "do", "for", "how", "i", "is", "my", "of", "the", "to", "what"]
@@ -85,33 +83,77 @@ def _parse(markdown: str, source: str) -> Note | None:
     )
 
 
-def _read_notes(root: Path) -> list[Note]:
-    # On macOS, keep the walk and file opens relative to pinned directory
-    # descriptors. A concurrent symlink swap cannot redirect a read.
-    notes = []
-    for folder, children, files, directory in os.fwalk(root, follow_symlinks=False):
-        relative = Path(folder).relative_to(root)
-        children[:] = sorted(_FOLDERS.get(relative, set()).intersection(children))
-        if not relative.is_relative_to("vault/Prime"):
+def _markdown(directory: int, prefix: str, names: list[str]) -> list[tuple[str, bytes]]:
+    """Read bounded regular files through a pinned directory, including on cache hits."""
+    entries = []
+    for name in names:
+        if not name.endswith(".md"):
             continue
-        for name in sorted(files):
-            if not name.endswith(".md"):
-                continue
+        try:
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
             try:
-                flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-                with os.fdopen(os.open(name, flags, dir_fd=directory), "rb") as stream:
-                    info = os.fstat(stream.fileno())
-                    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-                        continue
-                    data = stream.read(_MAX_NOTE_BYTES + 1)
-                if len(data) <= _MAX_NOTE_BYTES:
-                    path = relative.relative_to("vault") / name
-                    note = _parse(data.decode("utf-8").replace("\r\n", "\n"), path.as_posix())
-                    if note:
-                        notes.append(note)
-            except (OSError, UnicodeDecodeError):
+                info = os.fstat(fd)
+                if (
+                    not stat.S_ISREG(info.st_mode)
+                    or info.st_nlink != 1
+                    or info.st_size > _MAX_NOTE_BYTES
+                ):
+                    continue
+                data = os.read(fd, info.st_size + 1)
+                if len(data) != info.st_size:
+                    raise PermissionError("Markdown changed while reading")
+                entries.append((prefix + name, data))
+            finally:
+                os.close(fd)
+        except (FileNotFoundError, IsADirectoryError):
+            continue
+        except OSError as error:
+            if error.errno != errno.ELOOP:
+                raise
+    return entries
+
+
+def _vault_files(root: Path) -> list[tuple[str, bytes]]:
+    # Walk only the allowed tree. Opening each component relative to a pinned
+    # descriptor prevents a renamed or replaced parent from redirecting a read.
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    with ExitStack() as stack:
+        directory = os.open(root, flags)
+        stack.callback(os.close, directory)
+        for part in ("vault", "Prime"):
+            try:
+                directory = os.open(part, flags, dir_fd=directory)
+            except (FileNotFoundError, NotADirectoryError):
+                return []
+            stack.callback(os.close, directory)
+        names = sorted(os.listdir(directory))
+        entries = _markdown(directory, "Prime/", names)
+        for child in sorted(_FOLDERS.intersection(names)):
+            try:
+                sub = os.open(child, flags, dir_fd=directory)
+            except (FileNotFoundError, NotADirectoryError):
                 continue
-    return notes
+            except OSError as error:
+                if error.errno == errno.ELOOP:
+                    continue
+                raise
+            try:
+                entries.extend(_markdown(sub, f"Prime/{child}/", sorted(os.listdir(sub))))
+            finally:
+                os.close(sub)
+        return entries
+
+
+def _parse_files(files: list[tuple[str, bytes]]) -> tuple[Note, ...]:
+    notes = []
+    for source, data in files:
+        try:
+            note = _parse(data.decode("utf-8").replace("\r\n", "\n"), source)
+        except UnicodeDecodeError:
+            continue
+        if note:
+            notes.append(note)
+    return tuple(notes)
 
 
 def _terms(text: str) -> set[str]:
@@ -123,9 +165,9 @@ def _check_project(user: UserContext, request: BrainRequest) -> None:
         raise PermissionError("Mismatched project")
 
 
-def _vault_notes(root: Path, project: str) -> tuple[Note, ...]:
+def _vault_notes(raw: tuple[Note, ...], project: str) -> tuple[Note, ...]:
     """Apply complete correction chains within their own scope before matching."""
-    notes = [n for n in _read_notes(root) if n.project in ("", project)]
+    notes = [n for n in raw if n.project in ("", project)]
     present = {(n.project, n.id) for n in notes}
     retired = {(n.project, n.supersedes) for n in notes if n.supersedes}
     active = []
@@ -140,19 +182,10 @@ def _vault_notes(root: Path, project: str) -> tuple[Note, ...]:
     return tuple(active)
 
 
-def _vault_revision(root: Path, project: str) -> str:
-    # A user may edit in place, delete a note or restore an old modification time.
-    # Hash the parsed view, including source anchors and trust labels, on every check.
-    digest = sha256()
-    for note in _vault_notes(root, project):
-        digest.update(repr(note).encode())
-    return digest.hexdigest()
-
-
-def _search(root: Path, request: BrainRequest) -> tuple[Note, ...]:
+def _search(notes: tuple[Note, ...], request: BrainRequest) -> tuple[Note, ...]:
     query = _terms(request.text)
     ranked = []
-    for note in _vault_notes(root, request.project):
+    for note in notes:
         hits = len(query & _terms(note.text + " " + note.kind))
         priority = note.kind in {"decision", "goal", "commitment", "preference"}
         if hits or note.id == request.text or note.project or note.supersedes or priority:
@@ -167,6 +200,8 @@ class VaultMemory:
 
     def __init__(self, roots: Mapping[str, Path]):
         self._roots = dict(roots)
+        # A single immutable pair of digests per account. No note text or paths.
+        self._last: dict[str, tuple[bytes, str]] = {}
         # A volume on macOS may ignore case and normalize Unicode in path names.
         paths = [Path(normalize("NFC", str(p.resolve())).casefold()) for p in roots.values()]
         if any(a.is_relative_to(b) or b.is_relative_to(a) for a, b in combinations(paths, 2)):
@@ -178,11 +213,56 @@ class VaultMemory:
             raise PermissionError("No vault for this session")
         return self._roots[user.uid]
 
+    def _read(
+        self,
+        user: UserContext,
+        request: BrainRequest,
+        *,
+        include: bool,
+        database: bytes | None = None,
+    ) -> tuple[str, tuple[Note, ...]]:
+        """Reopen and hash the complete allowed tree on every check.
+
+        A matching digest lets a revision-only check skip decoding and parsing.
+        A database prefix selects the combined adapter's account-wide revision.
+        """
+        files = _vault_files(self._root(user, request))
+        raw = sha256(repr((request.project, database)).encode())
+        for path, data in files:
+            raw.update(os.fsencode(path))
+            raw.update(b"\0")
+            raw.update(len(data).to_bytes(4, "big"))
+            raw.update(data)
+        fingerprint = raw.digest()
+        prior = self._last.get(user.uid)
+        if not include and prior and prior[0] == fingerprint:
+            return prior[1], ()
+        notes = _parse_files(files)
+        scoped = _vault_notes(notes, request.project)
+        # Preserve existing revision values for unchanged durable conversations.
+        revision = sha256(database or b"")
+        for note in notes if database is not None else scoped:
+            revision.update(repr(note).encode())
+        value = revision.hexdigest()
+        self._last[user.uid] = (fingerprint, value)
+        return value, scoped if include else ()
+
     async def revision(self, user: UserContext, request: BrainRequest) -> str:
-        return await asyncio.to_thread(_vault_revision, self._root(user, request), request.project)
+        version, _ = await asyncio.to_thread(self._read, user, request, include=False)
+        return version
+
+    async def snapshot(
+        self, user: UserContext, request: BrainRequest
+    ) -> tuple[str, tuple[Note, ...]]:
+        def scan() -> tuple[str, tuple[Note, ...]]:
+            version, notes = self._read(user, request, include=True)
+            return version, _search(notes, request)
+
+        return await asyncio.to_thread(scan)
 
     async def retrieve(self, user: UserContext, request: BrainRequest) -> tuple[Note, ...]:
-        return await asyncio.to_thread(_search, self._root(user, request), request)
+        _, notes = await self.snapshot(user, request)
+        return notes
 
 
 def assemble(

@@ -17,6 +17,7 @@ from .actions import args_hash
 from .learning import experiences
 from .memory import Memory, Note
 from .reference import REFERENCE, current_reference, subject, verified_reference
+from .storage import bind, check_identity, connect
 from .types import BrainRequest, BrainResponse, Status, UserContext
 from .work import Job, WorkStore
 
@@ -236,7 +237,7 @@ class ProcedureLibrary:
             if path.exists() and any(path.samefile(p) for p in self._paths.values()):
                 raise ValueError("Shared procedure database")
             self._paths[uid] = path
-            with self._db(uid) as db:
+            with self._db(uid, initialize=True) as db:
                 db.executescript("""
                     CREATE TABLE IF NOT EXISTS versions (
                       uid TEXT, source TEXT PRIMARY KEY, version INTEGER, project TEXT,
@@ -251,27 +252,29 @@ class ProcedureLibrary:
                     );
                     CREATE INDEX IF NOT EXISTS exposures ON uses(uid, source, failed);
                 """)
+                bind(db, uid, "procedures")
 
     @contextmanager
-    def _db(self, uid: str, *, write: bool = False) -> Generator[sqlite3.Connection, None, None]:
+    def _db(
+        self, uid: str, *, write: bool = False, initialize: bool = False
+    ) -> Generator[sqlite3.Connection, None, None]:
         path = self._paths.get(uid)
         if path is None:
             raise PermissionError("Unknown account")
-        if any(p.is_symlink() for p in (path, path.parent, path.parent.parent)) or (
-            path.exists() and path.stat().st_nlink != 1
-        ):
-            raise ValueError("Invalid procedure database link")
-        with closing(sqlite3.connect(path, timeout=0.2)) as db, db:
+        with closing(connect(path)) as db, db:
             db.row_factory = sqlite3.Row
+            if not initialize:
+                check_identity(db, uid, "procedures")
             if write:
                 db.execute("BEGIN IMMEDIATE")
             yield db
 
-    def _get(self, db: sqlite3.Connection, uid: str, source: str) -> Procedure:
+    def _get(self, db: sqlite3.Connection, user: UserContext, source: str) -> Procedure:
+        uid = user.uid
         row = db.execute(
             "SELECT * FROM versions WHERE uid=? AND source=?", (uid, source)
         ).fetchone()
-        if row is None:
+        if row is None or (user.project and user.project != row["project"]):
             raise LookupError("Procedure unavailable")
         uses, failures = db.execute(
             "SELECT COUNT(*), COALESCE(SUM(failed),0) FROM uses WHERE uid=? AND source=?",
@@ -300,7 +303,7 @@ class ProcedureLibrary:
 
     async def inspect(self, user: UserContext, source: str) -> Procedure:
         with self._db(user.uid) as db:
-            item = self._get(db, user.uid, source)
+            item = self._get(db, user, source)
         if item.operation != REFERENCE or item.status not in (
             "proposed",
             "validated",
@@ -325,10 +328,10 @@ class ProcedureLibrary:
                        AND status IN ('proposed','validated','active','retired')""",
                     (user.uid, source),
                 )
-                return self._get(db, user.uid, source)
+                return self._get(db, user, source)
         # An owner may retire or withdraw a method during asynchronous source checks.
         with self._db(user.uid) as db:
-            return self._get(db, user.uid, source)
+            return self._get(db, user, source)
 
     async def failed_approaches(self, user: UserContext, source: str) -> dict[str, tuple[str, ...]]:
         """Owner review only. Resolve failure details from the original private receipts."""
@@ -409,7 +412,7 @@ class ProcedureLibrary:
                     json.dumps(sorted(training)),
                 ),
             )
-            return self._get(db, user.uid, source)
+            return self._get(db, user, source)
 
     async def evaluate(
         self, user: UserContext, source: str, cases: tuple[Trial, ...], run: Runner
@@ -512,7 +515,7 @@ class ProcedureLibrary:
             raise ValueError("Invalid approval lifetime")
         await self.inspect(user, source)
         with self._db(user.uid, write=True) as db:
-            item = self._get(db, user.uid, source)
+            item = self._get(db, user, source)
             if item.status != "validated" or not item.report or not item.report.passed:
                 raise PermissionError("Held-out improvement and owner review required")
             if db.execute(
@@ -530,11 +533,11 @@ class ProcedureLibrary:
                 "UPDATE versions SET status='active', expires=? WHERE uid=? AND source=?",
                 (self._clock() + ttl_seconds, user.uid, source),
             )
-            return self._get(db, user.uid, source)
+            return self._get(db, user, source)
 
     async def rollback(self, user: UserContext, source: str) -> Procedure | None:
         with self._db(user.uid, write=True) as db:
-            item = self._get(db, user.uid, source)
+            item = self._get(db, user, source)
             if item.status not in ("active", "suspended", "expired"):
                 raise ValueError("Version is not current")
             update = db.execute(
@@ -560,6 +563,8 @@ class ProcedureLibrary:
         return restored if restored.status == "active" else None
 
     async def revision(self, user: UserContext, request: BrainRequest) -> str:
+        if user.project and user.project != request.project:
+            raise PermissionError("Mismatched project")
         with self._db(user.uid) as db:
             row = db.execute(
                 """SELECT source FROM versions WHERE uid=? AND project=? AND operation=?
@@ -581,7 +586,7 @@ class ProcedureLibrary:
         if not source:
             return None
         with self._db(user.uid) as db:
-            item = self._get(db, user.uid, source)
+            item = self._get(db, user, source)
         if item.status != "active" or not set(item.tools) <= set(tools):
             return None
         return item.hint()
@@ -603,7 +608,7 @@ class ProcedureLibrary:
             except ValueError:
                 failed = True
         with self._db(user.uid, write=True) as db:
-            item = self._get(db, user.uid, source)
+            item = self._get(db, user, source)
             if item.project != job.request.project or item.operation != _operation(job.request):
                 raise ValueError("Procedure does not apply")
             db.execute(

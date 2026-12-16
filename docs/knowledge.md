@@ -44,6 +44,12 @@ Standalone `VaultMemory` hashes all active Markdown records visible to the reque
 
 `KnowledgeMemory` fingerprints the database identity, write revision and most recent activation or expiry boundaries across the account. SQLite indexes support these checks without decoding note bodies. Make database changes through this adapter so the write revision advances. The optional Obsidian vault is read afresh on each check because edits can preserve file size and modification time. This deliberately invalidates stale conversation context even when a deleted or expired record no longer matches the query. It can also invalidate a conversation after a change in an unrelated project. SQLite work runs off the event loop. If an awaiting caller is cancelled, a transaction already running in the worker may still commit. Inspect state before retrying a write.
 
+### Freshness and retrieval cost
+
+Both adapters implement `await snapshot(user, request)`, returning the revision and ranked notes together. For a new conversation turn that needs memory, this uses one vault walk and, for reviewed knowledge, one read transaction. The two stores have no shared transaction. PRIME rechecks freshness around generation and before dispatch. Resumed turns still check the saved revision before retrieval. A custom adapter can implement `retrieve` and `revision` separately. To opt into combined reads, define `snapshot` directly on the concrete adapter and enforce the same authorization and scoping there.
+
+Every check reopens the allowed directories and Markdown files relative to pinned descriptors. It validates file type, size and link count, and reads the current bytes. A read error aborts the check. After each successful walk the adapter retains one pair of SHA-256 digests per account. One covers the project, database revision when present, paths and file contents. The other preserves the existing parsed revision used by saved conversations. A matching first digest lets a revision-only check reuse the second digest and skip Markdown parsing. The adapter retains no file contents or ranked results between calls. Retrieval always parses the current files. This design still reads the full allowed tree into temporary memory on each check and targets small test vaults.
+
 ## Reviewed graph
 
 Each node is an approved note with a kind such as `user`, `preference`, `project`, `goal`, `concept`, `principle`, `file`, `decision`, `constraint`, `action`, `experiment`, `outcome`, `method` or `skill`. Use `discover(user, note_id)` to suggest related records within the same project. The suggestions are transient hypotheses. Call `link` only after reviewing the source and both endpoints. The owner can inspect active edges with `edges(user)` and revoke a link with `unlink(user, origin, target, relation)`.
@@ -64,4 +70,16 @@ Links carry a type, creation time, source, optional expiry and reviewer-supplied
 
 ```sh
 PYTHONPATH=src uv run --frozen --python 3.11 python -m unittest discover -s tests -p 'test_knowledge*.py' -v
+PYTHONPATH=src uv run --frozen --python 3.11 python -m unittest discover -s tests -p 'test_freshness*.py' -v
 ```
+
+Run the same profiler against two source trees from a checkout with a Python 3.11 environment. Set `BASE` to the unpacked baseline tree. The script imports the code and smoke fixtures from the working directory.
+
+```sh
+HEAD_DIR="$PWD"
+for TREE in "$BASE" "$HEAD_DIR"; do
+  (cd "$TREE" && PYTHONPATH=src:. "$HEAD_DIR/.venv/bin/python" "$HEAD_DIR/benchmarks/profile_runtime.py" --repeats 5 --json)
+done
+```
+
+The profiler grades all 27 offline smoke cases, then repeats the three-tool `east` case with 16 approved records in the database alongside the vault. Every sample uses a fresh fixture. Cold measures its first scored turn after required setup, which may already include prior conversation turns. Warm adds an untimed revision check, retrieval and work-history read. The order alternates across repetitions. Neither condition flushes OS caches. Timeline replay is timed separately after each turn. Timers inside a turn are inclusive and overlap. For example, `work.save` includes `work.json` and, where used, `work.asdict`. Compare their totals separately. The baseline `vault.scan` timer covers file reads and parsing. The combined adapter's timer also includes digest work and scope selection. Per-stage median and nearest-rank p95 use cumulative time per turn, including zero when a stage is skipped. Instrumentation adds overhead, so use the uninstrumented benchmark for end-to-end latency.

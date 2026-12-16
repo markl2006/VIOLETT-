@@ -7,16 +7,14 @@ from typing import Any
 
 from .attention import Action, Offer
 from .epistemics import Belief, Evidence, Support, assess
-from .retrieval_lab import VERSION, Evaluation, Observation
+from .experiment_families import RETRIEVAL, Evaluation, ExperimentFamily, Observation, family
 from .sandbox import SECONDS
 from .work import Event
 
-QUESTION = "Can a ranking change recover missed synthetic sources without harming controls?"
-CRITERIA = (
-    "One held-out comparison against LocalSearch with sparse vectors. Require at least "
-    "5 points gain, positive 95% topic interval, sign p < .05, no losses or unsafe swaps, "
-    "and an independent replay. Stop after this test. No production access."
-)
+# Existing schema-1 retrieval goals predate a family discriminator.
+VERSION = RETRIEVAL.version
+QUESTION = RETRIEVAL.question
+CRITERIA = RETRIEVAL.criteria
 
 
 @dataclass(frozen=True)
@@ -27,6 +25,7 @@ class Goal:
     calls: int = 4
     control: str = ""
     dataset_version: int = VERSION
+    family: str = RETRIEVAL.name
 
     def __post_init__(self) -> None:
         if (
@@ -38,19 +37,26 @@ class Goal:
             or not 0 <= self.value <= 1
             or type(self.calls) is not int
             or not 1 <= self.calls <= 5
-            or self.control not in ("", "null", "lexical_only")
+            or type(self.control) is not str
+            or self.control not in ("", *self.experiment.candidates[1:])
             or type(self.dataset_version) is not int
             or self.dataset_version < 1
         ):
-            raise ValueError("Invalid synthetic retrieval goal")
+            raise ValueError("Invalid synthetic investigation goal")
+
+    @property
+    def experiment(self) -> ExperimentFamily:
+        return family(self.family)
 
     @property
     def compatible(self) -> bool:
-        return self.dataset_version == VERSION
+        return self.dataset_version == (
+            VERSION if self.experiment is RETRIEVAL else self.experiment.version
+        )
 
     @property
     def candidate(self) -> str:
-        return self.control or "verified_first"
+        return self.control or self.experiment.candidates[0]
 
 
 @dataclass(frozen=True)
@@ -129,14 +135,14 @@ def project(events: list[Event], now: float) -> AgendaItem:
         if entry.name == "approved":
             approved = entry.revision
         elif entry.name == "observed":
-            observation = Observation(**data["result"])
+            observation = goal.experiment.observation(**data["result"])
         elif entry.name == "designed" and entry.at < goal.expires:
             hypothesis = data["hypothesis"]
             history.append(
                 Evidence("design", "meets_threshold", Support.INFERRED, entry.at, goal.expires)
             )
         elif entry.name == "evaluated":
-            evaluation = Evaluation(**data["result"])
+            evaluation = goal.experiment.evaluation(**data["result"])
         elif entry.name == "verified":
             verified = data["result"] is True
         elif entry.name == "learned":

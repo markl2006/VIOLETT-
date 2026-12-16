@@ -10,6 +10,8 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
 
+from violett.prime.experiment_families import FAMILIES, RETRIEVAL
+
 _ROOT = Path(__file__).resolve().parents[1]
 _DIGEST = re.compile(r"[a-f0-9]{64}")
 
@@ -55,17 +57,23 @@ def _validate(record: dict[str, Any]) -> None:
             for key in ("dataset_digest", "source_digest")
         )
         or not isinstance(report, dict)
-        or report.get("provider") not in ("offline simulation", "synthetic retrieval")
+        or report.get("provider")
+        not in ("offline simulation", *(f"synthetic {f}" for f in FAMILIES))
         or not isinstance(report.get("arms"), dict)
         or not isinstance(report.get("config"), dict)
         or report["config"].get("seed", record["seed"]) != record["seed"]
         or not isinstance(report.get("cases"), list)
     ):
         raise ValueError("Invalid offline experiment")
-    if report["provider"] == "synthetic retrieval":
+    if report["provider"] != "offline simulation":
+        name = report["config"].get("family", RETRIEVAL.name)
         score = report.get("evaluation")
         if (
-            not isinstance(score, dict)
+            type(name) is not str
+            or name not in FAMILIES
+            or report["provider"] != f"synthetic {name}"
+            or not isinstance(score, dict)
+            or score.get("candidate") not in FAMILIES[name].candidates
             or score.get("seed") != record["seed"]
             or score.get("dataset_digest") != record["dataset_digest"]
             or score.get("candidate") != report["config"].get("candidate")

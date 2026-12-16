@@ -1,7 +1,7 @@
 """One authorized dispatch path for planned, skill and model-proposed actions."""
 
 from asyncio import Event
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from hashlib import sha256
 from secrets import compare_digest
 from time import time
@@ -53,7 +53,9 @@ async def _dispatch(
             job.reply = f"Please review this action before it runs.\n{decision.preview}"
             record("approval_required", step=index)
             return
-        record("approved", step=index, token_id=approval)
+        job.approval_id = job.preview = ""
+        job.approval_expires = 0
+        record("approved", step=index, receipt=sha256(approval.encode()).hexdigest())
 
     job.approval_id = job.preview = ""
     job.approval_expires = 0
@@ -94,6 +96,7 @@ async def execute(
     record: Record,
     approval: str | None,
     pause: Event,
+    fresh: Callable[[], Awaitable[None]],
 ) -> None:
     """Continue the saved batch without repeating already observed steps."""
     planned = job.plan.calls
@@ -103,6 +106,7 @@ async def execute(
     for index, step in enumerate(steps):
         if step.complete:
             continue
+        await fresh()
         try:
             await _dispatch(
                 job, step, index, authenticate(), gateway, record, approval, proposed=not planned
