@@ -173,21 +173,18 @@ class Investigations:
         ):
             raise PermissionError("Approval unavailable")
         job.status = Status.CHECKPOINTED
-        self._record(
-            job,
-            revision,
-            "approved",
-            scope=f"synthetic_{item.goal.family}_only",
-            goal_revision=revision,
-            expires=item.goal.expires,
-            candidate=item.goal.candidate,
+        proposed = next(
+            e.revision for e in reversed(item.trace) if e.name in ("proposed", "corrected")
         )
+        self._record(job, revision, "approved", **item.goal.approval(proposed))
 
     def review(self, credential: str, task_id: str, revision: int, *, accept: bool) -> None:
         """Record disposition for manual engineering review. No installer or grant path."""
         user, job, item = self._checked(credential, task_id, revision)
         if (
             type(accept) is not bool
+            or not item.approved
+            or not item.verified
             or item.review != "pending"
             or not self._policy.allows(user, item.goal)
         ):
@@ -245,6 +242,9 @@ class Investigations:
         offers: list[Offer] = []
         for item in self.agenda(credential):
             if (user.uid, item.task_id) in self._running:
+                continue
+            if item.stop in ("version_changed", "approval_mismatch"):
+                # Leave unsupported history available for owner cancellation or correction.
                 continue
             if not self._policy.allows(user, item.goal):
                 job = self._store.get(user, item.task_id)
@@ -405,6 +405,13 @@ class Investigations:
         key = (job.uid, job.id)
         start = monotonic()
 
+        def current_approval() -> bool:
+            # A second host may have corrected or cancelled the task during an await.
+            events = self._store.events(owner, job.id)
+            return (
+                len(events) == revision and project(events, self._clock()).approved == item.approved
+            )
+
         async def dispatch() -> Measurement:
             async with self._slots.claim(research=True):
                 user = self._admit(credential)
@@ -412,6 +419,7 @@ class Investigations:
                     user.uid != job.uid
                     or not self._policy.allows(user, goal)
                     or self._policy.quiet()
+                    or not current_approval()
                 ):
                     raise PermissionError
                 candidate = goal.candidate if op != "observe" else ""
@@ -444,14 +452,14 @@ class Investigations:
                 raise asyncio.CancelledError
         except (asyncio.CancelledError, BlockingIOError):
             # Foreground preemption keeps the reservation and leaves a safe checkpoint.
-            if len(self._store.events(owner, job.id)) == revision:
+            if current_approval():
                 self._record(job, revision, "paused", operation=op)
             current = asyncio.current_task()
             if current and current.cancelling():
                 raise
             return
         except Exception as exc:  # noqa: BLE001 - never persist adapter or subprocess text
-            if len(self._store.events(owner, job.id)) == revision:
+            if current_approval():
                 self._stop(
                     job, revision, "deadline" if isinstance(exc, TimeoutError) else "worker_failed"
                 )
@@ -459,7 +467,7 @@ class Investigations:
         finally:
             del self._running[key]
 
-        if len(self._store.events(owner, job.id)) != revision:
+        if not current_approval():
             return
         user = self._admit(credential)
         if user.uid != job.uid or not self._policy.allows(user, goal):
