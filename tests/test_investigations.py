@@ -4,6 +4,7 @@ import unittest
 from dataclasses import asdict, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from violett.prime.access import TestSessions, provision
 from violett.prime.actions import ActionGateway
@@ -41,7 +42,9 @@ class ProbeLab:
         if op == "observe":
             first = observe(seed)
             if self.fault == "no_gap":
-                first = replace(first, failed=0, signal="none")
+                first = replace(first, failed=0, inferred_wins=0, signal="none")
+            if self.fault == "bad_count":
+                first = replace(first, failed=-100)
             if self.fault == "other":
                 first = replace(first, signal="other")
             return Measurement(first, 1, 1, "fixture")
@@ -150,6 +153,7 @@ class InvestigationTests(unittest.IsolatedAsyncioTestCase):
         for fault, reason in (
             ("", "budget_exhausted"),
             ("broken", "worker_failed"),
+            ("bad_count", "invalid_receipt"),
             ("other", "unsupported_failure"),
             ("no_gap", "no_gap"),
             ("tampered", "verification_failed"),
@@ -257,6 +261,37 @@ class InvestigationTests(unittest.IsolatedAsyncioTestCase):
         item = self.api.inspect(self.sessions.issue("lab"), task)
         self.assertIsNone(item.observation)
         self.assertEqual(item.used, 1)
+
+    async def test_stable_approval_and_version_retirement(self) -> None:
+        self.approved(value=0)
+        task = self.api.propose(self.key, replace(self.goal, expires=450))
+        self.assertEqual((await self.api.monitor(self.key)).action, Action.APPROVAL)
+        revision = self.api.inspect(self.key, task).revision
+        self.now += 0.1
+        await self.api.monitor(self.key)
+        self.api.approve(self.key, task, revision)
+        with patch("violett.prime.agenda.VERSION", 2):
+            self.assertEqual((await self.api.monitor(self.key)).action, Action.IDLE)
+            self.assertEqual(self.api.inspect(self.key, task).stop, "version_changed")
+            self.api.erase(self.key, task, self.api.inspect(self.key, task).revision)
+        self.assertFalse(self.lab.operations)
+
+    async def test_revoke_during_worker_and_decline_proposal(self) -> None:
+        task = self.approved()
+        self.lab.release.clear()
+        background = asyncio.create_task(self.api.monitor(self.key))
+        await self.lab.started.wait()
+        self.now = self.goal.expires
+        self.lab.release.set()
+        await background
+        self.assertIsNone(self.api.inspect(self.key, task).observation)
+        self.now = 100
+        task = self.approved()
+        await self.api.run(self.key)
+        self.api.review(self.key, task, self.api.inspect(self.key, task).revision, accept=False)
+        self.assertEqual(self.api.inspect(self.key, task).review, "rejected")
+        self.now = self.goal.expires
+        self.assertEqual(self.api.inspect(self.key, task).belief.status, Support.UNKNOWN)
 
     async def test_refuse_invalid_goal_and_batch(self) -> None:
         for opts in (

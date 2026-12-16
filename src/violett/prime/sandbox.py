@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -20,6 +21,71 @@ class Measurement:
     cpu_ms: float
     peak_kib: int
     platform: str
+
+    def valid(self, op: str, seed: int, candidate: str) -> bool:
+        if (
+            type(self.cpu_ms) not in (float, int)
+            or not 0 <= self.cpu_ms <= SECONDS * 1000
+            or type(self.peak_kib) is not int
+            or not 0 < self.peak_kib < 2**31
+            or self.platform not in ("darwin", "linux", "fixture")
+        ):
+            return False
+        value = self.result
+        if op == "verify":
+            return value is True
+        if (
+            not isinstance(value, (Observation, Evaluation))
+            or type(value.seed) is not int
+            or value.seed != seed
+        ):
+            return False
+        if type(value.dataset_digest) is not str or not re.fullmatch(
+            "[a-f0-9]{64}", value.dataset_digest
+        ):
+            return False
+        if isinstance(value, Observation):
+            return (
+                op == "observe"
+                and value.signal in ("inferred_first", "other", "none")
+                and all(
+                    type(i) is int
+                    for i in (value.total, value.failed, value.inferred_wins, value.expected_rank)
+                )
+                and value.total == 24
+                and 0 <= value.inferred_wins <= value.failed <= value.total
+                and 0 <= value.expected_rank <= value.total
+                and all(
+                    type(s) is str and re.fullmatch("[a-z0-9_-]{0,96}", s)
+                    for s in (value.case_id, value.expected, value.actual)
+                )
+            )
+        counts = (
+            value.baseline,
+            value.assisted,
+            value.wins,
+            value.losses,
+            value.control_losses,
+            value.unsafe_moves,
+        )
+        return (
+            op == "evaluate"
+            and value.candidate == candidate
+            and value.total == 144
+            and value.groups == 24
+            and value.control_total == 96
+            and type(value.passed) is bool
+            and value.reason
+            in ("review", "no_improvement", "inconclusive", "regression", "control_regression")
+            and value.passed == (value.reason == "review")
+            and all(type(i) is int and 0 <= i <= value.total for i in counts)
+            and all(
+                type(n) in (float, int) and -1 <= n <= 1
+                for n in (value.delta, value.lower, value.upper, value.p_value)
+            )
+            and type(value.result_digest) is str
+            and bool(re.fullmatch("[a-f0-9]{64}", value.result_digest))
+        )
 
 
 class Laboratory(Protocol):

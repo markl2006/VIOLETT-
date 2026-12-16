@@ -12,7 +12,7 @@ from .attention import Action, Attention, Decision, Offer
 from .epistemics import Evidence, Support
 from .planning import Plan, Route
 from .priority import InferenceSlots
-from .retrieval_lab import CANDIDATES, Evaluation, Observation
+from .retrieval_lab import CANDIDATES
 from .sandbox import SECONDS, Laboratory, Measurement, Sandbox
 from .types import BrainRequest, Budget, Intent, Status, UserContext
 from .work import TERMINAL, Event, Job, WorkStore
@@ -47,7 +47,8 @@ class Exploration:
 
     def allows(self, user: UserContext, goal: Goal) -> bool:
         return (
-            user.uid in self.owners
+            goal.compatible
+            and user.uid in self.owners
             and goal.candidate in self.candidates
             and self.clock() < goal.expires
         )
@@ -263,6 +264,7 @@ class Investigations:
             or item.next_action is not decision.action
         ):
             raise PermissionError("Policy cannot authorize that transition")
+        scores = dict(decision.scores)
         reason = {
             "policy": self._policy.attention.version,
             "reason": decision.reason,
@@ -275,14 +277,18 @@ class Investigations:
                 {
                     **asdict(o),
                     "task_id": "self" if o.task_id == item.task_id else "other",
-                    "score": dict(decision.scores).get(o.task_id),
+                    "score": scores.get(o.task_id),
                 }
                 for o in offers
             ],
         }
         if decision.action in (Action.IDLE, Action.DEFER, Action.APPROVAL):
             last = item.trace[-1]
-            if last.name != "attention" or last.data != reason:
+            # A clock tick alone must not invalidate an outstanding approval.
+            if last.name != "attention" or any(
+                last.data.get(k) != reason[k]
+                for k in ("selected", "authority", "reason", "quiet", "busy")
+            ):
                 self._record(job, item.revision, "attention", **reason)
             return decision
         if (
@@ -433,19 +439,7 @@ class Investigations:
             return
         elapsed = monotonic() - start
         job.elapsed += elapsed
-        result = reading.result
-        if not (
-            op == "observe"
-            and isinstance(result, Observation)
-            and result.seed == goal.seed
-            and result.total > 0
-            or op == "evaluate"
-            and isinstance(result, Evaluation)
-            and result.seed == goal.seed
-            and result.candidate == goal.candidate
-            or op == "verify"
-            and result is True
-        ):
+        if not isinstance(reading, Measurement) or not reading.valid(op, goal.seed, goal.candidate):
             self._stop(
                 job, revision, "verification_failed" if op == "verify" else "invalid_receipt"
             )

@@ -39,9 +39,14 @@ class Goal:
             or type(self.calls) is not int
             or not 1 <= self.calls <= 5
             or self.control not in ("", "null", "lexical_only")
-            or self.dataset_version != VERSION
+            or type(self.dataset_version) is not int
+            or self.dataset_version < 1
         ):
             raise ValueError("Invalid synthetic retrieval goal")
+
+    @property
+    def compatible(self) -> bool:
+        return self.dataset_version == VERSION
 
     @property
     def candidate(self) -> str:
@@ -96,7 +101,7 @@ class AgendaItem:
             if not self.observation
             else min(1, 0.5 + self.observation.failed / self.observation.total)
         )
-        urgency = max(0, 1 - (self.goal.expires - now) / 3600)
+        urgency = min(1, max(0, 1 - (self.goal.expires - now) / 3600))
         progress = 0.6 if action in (Action.RETRIEVE, Action.APPROVAL) else 0.9
         return Offer(self.task_id, action, self.goal.value, gap, progress, urgency, cost)
 
@@ -143,6 +148,10 @@ def project(events: list[Event], now: float) -> AgendaItem:
             review = data["review"]
         if data.get("stop"):
             stop = data["stop"]
+    if not goal.compatible:
+        stop = stop or "version_changed"
+        if review == "pending":
+            review = "stale"
     if now >= goal.expires:
         stop = stop or "expired"
         if review == "pending":
