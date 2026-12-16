@@ -6,7 +6,8 @@ import os
 import re
 import stat
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from hashlib import sha256
 from itertools import combinations
 from pathlib import Path
 from typing import Protocol
@@ -117,16 +118,41 @@ def _terms(text: str) -> set[str]:
     return set(re.findall(r"\w+", text.casefold())) - _STOP_WORDS
 
 
+def _check_project(user: UserContext, request: BrainRequest) -> None:
+    if user.project and user.project != request.project:
+        raise PermissionError("Mismatched project")
+
+
+def _vault_notes(root: Path, project: str) -> tuple[Note, ...]:
+    """Apply complete correction chains within their own scope before matching."""
+    notes = [n for n in _read_notes(root) if n.project in ("", project)]
+    present = {(n.project, n.id) for n in notes}
+    retired = {(n.project, n.supersedes) for n in notes if n.supersedes}
+    active = []
+    for note in notes:
+        if (note.project, note.id) in retired:
+            continue
+        # Unresolved references cannot claim correction priority over a record
+        # from another project or the separate reviewed knowledge database.
+        if note.supersedes and (note.project, note.supersedes) not in present:
+            note = replace(note, supersedes="")
+        active.append(note)
+    return tuple(active)
+
+
+def _vault_revision(root: Path, project: str) -> str:
+    # A user may edit in place, delete a note or restore an old modification time.
+    # Hash the parsed view, including source anchors and trust labels, on every check.
+    digest = sha256()
+    for note in _vault_notes(root, project):
+        digest.update(repr(note).encode())
+    return digest.hexdigest()
+
+
 def _search(root: Path, request: BrainRequest) -> tuple[Note, ...]:
-    notes = _read_notes(root)
-    # Apply the full supersession chain before matching the query. A stale
-    # keyword must never resurrect a claim, even if its replacement omits it.
-    removed = {note.supersedes for note in notes if note.supersedes}
     query = _terms(request.text)
     ranked = []
-    for note in notes:
-        if note.id in removed or (note.project and note.project != request.project):
-            continue
+    for note in _vault_notes(root, request.project):
         hits = len(query & _terms(note.text + " " + note.kind))
         priority = note.kind in {"decision", "goal", "commitment", "preference"}
         if hits or note.id == request.text or note.project or note.supersedes or priority:
@@ -146,10 +172,17 @@ class VaultMemory:
         if any(a.is_relative_to(b) or b.is_relative_to(a) for a, b in combinations(paths, 2)):
             raise ValueError("Account roots must be disjoint")
 
-    async def retrieve(self, user: UserContext, request: BrainRequest) -> tuple[Note, ...]:
+    def _root(self, user: UserContext, request: BrainRequest) -> Path:
+        _check_project(user, request)
         if user.uid not in self._roots:
             raise PermissionError("No vault for this session")
-        return await asyncio.to_thread(_search, self._roots[user.uid], request)
+        return self._roots[user.uid]
+
+    async def revision(self, user: UserContext, request: BrainRequest) -> str:
+        return await asyncio.to_thread(_vault_revision, self._root(user, request), request.project)
+
+    async def retrieve(self, user: UserContext, request: BrainRequest) -> tuple[Note, ...]:
+        return await asyncio.to_thread(_search, self._root(user, request), request)
 
 
 def assemble(
