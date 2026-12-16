@@ -42,6 +42,6 @@ class SandboxTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch("violett.prime.sandbox._process", hanging),
             patch("violett.prime.sandbox.SECONDS", 0.01),
+            self.assertRaises(TimeoutError),
         ):
-            with self.assertRaises(TimeoutError):
-                await Sandbox().run("observe", 0)
+            await Sandbox().run("observe", 0)

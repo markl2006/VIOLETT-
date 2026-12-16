@@ -176,9 +176,16 @@ class SQLiteWorkStore:
         self._append(db, job.uid, event)
 
     def save(self, job: Job, event: Event) -> None:
-        if job.plan.route is Route.INVESTIGATION:
+        if job.plan.route is Route.INVESTIGATION or job.id != event.task_id:
             raise ValueError("Agenda requires a checked revision")
         with closing(self._connect(job.uid)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute(
+                """SELECT 1 FROM jobs WHERE id=? AND
+                   (uid!=? OR json_extract(payload,'$.plan.route')='investigation')""",
+                (job.id, job.uid),
+            ).fetchone():
+                raise ValueError("Invalid target")
             self._write(db, job, event)
 
     def append_revision(

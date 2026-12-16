@@ -83,12 +83,12 @@ def main() -> None:
     else:
         raise ValueError
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    receipt = dict(
-        result=result,
-        cpu_ms=round(process_time() * 1000, 3),
-        peak_kib=peak // 1024 if sys.platform == "darwin" else peak,
-        platform=sys.platform,
-    )
+    receipt = {
+        "result": result,
+        "cpu_ms": round(process_time() * 1000, 3),
+        "peak_kib": peak // 1024 if sys.platform == "darwin" else peak,
+        "platform": sys.platform,
+    }
     data = json.dumps(receipt, allow_nan=False).encode()
     if len(data) > 8192:
         raise ValueError

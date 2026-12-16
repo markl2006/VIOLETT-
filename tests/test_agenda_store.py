@@ -39,4 +39,9 @@ class TimelineTests(unittest.TestCase):
             store.append_revision(stale, event, 1)
         with self.assertRaises(ValueError):
             store.save(stale, event)
+        stale.plan = Plan(Intent.OBJECTIVE, Route.ANSWER, "answer")
+        with self.assertRaises(ValueError):
+            store.save(stale, event)
+        with self.assertRaises(ValueError):
+            store.save(stale, Event("other", "queued", {}))
         self.assertEqual([e.name for e in store.events(owner, job.id)], ["erased"])
