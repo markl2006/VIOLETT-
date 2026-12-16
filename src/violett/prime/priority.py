@@ -35,3 +35,11 @@ class InferenceSlots:
         finally:
             if not research:
                 self._foreground -= 1
+
+    @property
+    def foreground_busy(self) -> bool:
+        return self._foreground > 0
+
+    @property
+    def research_busy(self) -> bool:
+        return self._research is not None
