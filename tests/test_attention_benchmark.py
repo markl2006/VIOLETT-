@@ -81,9 +81,12 @@ class AttentionBenchmarkTests(unittest.TestCase):
 
     def test_unavailable_or_overbudget_dispatch_cannot_score(self) -> None:
         event = next(e for e in bench.scenarios(2) if e.required is None)
-        with patch.object(
-            Attention, "select", return_value=Decision("missing", Action.VERIFY, "", ())
-        ), self.assertRaises(ValueError):
+        with (
+            patch.object(
+                Attention, "select", return_value=Decision("missing", Action.VERIFY, "", ())
+            ),
+            self.assertRaises(ValueError),
+        ):
             bench._score("attention", (event,), 2)
         expensive = tuple(replace(r, spent=11) for r in event.outcomes)
         with self.assertRaises(ValueError):
