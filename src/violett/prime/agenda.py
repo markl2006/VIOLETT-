@@ -150,6 +150,22 @@ def _matches(goal: Goal, proposal: Entry, approval: Entry) -> bool:
     )
 
 
+def _matches_conclusion(goal: Goal, score: Evaluation, data: dict[str, Any]) -> bool:
+    proposal = data.get("proposal")
+    if data["evidence"]["source"] != score.result_digest:
+        return False
+    if not score.passed:
+        return proposal is None and data["review"] == "archived"
+    return (
+        isinstance(proposal, dict)
+        and proposal.get("family", "retrieval") == goal.family
+        and proposal.get("candidate") == goal.candidate
+        and proposal.get("base") == goal.experiment.baseline
+        and proposal.get("dataset") == score.dataset_digest
+        and proposal.get("verification") == score.result_digest
+    )
+
+
 def project(events: list[Event], now: float) -> AgendaItem:
     if not events or events[-1].name == "erased":
         raise LookupError("Investigation unavailable")
@@ -192,24 +208,65 @@ def project(events: list[Event], now: float) -> AgendaItem:
         if entry.name in ("learned", "reviewed"):
             review = data["review"]
         # Retain raw receipts in the trace without loading retired response schemas.
-        if not approved or entry.revision <= approved:
+        if inactive or not approved or entry.revision <= approved:
             continue
-        if entry.name == "observed":
-            observation = goal.experiment.observation(**data["result"])
-        elif entry.name == "designed" and entry.at < goal.expires:
-            hypothesis = data["hypothesis"]
-            history.append(
-                Evidence("design", "meets_threshold", Support.INFERRED, entry.at, goal.expires)
-            )
-        elif entry.name == "evaluated":
-            evaluation = goal.experiment.evaluation(**data["result"])
-        elif entry.name == "verified":
-            verified = data["result"] is True
-        elif entry.name == "learned":
-            recorded = dict(data["evidence"])
-            recorded["status"] = Support(recorded["status"])
-            history.append(Evidence(**recorded))
+        # Older workers could resolve a different default after approval. Validate each
+        # persisted result against the pinned experiment before trusting verification.
+        spec = goal.experiment
+        try:
+            if entry.name in ("observed", "evaluated", "verified"):
+                if data.get("family", "retrieval") != goal.family:
+                    inactive = "approval_mismatch"
+                    continue
+            if entry.name == "observed":
+                observation = spec.observation(**data["result"])
+                if not spec.accepts("observe", goal.seed, "", observation):
+                    inactive = "approval_mismatch"
+            elif entry.name == "designed":
+                if (
+                    not observation
+                    or data["candidate"] != goal.candidate
+                    or data["baseline"] != spec.baseline
+                    or data["criteria"] != spec.criteria
+                    or data["hypothesis"] != spec.hypothesis(goal.candidate)
+                    or entry.at >= goal.expires
+                ):
+                    inactive = "approval_mismatch"
+                    continue
+                hypothesis = data["hypothesis"]
+                history.append(
+                    Evidence("design", "meets_threshold", Support.INFERRED, entry.at, goal.expires)
+                )
+            elif entry.name == "evaluated":
+                evaluation = spec.evaluation(**data["result"])
+                if not hypothesis or not spec.accepts(
+                    "evaluate", goal.seed, goal.candidate, evaluation
+                ):
+                    inactive = "approval_mismatch"
+                verified = False
+            elif entry.name == "verified":
+                verified = evaluation is not None and data["result"] is True
+                if not verified:
+                    inactive = "approval_mismatch"
+            elif entry.name == "learned":
+                if (
+                    not verified
+                    or not evaluation
+                    or not _matches_conclusion(goal, evaluation, data)
+                ):
+                    inactive = "approval_mismatch"
+                    continue
+                recorded = dict(data["evidence"])
+                recorded["status"] = Support(recorded["status"])
+                history.append(Evidence(**recorded))
+        except (KeyError, TypeError, ValueError):
+            inactive = "approval_mismatch"
     if inactive:
+        approved = 0
+        verified = False
+        observation = evaluation = None
+        hypothesis = ""
+        history.clear()
         stop = stop or inactive
         if review == "pending":
             review = "stale"

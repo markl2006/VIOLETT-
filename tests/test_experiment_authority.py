@@ -158,6 +158,56 @@ class ApprovalTests(unittest.IsolatedAsyncioTestCase):
                 item = project([events[0], changed], 10)
                 self.assertEqual((item.approved, item.stop), (0, "approval_mismatch"))
 
+    async def legacy_events(self, goal):
+        task = self.approve(goal)
+        await self.api.run(self.key)
+        events = self.api._store.events(self.sessions.authenticate(self.key), task)
+        legacy = []
+        for event in events:
+            data = json.loads(event.fields["data"])
+            if event.name == "proposed":
+                del data["goal"]["candidate"]
+                if goal.family == "retrieval":
+                    del data["goal"]["family"]
+            elif event.name == "approved":
+                data = {k: data[k] for k in ("scope", "expires", "candidate", "goal_revision")}
+            elif goal.family == "retrieval":
+                data.pop("family", None)
+                if data.get("proposal"):
+                    del data["proposal"]["family"]
+            legacy.append(replace(event, fields={**event.fields, "data": json.dumps(data)}))
+        return legacy
+
+    async def test_legacy_receipts_must_belong_to_the_approved_experiment(self):
+        events = await self.legacy_events(self.goal)
+        for safe in (events, await self.legacy_events(Goal(263, 4000))):
+            item = project(safe, 10)
+            self.assertEqual((item.approved, item.verified, item.review), (2, True, "pending"))
+        for name, section, field, value in (
+            ("observed", "result", "seed", 264),
+            ("designed", "", "candidate", "unchanged"),
+            ("evaluated", "result", "candidate", "unchanged"),
+            ("evaluated", "result", "seed", 264),
+            ("verified", "", "family", "retrieval"),
+            ("learned", "proposal", "candidate", "unchanged"),
+            ("learned", "evidence", "source", "unrelated"),
+        ):
+            with self.subTest(name=name, field=field):
+                index = next(i for i, e in enumerate(events) if e.name == name)
+                event = events[index]
+                data = json.loads(event.fields["data"])
+                (data[section] if section else data)[field] = value
+                changed = replace(event, fields={**event.fields, "data": json.dumps(data)})
+                mixed = [*events[:index], changed, *events[index + 1 :]]
+                if name != "learned":
+                    self.assertEqual(project(mixed[: index + 1], 10).stop, "approval_mismatch")
+                item = project(mixed, 10)
+                self.assertEqual(item.trace[index].data, data)
+                self.assertEqual((item.approved, item.verified, item.review), (0, False, "stale"))
+                self.assertIsNone(item.evaluation)
+                self.assertEqual(item.belief.status, Support.UNKNOWN)
+                self.assertEqual(item.next_action, Action.IDLE)
+
     def test_pre_family_schema_uses_original_primary_even_under_a_new_default(self):
         goal = asdict(Goal(263, 4000))
         del goal["family"], goal["candidate"]
