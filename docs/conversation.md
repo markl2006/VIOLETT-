@@ -1,5 +1,7 @@
 # PRIME conversation engine
 
+This document describes the baseline merged in PR #4. See [Cognitive Engine V1](cognitive-engine.md) for the current profiles, opt-in thinking controls, reviewed knowledge, ablations and recovery behavior.
+
 ## Design review
 
 At `e594af3`, PRIME had a single proposal slot. The planner had to predict a complete tool call from the user's wording. The model could echo that call or stream an answer. Verified outputs ended the turn. A string representation of recent exchanges lost the boundary between a tool observation and a speaker.

@@ -2,6 +2,12 @@
 
 [PrimeBrain](../src/violett/prime/brain.py) coordinates an authenticated conversation turn. A turn can answer a question, ask for clarification, run a bounded tool workflow, pause for review or queue a GENESIS contract. See [the conversation engine](conversation.md) for the execution loop and validation results, and [the legacy comparison](legacy-brain.md) for the source review.
 
+## Cognitive Engine V1
+
+[Automatic reasoning](cognitive-engine.md#reasoning-working-memory-and-verification) runs inside the executive. Use `BrainRequest(text, mode="deep")` for a bounded complex turn or `mode="instant"` for short conversation without tools. Host-routed explicit actions retain their original checks. Inspect `job.cognition` for the selection, public criteria, verification stage, uncertainties and retry counts. Use `brain.self_model(credential)` for a credential-scoped snapshot.
+
+[Host construction](cognitive-engine.md#integration-in-a-trusted-host) shows how to opt into [reviewed memory and graph links](knowledge.md) and a [versioned procedural library](procedures.md). Read the storage and rollback notes before opening persistent accounts.
+
 ## Run on macOS
 
 From the checkout root, use `uv` and Python 3.11 or later with SQLite. The commands below select Python 3.11 and use [the lockfile](../uv.lock), including `httpx` for Ollama. The first run may download Python or packages. Once installed, the default demos, tests and benchmark run offline.
@@ -95,7 +101,7 @@ A successful response satisfies the implemented checks. Those checks cover speci
 
 ## Memory and learning
 
-Obsidian remains authoritative. The read-only POSIX adapter scans small Markdown fixtures under `vault/Prime/` and its People, Projects, Preferences, Decisions and Commitments directories. It excludes linked files, Inbox proposals and oversized notes. A Windows host needs an equivalent safe filesystem adapter. Project strings act as filters.
+Obsidian remains authoritative for existing Markdown records. The optional knowledge store maintains separately reviewed records. The read-only POSIX adapter scans small Markdown fixtures under `vault/Prime/` and its People, Projects, Preferences, Decisions and Commitments directories. It excludes linked files, Inbox proposals and oversized notes. A Windows host needs an equivalent safe filesystem adapter. Project strings act as filters.
 
 Use flat frontmatter, a unique ID for each revision and `supersedes` only on a correction.
 
@@ -149,4 +155,4 @@ PRIME defaults to P2 and zero spend. A cloud route requires a trusted data class
 
 The earlier [architecture note](../archive/violett-1.0/Architecture.md) remains in the archive. The December 2026 Official Architecture and Technical Spec were consulted outside Git for the initial executive. Synchronizing approved revisions and milestone numbering remains a follow-up. No private document exports belong in this checkout.
 
-The synthetic host lacks production device authentication, OS isolation, encryption at rest and retention controls. Its SQLite snapshots contain complete inputs and results accessible to a host administrator. Voice, an adaptive client, scheduling, hybrid search, reviewed vault writes and Windows deployment remain separate work. Keep real user data out of these fixtures.
+The synthetic host lacks production device authentication, OS isolation, encryption at rest and retention controls. Its SQLite snapshots contain complete inputs and results accessible to a host administrator. Voice, an adaptive client, scheduling, production-scale search, reviewed vault writes and Windows deployment remain separate work. Keep real user data out of these fixtures.

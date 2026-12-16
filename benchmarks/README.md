@@ -39,3 +39,19 @@ One run gives one timing sample per case. Compare repeated runs on the same host
 The archived [IRIS turn loop](../archive/iris-original/main.py#L5330) streamed Claude text and sent tool results back for another round. Its interactive path could escalate models after several rounds. It had no fixed interactive round ceiling. PRIME exercises continuation with typed proposals and a host-enforced limit. The repeat probe checks that the second identical failed call never reaches another execution.
 
 IRIS [protected the compaction boundary](../archive/iris-original/main.py#L4001) from orphaned tool results and [asked for confirmation](../archive/iris-original/main.py#L5416) on sensitive actions. The approval and continuation probes inspect PRIME's pending ticket, verified results and ordered role pairs. This comparison comes from reading source. IRIS was never run against this suite, so there is no measured head-to-head quality or latency result.
+
+## Cognitive Engine V1 comparisons
+
+The [cognitive harness](cognitive.py) uses temporary account roots, synthetic records and a fixed [rule-based model](cognitive_cases.py). The model reads the request, available tools, supplied records and previous observations. It never receives the case ID, arm or answer key. It has deliberately limited behavior, including an incorrect estimate and a need for a procedure hint on new product wording.
+
+```sh
+PYTHONPATH=src uv run --frozen --python 3.11 python -m benchmarks.cognitive --json --seed 263 --repeats 3
+```
+
+To keep a private experiment record append `--registry "$HOME/.violett-lab/cognitive"`. Use an empty directory or one containing only earlier records. Files use SHA-256 identifiers and contain synthetic measurements. No test arm touches production credentials, changes the default provider or activates a real account's procedure. The evaluation explicitly approves a validated procedure in a throwaway host.
+
+Each repeat runs 24 probes per configuration. Conversation, follow-up, recall, corrected decisions, concept transfer, two-option comparison, arithmetic, tool choice, failure recovery, procedure reuse, isolation and compute efficiency each have a fixed case and a separate variant. The main score requires exact answer and status, plus the required ordered receipts, sources and exclusions where specified. The efficiency probe allows one model round, no calls and at most 1,024 estimated input units. One probe can have several failure reasons. The runner exits nonzero for any full-configuration failure.
+
+A required reference is counted once per provenance probe. Source recall divides recovered references by requested references. Precision divides the same count by all attached references on those probes. Context units are UTF-8 estimates. Timings exclude fixture creation, procedure training, paired procedure validation and prior conversation setup. The bare simulation bypasses SQLite and the gateway. Its timing cannot estimate the speed of a bare Qwen model.
+
+Read [the measured comparison](../docs/cognitive-engine.md#measured-results) and [machine-readable summary](results-cognitive.json). Use the [Windows protocol](../docs/windows-ollama.md#5-compare-installed-models-with-cognitive-engine-v1) for an opt-in hardware run. Keep subjective judgments on the [review sheet](review.md) separate.
