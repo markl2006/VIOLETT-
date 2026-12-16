@@ -5,7 +5,6 @@ import json
 import math
 import re
 import sqlite3
-import stat
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import asdict, replace
@@ -18,6 +17,7 @@ from .associations import Edge, Relation, Support
 from .knowledge_search import LocalSearch, Record, compact, resolve
 from .learning import experiences
 from .memory import Note, VaultMemory, _check_project, _read_notes, _vault_notes
+from .storage import VERSION, connect
 from .types import BrainRequest, Sensitivity, Status, UserContext
 from .work import WorkStore
 
@@ -63,8 +63,17 @@ def _decode(row: sqlite3.Row | None) -> Record:
     )
 
 
-def _get(db: sqlite3.Connection, note_id: str) -> Record:
-    return _decode(db.execute("SELECT * FROM items WHERE id=?", (note_id,)).fetchone())
+def _get(db: sqlite3.Connection, note_id: str, user: UserContext) -> Record:
+    record = _decode(db.execute("SELECT * FROM items WHERE id=?", (note_id,)).fetchone())
+    if user.project and user.project != record.note.project:
+        raise LookupError("Record unavailable")
+    return record
+
+
+def _managed(db: sqlite3.Connection, now: float, user: UserContext) -> dict[str, Record]:
+    return _active(
+        [r for r in _records(db, now) if not user.project or r.note.project == user.project]
+    )
 
 
 def _retired_id(db: sqlite3.Connection, note_id: str) -> bytes:
@@ -148,30 +157,14 @@ class KnowledgeMemory:
                 db.executescript(_SCHEMA)
                 db.execute("INSERT OR IGNORE INTO owner VALUES(1,?,0)", (uid,))
                 self._check_owner(db, uid)
+                db.execute(f"PRAGMA user_version={VERSION}")
 
     def _connect(self, uid: str) -> sqlite3.Connection:
         if uid not in self._roots:
             raise PermissionError("Unknown account")
         root = self._roots[uid]
         file = root / "db" / "knowledge.sqlite3"
-        for path in (
-            root,
-            file.parent,
-            file,
-            Path(str(file) + "-journal"),
-            Path(str(file) + "-wal"),
-            Path(str(file) + "-shm"),
-        ):
-            try:
-                info = path.lstat()
-            except FileNotFoundError:
-                continue
-            if path in (root, file.parent):
-                if not stat.S_ISDIR(info.st_mode):
-                    raise ValueError("Invalid knowledge directory")
-            elif not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-                raise ValueError("Invalid knowledge store location")
-        db = sqlite3.connect(file, timeout=1)
+        db = connect(file, timeout=1)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys=ON")
         db.execute("PRAGMA secure_delete=ON")
@@ -213,6 +206,8 @@ class KnowledgeMemory:
         valid_until: float | None = None,
     ) -> str:
         """Stage an immutable proposal. It is invisible until explicitly approved."""
+        if user.project and user.project != note.project:
+            raise PermissionError("Mismatched project")
         _label(note.source, 512)
         _label(note.project, 128, optional=True)
         _label(key, 128, optional=True)
@@ -258,18 +253,18 @@ class KnowledgeMemory:
         return await self._run(user, stage, stage=True)
 
     async def inspect(self, user: UserContext, note_id: str) -> Record:
-        return await self._run(user, lambda db, now: _get(db, note_id))
+        return await self._run(user, lambda db, now: _get(db, note_id, user))
 
     async def approve(self, user: UserContext, note_id: str) -> None:
         def promote(db: sqlite3.Connection, now: float) -> None:
-            draft = _get(db, note_id)
+            draft = _get(db, note_id, user)
             _expiry(now, draft.valid_until)
             if draft.approved is not None:
                 raise ValueError("Already reviewed")
             key = draft.key
             prior = draft.note.supersedes
             if prior:
-                old = _get(db, prior)
+                old = _get(db, prior, user)
                 if (
                     old.approved is None
                     or (old.valid_until is not None and old.valid_until <= now)
@@ -291,6 +286,7 @@ class KnowledgeMemory:
 
     async def delete(self, user: UserContext, note_id: str) -> None:
         def remove(db: sqlite3.Connection, now: float) -> None:
+            _get(db, note_id, user)
             if not db.execute("DELETE FROM items WHERE id=?", (note_id,)).rowcount:
                 raise LookupError("Record unavailable")
             # The same transaction retires the identity even for an unapproved draft.
@@ -342,7 +338,7 @@ class KnowledgeMemory:
 
         def connect(db: sqlite3.Connection, now: float) -> None:
             _expiry(now, valid_until)
-            active = _active(_records(db, now))
+            active = _managed(db, now, user)
             if any(k not in active or active[k].note.kind == "conflict" for k in (origin, target)):
                 raise LookupError("Inactive relationship endpoint")
             edge = Edge(origin, target, relation, support, source, now, valid_until)
@@ -356,6 +352,8 @@ class KnowledgeMemory:
 
     async def unlink(self, user: UserContext, origin: str, target: str, relation: Relation) -> None:
         def remove(db: sqlite3.Connection, now: float) -> None:
+            _get(db, origin, user)
+            _get(db, target, user)
             if not db.execute(
                 "DELETE FROM links WHERE origin=? AND target=? AND relation=?",
                 (origin, target, relation),
@@ -365,13 +363,13 @@ class KnowledgeMemory:
         await self._run(user, remove, change=True)
 
     async def edges(self, user: UserContext) -> tuple[Edge, ...]:
-        return await self._run(user, lambda db, now: _links(db, _active(_records(db, now)), now))
+        return await self._run(user, lambda db, now: _links(db, _managed(db, now, user), now))
 
     async def discover(self, user: UserContext, note_id: str) -> tuple[Edge, ...]:
         """Suggest same-project candidates for human review. No persistent changes."""
 
         def suggest(db: sqlite3.Connection, now: float) -> tuple[Edge, ...]:
-            active = _active(_records(db, now))
+            active = _managed(db, now, user)
             if note_id not in active:
                 raise LookupError("Inactive record")
             seed = active[note_id].note

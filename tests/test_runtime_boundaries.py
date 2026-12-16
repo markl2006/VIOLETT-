@@ -12,8 +12,8 @@ from violett.prime.actions import ActionGateway, Arguments, Grant, Tool
 from violett.prime.brain import BrainDependencies, PrimeBrain
 from violett.prime.memory import VaultMemory
 from violett.prime.planning import Plan, Route
-from violett.prime.skills import Skill, SkillRegistry
 from violett.prime.routing import MockProvider, ModelRouter
+from violett.prime.skills import Skill, SkillRegistry
 from violett.prime.types import BrainRequest, Budget, Intent, Status, ToolCall, UserContext
 from violett.prime.work import Event, Job, SQLiteWorkStore
 
