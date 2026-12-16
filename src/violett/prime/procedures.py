@@ -5,7 +5,7 @@ import json
 import re
 import sqlite3
 from collections import Counter
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Generator, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass
 from hashlib import sha256
@@ -253,7 +253,7 @@ class ProcedureLibrary:
                 """)
 
     @contextmanager
-    def _db(self, uid: str, *, write: bool = False) -> Iterator[sqlite3.Connection]:
+    def _db(self, uid: str, *, write: bool = False) -> Generator[sqlite3.Connection, None, None]:
         path = self._paths.get(uid)
         if path is None:
             raise PermissionError("Unknown account")

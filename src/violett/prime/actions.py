@@ -75,7 +75,7 @@ class Tool:
 
     def definition(self) -> dict[str, object]:
         """Generate the model-facing schema from the same types used at dispatch."""
-        types = {str: "string", int: "integer", bool: "boolean"}
+        types: dict[type, str] = {str: "string", int: "integer", bool: "boolean"}
         properties = {
             name: {"type": "string", "enum": list(kind)}
             if isinstance(kind, tuple)

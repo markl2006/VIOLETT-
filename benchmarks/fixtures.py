@@ -209,8 +209,10 @@ class FixtureModel:
         if isinstance(reply, ToolCall):
             self.proposals.append(reply)
             yield reply
-        else:
+        elif isinstance(reply, str):
             split = len(reply) // 2
             yield reply[:split]
             yield reply[split:]
+        else:
+            raise TypeError("Invalid scripted response")
         yield Finish("stop")

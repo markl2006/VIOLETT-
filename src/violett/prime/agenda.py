@@ -140,9 +140,9 @@ def project(events: list[Event], now: float) -> AgendaItem:
         elif entry.name == "verified":
             verified = data["result"] is True
         elif entry.name == "learned":
-            history.append(
-                Evidence(**{**data["evidence"], "status": Support(data["evidence"]["status"])})
-            )
+            recorded = dict(data["evidence"])
+            recorded["status"] = Support(recorded["status"])
+            history.append(Evidence(**recorded))
             review = data["review"]
         elif entry.name == "reviewed":
             review = data["review"]
