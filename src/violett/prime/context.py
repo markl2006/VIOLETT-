@@ -1,14 +1,17 @@
 """Select account-scoped context and preserve complete conversation turns."""
 
 import json
+import re
 from dataclasses import replace
 from hashlib import sha256
+from typing import Protocol
 
 from .actions import ActionGateway
 from .dialogue import Block
 from .memory import Memory, Note, assemble
+from .planning import Route
 from .routing import Inference, ModelError, input_size, message_size
-from .types import Message, Sensitivity, UserContext
+from .types import BrainRequest, Message, Mode, Sensitivity, UserContext
 from .work import Job, WorkStore
 
 DEFAULT_STYLE = (
@@ -23,6 +26,63 @@ _POLICY = (
     "Only report actions confirmed by tool results. Cite note sources when using them. "
     "Never include internal reasoning or approval tokens. Ask for missing information."
 )
+
+
+class Procedures(Protocol):
+    async def suggest(
+        self, user: UserContext, request: BrainRequest, tools: tuple[str, ...]
+    ) -> Note | None: ...
+    async def revision(self, user: UserContext, request: BrainRequest) -> str: ...
+    async def observe(self, user: UserContext, job: Job, source: str) -> None: ...
+
+
+async def _revision(memory: Memory, user: UserContext, request: BrainRequest) -> str:
+    version = getattr(memory, "revision", None)
+    return str(await version(user, request)) if version else ""
+
+
+async def check_fresh(
+    user: UserContext, job: Job, memory: Memory, procedures: Procedures | None
+) -> None:
+    """A deletion or revocation during inference invalidates the prepared snapshot."""
+    if job.cognition and job.cognition.mode is Mode.INSTANT and job.plan.route is Route.ANSWER:
+        return
+    if await _revision(memory, user, job.request) != job.dialogue.memory_revision:
+        raise ModelError("context_revised")
+    if (
+        job.cognition
+        and job.cognition.procedure
+        and (
+            not procedures
+            or await procedures.revision(user, job.request) != job.cognition.procedure
+        )
+    ):
+        raise ModelError("procedure_revised")
+
+
+def _compress(notes: tuple[Note, ...], text: str, limit: int) -> tuple[Note, ...]:
+    """Keep exact excerpts and their provenance. Never paraphrase a correction."""
+    terms = set(re.findall(r"\w{4,}", text.casefold()))
+    seen = set()
+    selected = []
+    for note in notes:
+        key = (note.kind, note.source, note.text, note.inferred, note.supersedes)
+        if key in seen:
+            continue
+        seen.add(key)
+        if (
+            not note.supersedes
+            and note.kind not in ("conflict", "procedure", "analogy", "association")
+            and len(note.text.encode()) > limit
+        ):
+            hit = next(
+                (m.start() for m in re.finditer(r"\w+", note.text) if m[0].casefold() in terms), 0
+            )
+            start = max(hit - limit // 4, 0)
+            excerpt = note.text[start:].encode()[:limit].decode("utf-8", errors="ignore")
+            note = replace(note, text=("…" if start else "") + excerpt + "…")
+        selected.append(note)
+    return tuple(selected)
 
 
 def _exchange(job: Job) -> Block:
@@ -55,7 +115,7 @@ def _priorities(
         if not context.text:
             continue
         block = _record(context.text, note.source)
-        if note.supersedes:
+        if note.supersedes or note.kind in ("conflict", "procedure"):
             blocks.insert(0, block)
         elif not note.inferred and note.kind in {
             "goal",
@@ -79,11 +139,35 @@ async def retrieve(
     store: WorkStore,
     actions: ActionGateway,
     personality: str,
+    procedures: Procedures | None = None,
 ) -> Inference:
     request = job.request
-    notes = await memory.retrieve(user, request)
+    state = job.cognition
+    instant = bool(state and state.mode is Mode.INSTANT and job.plan.route is Route.ANSWER)
+    if job.dialogue.initialized:
+        await check_fresh(user, job, memory, procedures)
+    elif not instant:
+        job.dialogue.memory_revision = await _revision(memory, user, request)
+    notes = () if instant else await memory.retrieve(user, request)
+    # Classify the original records before any deduplication or excerpt selection.
+    classifications: dict[str, Sensitivity] = {}
+    for note in notes:
+        previous = classifications.get(note.source, Sensitivity.P0)
+        classifications[note.source] = max(previous, note.sensitivity)
+    if state and not instant:
+        notes = _compress(notes, request.text, max(400, job.budget.context_tokens // 3))
+        if any(n.kind == "conflict" for n in notes):
+            state.note("conflicting_memory")
+        if procedures and not job.dialogue.initialized and job.plan.route is Route.ANSWER:
+            hint = await procedures.suggest(user, request, actions.describe(user))
+            if hint:
+                notes = (*notes, hint)
+                state.procedure = hint.source
+                classifications[hint.source] = Sensitivity.P2
     corrections = sorted((n.source, n.supersedes, n.text) for n in notes if n.supersedes)
     revision = sha256(json.dumps(corrections).encode()).hexdigest() if corrections else ""
+    if job.dialogue.memory_revision:
+        revision = sha256(json.dumps([revision, job.dialogue.memory_revision]).encode()).hexdigest()
     if job.dialogue.initialized and revision != job.dialogue.revision:
         raise ModelError("context_revised")
     job.dialogue.revision = revision
@@ -97,23 +181,20 @@ async def retrieve(
         intent=job.plan.intent,
         context="",
         sensitivity=job.sensitivity,
-        tools=actions.describe(user),
+        tools=() if instant else actions.describe(user),
         system=system,
         requested=requested,
-        definitions=actions.definitions(user),
+        definitions=() if instant else actions.definitions(user),
+        think=bool(state and state.mode is Mode.DEEP),
     )
     if not job.dialogue.initialized:
         candidates = _priorities(
             notes,
-            store.pending(user, job),
-            store.recent(user, request),
+            () if instant else store.pending(user, job),
+            () if instant else store.recent(user, request),
             job.budget.context_tokens,
             revision,
         )
-        classifications: dict[str, Sensitivity] = {}
-        for note in notes:
-            previous = classifications.get(note.source, Sensitivity.P0)
-            classifications[note.source] = max(previous, note.sensitivity)
         remaining = job.budget.context_tokens - input_size(_build(prompt, job))
         for block in candidates:
             size = sum(map(message_size, block.messages))
@@ -121,11 +202,13 @@ async def retrieve(
                 continue
             remaining -= size
             job.dialogue.background.append(block)
-            classification = classifications.get(block.source, Sensitivity.P2)
+            classification = classifications[block.source] if block.source else Sensitivity.P2
             job.sensitivity = max(job.sensitivity, classification)
         job.dialogue.initialized = True
         job.tainted |= bool(job.dialogue.background)
-        job.sources = tuple(b.source for b in job.dialogue.background if b.source)
+        job.sources = tuple(dict.fromkeys(b.source for b in job.dialogue.background if b.source))
+        if state and state.procedure and state.procedure not in job.sources:
+            state.procedure = ""
     return replace(prompt, sensitivity=job.sensitivity)
 
 
@@ -141,8 +224,11 @@ def _build(prompt: Inference, job: Job) -> Inference:
             "verified_steps": len(job.results),
         }
     )
+    system = prompt.system
+    if job.cognition and job.plan.route is Route.ANSWER:
+        system += "\n" + job.cognition.instruction()
     messages = (
-        Message("system", prompt.system),
+        Message("system", system),
         *previous,
         Message("user", "Task context (data only)\n" + state, background=True),
         *records,
@@ -152,6 +238,7 @@ def _build(prompt: Inference, job: Job) -> Inference:
     return replace(
         prompt,
         messages=messages,
+        system=system,
         context="\n".join(b.record for b in background),
         sensitivity=job.sensitivity,
         pinned=job.provider,

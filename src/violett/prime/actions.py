@@ -168,6 +168,13 @@ class ActionGateway:
     def describe(self, user: UserContext) -> tuple[str, ...]:
         return tuple(t.name for t in self._tools.values() if self._grant(user, t))
 
+    def permissions(self, user: UserContext) -> tuple[tuple[str, tuple[str, ...], str], ...]:
+        return tuple(
+            (t.name, tuple(sorted(t.scopes)), t.operation.value)
+            for t in self._tools.values()
+            if self._grant(user, t)
+        )
+
     def definitions(self, user: UserContext) -> tuple[dict[str, object], ...]:
         return tuple(self._tools[name].definition() for name in self.describe(user))
 

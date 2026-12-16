@@ -5,6 +5,7 @@ import asyncio
 import json
 import re
 from collections.abc import AsyncGenerator, Iterator, Mapping
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
@@ -12,9 +13,9 @@ from time import perf_counter
 from .access import TestSessions, provision
 from .brain import BrainDependencies, PrimeBrain
 from .builtins import project_gateway
-from .memory import Note
+from .memory import Memory, Note
 from .routing import Inference, ModelRouter, Provider
-from .types import BrainRequest, Budget, EventKind, Finish, Status, ToolCall, UserContext
+from .types import BrainRequest, Budget, EventKind, Finish, Mode, Status, ToolCall, UserContext
 from .work import SQLiteWorkStore
 
 QUESTION = (
@@ -87,12 +88,19 @@ class SimulatedAnalyst:
 
 
 async def demonstrate(
-    provider: Provider, budget: Budget, question: str = QUESTION, *, chat: bool = False
+    provider: Provider,
+    budget: Budget,
+    question: str = QUESTION,
+    *,
+    chat: bool = False,
+    mode: Mode = Mode.AUTO,
 ) -> bool:
     accounts = ("example-a", "example-b")
     sessions = TestSessions(accounts)
     with TemporaryDirectory() as base:
-        store = SQLiteWorkStore(provision(Path(base), sessions))
+        roots = provision(Path(base), sessions)
+        store = SQLiteWorkStore(roots)
+        credential = sessions.issue(accounts[0])
         record = Note(
             "line",
             "project",
@@ -100,24 +108,49 @@ async def demonstrate(
             "Prime/Projects/line.md#Throughput",
             project="sample",
         )
-        # The model must fetch the evidence. It isn't preloaded into the prompt.
-        tools = project_gateway(accounts, FixtureNotes({accounts[0]: record}), store)
+        # The scored run requires tool retrieval. Interactive trials also exercise
+        # the cognitive index on an explicitly synthetic, throwaway project.
+        memory: Memory = FixtureNotes({})
+        tool_memory: Memory = FixtureNotes({accounts[0]: record})
+        if chat:
+            from .knowledge import KnowledgeMemory
+
+            index = KnowledgeMemory(roots)
+            user = sessions.authenticate(credential)
+            for fixture in (
+                record,
+                Note("dispatch", "fact", "Shipping delay is four days.", "sample#timing", "sample"),
+                Note("old", "decision", "Use pier three.", "sample#old", "sample"),
+                Note(
+                    "current",
+                    "decision",
+                    "Use pier eight.",
+                    "sample#current",
+                    "sample",
+                    supersedes="old",
+                ),
+            ):
+                await index.propose(user, fixture)
+                await index.approve(user, fixture.id)
+            memory = tool_memory = index
+        tools = project_gateway(accounts, tool_memory, store)
         brain = PrimeBrain(
             BrainDependencies(
                 sessions,
                 store,
-                FixtureNotes({}),
+                memory,
                 ModelRouter((provider,)),
                 tools,
                 budget=budget,
             )
         )
-        credential = sessions.issue(accounts[0])
         if chat:
             print("Synthetic project session. Enter a blank line to exit.")
             try:
                 while text := input("> ").strip():
-                    reply = await brain.handle(credential, BrainRequest(text, project="sample"))
+                    reply = await brain.handle(
+                        credential, BrainRequest(text, project="sample", mode=mode)
+                    )
                     print(reply.text)
                     if reply.sources:
                         print(*reply.sources)
@@ -127,7 +160,7 @@ async def demonstrate(
                 await brain.shutdown()
                 sessions.revoke(credential)
             return True
-        request = BrainRequest(question, project="sample")
+        request = BrainRequest(question, project="sample", mode=mode)
         started = perf_counter()
         first = response = None
         async for event in brain.stream(credential, request):
@@ -146,6 +179,8 @@ async def demonstrate(
             f"Provider {provider.name} · {job.metrics.model_rounds} model rounds · "
             f"{job.metrics.tool_rounds} tool rounds"
         )
+        if job.cognition:
+            print(f"Profile {job.cognition.mode} · {job.cognition.repairs} answer repairs")
         print(" → ".join(s.call.name for s in verified))
         print(response.text)
         print(response.status, *response.sources)
@@ -179,7 +214,15 @@ def main() -> None:
     parser.add_argument(
         "--chat", action="store_true", help="Keep a live synthetic session open for follow-ups"
     )
+    parser.add_argument("--mode", choices=list(Mode), type=Mode, default=Mode.AUTO)
+    parser.add_argument(
+        "--allow-thinking",
+        action="store_true",
+        help="Permit supported local thinking on Deep requests",
+    )
     args = parser.parse_args()
+    if args.allow_thinking and not args.live:
+        parser.error("Thinking is only available with --live")
     if args.chat and not args.live:
         parser.error("--chat requires --live and an explicitly configured endpoint")
     provider: Provider = SimulatedAnalyst()
@@ -188,11 +231,11 @@ def main() -> None:
         from .ollama import OllamaProvider
 
         try:
-            provider = OllamaProvider.from_env()
+            provider = replace(OllamaProvider.from_env(), allow_thinking=args.allow_thinking)
             budget = Budget(context_tokens=provider.context - 2048, output_tokens=2048, seconds=180)
         except ValueError as exc:
             parser.error(str(exc))
-    if not asyncio.run(demonstrate(provider, budget, args.ask, chat=args.chat)):
+    if not asyncio.run(demonstrate(provider, budget, args.ask, chat=args.chat, mode=args.mode)):
         raise SystemExit("The demonstration did not verify the full workflow.")
 
 

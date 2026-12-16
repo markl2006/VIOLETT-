@@ -63,6 +63,7 @@ class Dialogue:
     background: list[Block] = field(default_factory=list)
     initialized: bool = False
     revision: str = ""
+    memory_revision: str = ""
 
     def pairs(self) -> tuple[Message, ...]:
         messages = []
@@ -82,4 +83,10 @@ class Dialogue:
             Block(tuple(_message(m) for m in b["messages"]), b["record"], b["source"])
             for b in data.get("background", ())
         ]
-        return cls(steps, blocks, data.get("initialized", False), data.get("revision", ""))
+        return cls(
+            steps,
+            blocks,
+            data.get("initialized", False),
+            data.get("revision", ""),
+            data.get("memory_revision", ""),
+        )

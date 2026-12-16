@@ -24,6 +24,7 @@ class Inference:
     messages: tuple[Message, ...] = ()
     definitions: tuple[dict[str, object], ...] = ()
     pinned: str = ""
+    think: bool = False
 
 
 @dataclass(frozen=True)
@@ -99,6 +100,13 @@ class ModelRouter:
         for provider in self._providers:
             if type(provider.reserve_micros) is not int or provider.reserve_micros < 0:
                 raise ValueError("Invalid provider reservation")
+
+    def local_models(self) -> tuple[tuple[str, str, int | None], ...]:
+        return tuple(
+            (p.name, getattr(p, "model", ""), getattr(p, "context", None))
+            for p in self._providers
+            if not p.cloud
+        )
 
     def fit(self, budget: Budget) -> Budget:
         """Reserve generation space before packing context for a single local model."""

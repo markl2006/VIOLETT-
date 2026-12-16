@@ -25,6 +25,8 @@ async def generate(
     record: Record,
 ) -> Generation:
     metrics = job.metrics
+    if metrics.model_rounds >= job.budget.max_rounds + 1 + job.budget.max_retries:
+        raise ModelError("generation_limit")
     remaining = job.budget.output_tokens - metrics.output_tokens
     if remaining <= 0:
         raise ModelError("output_limit")
@@ -87,6 +89,9 @@ def accept_calls(job: Job, prompt: Inference, calls: list[ToolCall]) -> None:
             raise ActionError("unexpected_call")
         job.proposed = True
         return
+    failures = sum(bool(step.error) for step in job.dialogue.steps)
+    if job.cognition and failures + job.cognition.repairs > job.budget.max_retries:
+        raise ActionError("retry_limit")
     if job.metrics.tool_rounds >= job.budget.max_rounds:
         raise ActionError("round_limit")
     if len(job.dialogue.steps) + len(calls) > job.budget.max_steps:

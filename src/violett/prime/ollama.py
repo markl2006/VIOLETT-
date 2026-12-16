@@ -122,7 +122,9 @@ def _finish(frame: dict[str, Any], budget: Budget, context: int) -> Finish:
         raise ModelError("context_limit")
     if outputs is not None and outputs > budget.output_tokens:
         raise ModelError("output_limit")
-    return Finish("stop", inputs, outputs, _metric(frame, "total_duration"))
+    return Finish(
+        "stop", inputs, outputs, _metric(frame, "total_duration"), _metric(frame, "eval_duration")
+    )
 
 
 def _visible(text: str) -> tuple[str, str]:
@@ -160,6 +162,7 @@ class OllamaProvider:
     model: str
     token: str = field(default="", repr=False)
     context: int = 8192
+    allow_thinking: bool = False
     transport: httpx.AsyncBaseTransport | None = field(default=None, kw_only=True, repr=False)
     name = "ollama"
     cloud = False
@@ -168,6 +171,8 @@ class OllamaProvider:
     supports_tools = True
 
     def __post_init__(self) -> None:
+        if type(self.allow_thinking) is not bool:
+            raise ValueError("Expected a boolean thinking policy")
         origin = _ORIGIN.fullmatch(self.url)
         if not origin or int(origin[1] or 1) > 65535:
             raise ValueError("Expected a loopback HTTP or authenticated tailnet HTTPS origin")
@@ -193,7 +198,7 @@ class OllamaProvider:
             context=context,
         )
 
-    async def _preflight(self, client: httpx.AsyncClient, model: str, tools: bool) -> None:
+    async def _preflight(self, client: httpx.AsyncClient, model: str, tools: bool) -> bool:
         # Recheck every round. A local alias can change between two requests.
         query = {"model": model, "options": {"num_ctx": self.context}}
         async with client.stream("POST", "/api/show", json=query) as response:
@@ -224,6 +229,8 @@ class OllamaProvider:
             or not any(value is False for value in thinking["values"])
         ):
             raise ModelError("unsupported_model")
+
+        return bool(thinking and "thinking" in caps and any(v is True for v in thinking["values"]))
 
     async def _chat(
         self, prompt: Inference, budget: Budget
@@ -259,7 +266,8 @@ class OllamaProvider:
             follow_redirects=False,
             transport=self.transport,
         ) as client:
-            await self._preflight(client, model, bool(prompt.definitions))
+            supported = await self._preflight(client, model, bool(prompt.definitions))
+            body["think"] = self.allow_thinking and supported and prompt.think
             async with client.stream("POST", "/api/chat", json=body) as response:
                 async for frame in _frames(response):
                     if finish:
@@ -276,6 +284,9 @@ class OllamaProvider:
                         raise ModelError("output_limit")
                     if frame["done"]:
                         finish = _finish(frame, budget, self.context)
+                        # Hidden tokens consume the same budget, but never enter chat history.
+                        if body["think"] and not finish.output_tokens:
+                            raise ModelError("missing_usage")
                     visible, held = _visible(held + content)
                     if visible:
                         yield visible

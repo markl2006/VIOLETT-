@@ -10,6 +10,7 @@ from time import time
 from typing import Protocol
 from uuid import uuid4
 
+from .cognition import CognitiveState
 from .dialogue import Dialogue, Metrics
 from .planning import Plan, Route
 from .types import (
@@ -52,6 +53,7 @@ class Job:
     dialogue: Dialogue = field(default_factory=Dialogue)
     metrics: Metrics = field(default_factory=Metrics)
     uncertain: bool = False
+    cognition: CognitiveState | None = None
 
     def response(self) -> BrainResponse:
         sources = self.sources if self.plan.route is Route.ANSWER else ()
@@ -60,6 +62,7 @@ class Job:
     @classmethod
     def decode(cls, payload: str) -> "Job":
         values = json.loads(payload)
+        cognition = values.pop("cognition", None)
         spec = values.pop("plan")
         contract = Plan(
             Intent(spec["intent"]),
@@ -76,6 +79,7 @@ class Job:
             sensitivity=Sensitivity(values.pop("sensitivity")),
             sources=tuple(values.pop("sources")),
             corrections=tuple(values.pop("corrections")),
+            cognition=CognitiveState.decode(cognition) if cognition else None,
             dialogue=Dialogue.decode(values.pop("dialogue", {})),
             metrics=Metrics(**values.pop("metrics", {})),
             **values,
@@ -219,6 +223,7 @@ class SQLiteWorkStore:
             return tuple(
                 f"{other.status}: {other.request.text} ({len(other.results)} steps verified)"
                 for other in (Job.decode(row[0]) for row in rows)
+                if other.dialogue.memory_revision == job.dialogue.memory_revision
             )
 
     def events(self, user: UserContext, task_id: str) -> list[Event]:
