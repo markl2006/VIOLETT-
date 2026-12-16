@@ -9,15 +9,18 @@ from time import monotonic
 
 from .access import Sessions
 from .actions import ActionError, ActionGateway, args_hash
-from .context import DEFAULT_STYLE, for_round, retrieve
+from .cognition import CognitiveController
+from .context import DEFAULT_STYLE, Procedures, check_fresh, for_round, retrieve
 from .evidence import check_answer
 from .generation import accept_calls, answer_text, generate
 from .genesis import Forge
 from .learning import Experience, experiences
 from .memory import Memory
 from .planning import Route, plan
+from .priority import InferenceSlots
 from .routing import Inference, ModelError, ModelRouter
 from .skills import SkillRegistry
+from .telemetry import SelfModel, snapshot
 from .types import (
     BrainEvent,
     BrainRequest,
@@ -46,6 +49,10 @@ class BrainDependencies:
     budget: Budget = field(default_factory=Budget)
     classify_data: Callable[[UserContext, BrainRequest], Sensitivity] = lambda *_: Sensitivity.P2
     personality: str = DEFAULT_STYLE
+    controller: CognitiveController | None = field(default_factory=CognitiveController)
+    procedures: Procedures | None = None
+    inference: InferenceSlots = field(default_factory=InferenceSlots)
+    research: bool = False
 
 
 @dataclass(frozen=True)
@@ -80,6 +87,17 @@ class PrimeBrain:
     def board(self, credential: str) -> list[Job]:
         return self.deps.store.board(self.deps.sessions.authenticate(credential))
 
+    def self_model(self, credential: str) -> SelfModel:
+        user = self.deps.sessions.authenticate(credential)
+        return snapshot(
+            user,
+            self.deps.store.board(user),
+            self.deps.actions,
+            self.deps.router,
+            self.deps.budget,
+            closed=self._closed,
+        )
+
     def learning(self, credential: str) -> list[Experience]:
         return experiences(self.board(credential))
 
@@ -98,6 +116,9 @@ class PrimeBrain:
             self.deps.router.fit(self.deps.budget),
             sensitivity=self.deps.classify_data(user, request),
         )
+        if controller := self.deps.controller:
+            job.cognition = controller.select(request, job.plan)
+            job.budget = controller.limit(job.cognition, job.plan, job.budget)
         self.deps.store.save(job, Event(job.id, "queued", {"intent": job.plan.intent}))
         async with aclosing(self._events(credential, job)) as events:
             async for event in events:
@@ -219,6 +240,8 @@ class PrimeBrain:
 
         def record(name: str, **fields: str | float) -> None:
             job.elapsed = previous + monotonic() - start
+            if job.cognition and name in ("verified", "observation_error", "succeeded"):
+                job.cognition.progress(job)
             self.deps.store.save(job, Event(job.id, name, fields))
             if name == "verified":
                 emit(BrainEvent(job.id, EventKind.CHECKPOINT, str(fields["tool"])))
@@ -239,6 +262,7 @@ class PrimeBrain:
                     self.deps.store,
                     self.deps.actions,
                     self.deps.personality,
+                    self.deps.procedures,
                 )
                 record("retrieved", sources=len(job.sources))
                 authenticate()
@@ -248,8 +272,17 @@ class PrimeBrain:
                 ):
                     raise ActionError("plan_changed")
                 emit(BrainEvent(job.id, EventKind.PLAN, current.criteria))
-                record("planned", route=current.route, steps=len(current.calls))
-                if current.route is Route.BLOCKED:
+                record(
+                    "planned",
+                    route=current.route,
+                    steps=len(current.calls),
+                    mode=job.cognition.mode if job.cognition else "legacy",
+                )
+                if job.cognition and "conflicting_memory" in job.cognition.uncertainties:
+                    job.status = Status.BLOCKED
+                    job.reply = "I found conflicting records. Which source should I use?"
+                    record("clarification_required", reason="conflicting_memory")
+                elif current.route is Route.BLOCKED:
                     job.status, job.reply = Status.BLOCKED, current.criteria
                 elif current.route is Route.FORGE:
                     await self._delegate(user, job, record)
@@ -272,6 +305,8 @@ class PrimeBrain:
         if job.error:
             job.status = Status.BLOCKED if job.results else Status.FAILED
             job.reply = f"I couldn't verify completion ({job.error})."
+            if job.cognition:
+                job.cognition.note(job.error)
         if job.uncertain:
             job.status = Status.BLOCKED
             job.reply = "The action may have taken effect. Check its outcome before retrying."
@@ -294,6 +329,21 @@ class PrimeBrain:
             elapsed_ms=int((monotonic() - start) * 1000),
         )
 
+        if (
+            self.deps.procedures
+            and job.cognition
+            and job.cognition.procedure
+            and job.status in (Status.SUCCEEDED, Status.FAILED, Status.BLOCKED)
+        ):
+            try:
+                async with asyncio.timeout(min(0.5, job.budget.seconds - job.elapsed)):
+                    await self.deps.procedures.observe(authenticate(), job, job.cognition.procedure)
+            except Exception as exc:  # noqa: BLE001 - bookkeeping must not replay a durable result
+                logger.warning(
+                    "procedure_observation_failed",
+                    extra={"task_id": job.id, "kind": type(exc).__name__},
+                )
+
     async def _converse(
         self,
         job: Job,
@@ -306,15 +356,19 @@ class PrimeBrain:
     ) -> None:
         """Resume saved work before generating anything new. Only the host advances rounds."""
         while job.status is Status.RUNNING:
-            authenticate()
             pending = any(not step.complete for step in job.dialogue.steps)
             if job.plan.skill or job.proposed or pending:
+                await check_fresh(authenticate(), job, self.deps.memory, self.deps.procedures)
                 await execute(job, self.deps.actions, authenticate, record, approval, pause)
                 approval = None
                 continue
 
             current = for_round(prompt, job)
-            generation = await generate(job, current, self.deps.router, record)
+            async with self.deps.inference.claim(research=self.deps.research):
+                await check_fresh(authenticate(), job, self.deps.memory, self.deps.procedures)
+                authenticate()
+                generation = await generate(job, current, self.deps.router, record)
+            await check_fresh(authenticate(), job, self.deps.memory, self.deps.procedures)
             authenticate()
             if generation.calls:
                 accept_calls(job, current, generation.calls)
@@ -332,7 +386,17 @@ class PrimeBrain:
             if current.requested:
                 raise ActionError("expected_call")
             answer = answer_text(generation)
-            check_answer(job, self.deps.actions, answer)
+            if job.cognition:
+                job.cognition.candidates += 1
+            try:
+                check_answer(job, self.deps.actions, answer)
+                if job.cognition:
+                    CognitiveController.verify(job, answer)
+            except ActionError as exc:
+                if not CognitiveController.repair(job, exc.code):
+                    raise
+                record("candidate_rejected", reason=exc.code)
+                continue
             job.reply = answer
             job.status = Status.SUCCEEDED
             # Even a text-only provider may end a stream with an error or an unsupported claim.

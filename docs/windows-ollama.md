@@ -57,11 +57,18 @@ $env:PYTHONPATH = 'src'
 uv run --frozen --python 3.11 python -m violett.prime.demo --live
 ```
 
-For a separate interactive session, append `--chat` to the command. Enter a blank line to exit. This mode uses the same synthetic project and does not grade answers.
+For a separate interactive session, append `--chat` to the command. Enter a blank line to exit. This mode creates an additional temporary knowledge store for the same synthetic project. Ask about delivery latency and which pier to use. Check for four days and pier eight. The superseded choice was pier three. The interactive session does not grade answers.
 
 For the scored demo, check for provider `ollama`, verified note retrieval followed by `calculate`, status `succeeded` and the source `Prime/Projects/line.md#Throughput`. The synthetic rate rises from 80 to 100 units per hour, a 25% increase. The demo fails if the answer lacks the required calculation or evidence. This fixture uses in-memory notes and temporary account storage. It does not exercise Windows vault permissions.
 
-The adapter sends structured messages and function schemas to [native chat](https://docs.ollama.com/api/chat). It uses `num_ctx` for the total window and `num_predict` for the remaining output budget. The live demo reserves 2,048 units of the window for output and allows 180 seconds for the entire task. It requests no truncation, context shifting or thinking.
+The adapter sends structured messages and function schemas to [native chat](https://docs.ollama.com/api/chat). It uses `num_ctx` for the total window and `num_predict` for the remaining output budget. The live demo reserves 2,048 units of the window for output and allows 180 seconds for the entire task. It disables truncation and context shifting. Thinking is off by default.
+
+For a separate matched comparison, run the following pair and retain failures as observations. The host and the profile must both opt in. The [Ollama thinking controls](https://docs.ollama.com/capabilities/thinking) must advertise both boolean values and the thinking capability. Otherwise the adapter stays off or refuses an unsupported configuration. The adapter discards private reasoning and requires charged usage when thinking is active. Check actual server support before interpreting the comparison.
+
+```powershell
+uv run --frozen --python 3.11 python -m violett.prime.demo --live --mode deep
+uv run --frozen --python 3.11 python -m violett.prime.demo --live --mode deep --allow-thinking
+```
 
 The adapter streams text to PRIME, which checks completed generations before displaying an answer. [Tool calls](https://docs.ollama.com/capabilities/tool-calling) are held in order until the entire NDJSON response closes cleanly with `done: true` and `done_reason: stop`. Malformed calls, [stream errors or missing completion](https://docs.ollama.com/api/errors) invalidate the batch. PRIME independently authorizes and verifies each call. It sends results back as named tool messages.
 
@@ -77,6 +84,48 @@ nvidia-smi --query-gpu=timestamp,name,utilization.gpu,memory.used,memory.total -
 2. Repeat with `$env:VIOLETT_OLLAMA_CONTEXT` set to `16384` and then `32768` if memory permits. Keep the model, input, output ceiling and concurrency fixed. Add progressively longer synthetic history in a separate test to measure retrieval under pressure. Verify an early fact and a late correction survive.
 3. Record the actual `ollama ps` context, GPU placement, peak sampled VRAM, time to first visible output, total latency, number of rounds, tool accuracy and answer quality. Where supplied, the adapter returns server token counts (`prompt_eval_count`, `eval_count`) and elapsed nanoseconds (`total_duration`) through `Finish`. PRIME's conservative byte bounds are separate from server token counts.
 4. Stop increasing context if the machine begins paging, offloading to CPU or losing responsiveness. Choose the smallest window that meets the task and latency targets. On a shared host, coordinate shutdown. Ctrl+C stops monitoring or the foreground server in the corresponding window. [`ollama stop`](https://docs.ollama.com/cli) unloads one model. Quit the tray app to close a desktop server.
+
+## 5. Compare installed models with Cognitive Engine V1
+
+Run the [local benchmark](../benchmarks/local_models.py) **only on the authorized Windows test machine**. Use the loopback settings above without a gateway token. Set `VIOLETT_OLLAMA_MODEL` to the actual configured tag before comparing. The runner looks up the configured model, the explicit 9B tag and [Qwen3.5 27B Q4_K_M](https://ollama.com/library/qwen3.5:27b-q4_K_M) in the [installed inventory](https://docs.ollama.com/api/tags). It runs identical names once and reports absent tags as skipped. Group aliases by digest. No pulls, service changes, automatic unloading, private vaults or cloud fallback occur.
+
+The 27B package is about 17 GB before runtime overhead. Expect a possible CPU/GPU split. Check available RAM and VRAM and begin with one window per candidate. Leave the server's automatic placement unchanged. Stop with Ctrl+C if paging or contention appears. Record the code revision, Windows build, GPU and driver, total RAM, idle consumption and any custom server or sampling settings. Use a quiet host. Run the following sampler in a separate PowerShell window before starting. Replace GPU index 0 if necessary and keep the file in a private folder.
+
+```powershell
+$samples = Join-Path $env:TEMP ("prime-memory-" + [guid]::NewGuid() + ".csv")
+Write-Output $samples
+while ($true) {
+    $rss = Get-Process -Name 'ollama*' -ErrorAction SilentlyContinue | Measure-Object -Property WorkingSet64 -Sum
+    $gpu = nvidia-smi -i 0 --query-gpu=memory.used --format=csv,noheader,nounits
+    [pscustomobject]@{
+        utc = [DateTime]::UtcNow.ToString('o')
+        ollama_working_set_bytes = $rss.Sum
+        gpu_used_mib = $gpu
+    } | Export-Csv -Path $samples -NoTypeInformation -Append
+    Start-Sleep -Seconds 1
+}
+```
+
+For a controlled cold start, confirm the selected model is absent from `ollama ps` first. Run the following in the original client window. Use `--candidate 9b` or `--candidate 27b` in separate runs. Omitting the selector tries all installed candidates sequentially. Repeat at `16384` and `32768` only after validating headroom. Multiple approved windows can follow `--contexts`. A change of resident context may reload the model.
+
+```powershell
+$env:PYTHONPATH = 'src'
+$results = Join-Path $env:TEMP ("prime-models-" + [guid]::NewGuid() + ".jsonl")
+uv run --frozen --python 3.11 python -m benchmarks.local_models --live --candidate configured --contexts 8192 --repeats 5 | Set-Content -Path $results -Encoding utf8
+Get-Content $results | ForEach-Object { ConvertFrom-Json $_ } | Format-Table model, context, residency, lane, case, repeat, status, correct, skip
+```
+
+Each JSON line is a skip or a task. The harness runs serially with fresh synthetic accounts. Repeat zero is a PRIME conversation warm-up. A failed warm-up ends that configuration. The remaining repeats use the same 180-second ceiling, 2,048 output units and input allowance of window minus 2,048. Thinking stays off. Server defaults can vary by model. Record their values privately and check the JSON template and parameter fingerprints, model digest, version, actual job budget and profile before pooling results. Keep the model tags fixed throughout the run.
+
+| Field | Interpretation |
+| --- | --- |
+| `residency`, `before`, `after` | [Ollama running models](https://docs.ollama.com/api/ps) snapshots for the digest include model bytes, VRAM bytes and loaded context. Cold means initially absent. Warm requires the requested context already resident. Check post-run placement. Correlate UTC times with the sampler for peak observed GPU use and summed Ollama process working sets. Shared pages may be counted twice and short spikes may be missed. Leave absent samples unmeasured. |
+| `first_token_ns`, `first_visible_ns`, `elapsed_ns` | Task start to first nonempty streamed assistant text chunk, first visible answer and stream completion. Tool-only proposals do not count as text. Bare text can stream immediately. PRIME validates the answer before release. Internal token creation time is unavailable. |
+| `rounds`, `decode_tokens_per_second` | Per-round [server counts and timing](https://docs.ollama.com/api/chat). Decode rate divides summed output tokens by summed evaluation seconds, excluding load and prompt processing. Missing counts, incomplete streams or zero evaluation duration give a null rate. `input_bounds` are conservative host units. |
+| `correct`, `tools_correct` | Bare and PRIME use identical arithmetic and Python output-tracing questions with exact numeric grading. No generated code runs. PRIME additionally checks source-backed location recall, an early fact and late correction in a growing superseding record, and verified note lookup followed by the correct percentage calculation and result. These are narrow probes. Retrieval uses synthetic fixture notes. |
+| `review` | For the conversation prompt, hide model and lane and randomly order successful replies. Have two reviewers independently rate naturalness and usefulness from 1 to 5. A 1 is awkward or irrelevant, 3 is understandable but generic, 5 is fluent, empathetic and actionable within one minute. Record both scores by row. Failed turns remain failures. No automated fluency score is assigned. |
+
+Exclude injected transports, warm-ups and skipped rows from warm comparisons. Report missing cases and failures separately. Compare matching tasks, windows, residency and placement with the same number of repeats. Report successes over attempts, tool correctness, reviewer medians, median and p95 latency, decode speed and peak sampled memory. Flag small samples. Recheck any apparent lead on new tasks and reverse candidate order before selecting a default. No RTX 5080 winner or hardware results are established by the offline tests.
 
 ## Optional Mac client over Tailscale
 

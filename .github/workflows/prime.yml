@@ -33,3 +33,4 @@ jobs:
       - run: python -m violett.prime
       - run: python -m violett.prime.demo
       - run: python -m benchmarks
+      - run: python -m benchmarks.cognitive

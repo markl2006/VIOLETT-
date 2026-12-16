@@ -5,6 +5,13 @@ from enum import IntEnum, StrEnum
 from math import isfinite
 
 
+class Mode(StrEnum):
+    AUTO = "auto"
+    INSTANT = "instant"
+    THOUGHTFUL = "thoughtful"
+    DEEP = "deep"
+
+
 class Intent(StrEnum):
     QUESTION = "question"
     TASK = "task"
@@ -45,8 +52,10 @@ class BrainRequest:
     text: str
     project: str = ""
     conversation: str = "default"
+    mode: Mode | str = Mode.AUTO
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "mode", Mode(self.mode))
         for value, limit in ((self.text, 8192), (self.project, 128), (self.conversation, 128)):
             if not isinstance(value, str) or len(value.encode()) > limit:
                 raise ValueError("Invalid request field")
@@ -62,8 +71,11 @@ class Budget:
     seconds: float = 15.0
     max_steps: int = 4
     max_rounds: int = 4
+    max_retries: int = 1
 
     def __post_init__(self) -> None:
+        if type(self.max_retries) is not int or not 0 <= self.max_retries <= 3:
+            raise ValueError("Expected zero to three recovery attempts")
         limits = self.context_tokens, self.output_tokens, self.max_steps, self.max_rounds
         if any(type(n) is not int or n <= 0 for n in limits):
             raise ValueError("Invalid job limits")
@@ -98,6 +110,7 @@ class Finish:
     input_tokens: int | None = None
     output_tokens: int | None = None
     duration_ns: int | None = None
+    eval_ns: int | None = None
 
 
 @dataclass(frozen=True)

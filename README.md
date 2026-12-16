@@ -1,10 +1,15 @@
 # VIOLETT
 
-## PRIME 2.0 conversation engine
+## PRIME 2.0 · Cognitive Engine V1
 
 [PRIME](src/violett/prime/brain.py) coordinates conversations, account-scoped memory
 and verified actions. A model can propose tools, read their results and continue
 the same conversation. The host controls permissions, approvals and resource limits.
+
+The [cognitive controller](docs/cognitive-engine.md) selects Instant, Thoughtful or
+Deep mode and can repair independently checkable answers within the turn budget.
+An opt-in [knowledge store](docs/knowledge.md) and [reviewed procedures](docs/procedures.md)
+give each account durable context. Both require host-controlled review.
 
 ### Try the offline demo on macOS
 
@@ -16,6 +21,7 @@ model weights, account credentials or inference service.
 PYTHONPATH=src uv run --frozen --python 3.11 python -m violett.prime.demo
 PYTHONPATH=src uv run --frozen --python 3.11 python -m unittest discover -s tests -v
 PYTHONPATH=src uv run --frozen --python 3.11 python -m benchmarks
+PYTHONPATH=src uv run --frozen --python 3.11 python -m benchmarks.cognitive
 ```
 
 The simulated model searches a synthetic project, reads the matching note, and
@@ -24,6 +30,7 @@ hour, a 25% increase**, with the source `Prime/Projects/line.md#Throughput`.
 The benchmark measures how PRIME handles scripted model behavior. Evaluating a
 real model requires a separate live run and conversational review.
 
+- [Cognitive architecture and measured results](docs/cognitive-engine.md#measured-results)
 - [Developer guide, two-account demo and recovery API](docs/prime.md)
 - [Conversation architecture and validation](docs/conversation.md)
 - [Offline benchmark and human review rubric](benchmarks/README.md)
