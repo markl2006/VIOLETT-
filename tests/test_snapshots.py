@@ -112,6 +112,13 @@ class SnapshotTests(unittest.IsolatedAsyncioTestCase):
             self.restore(digest)
         self.assertFalse(self.out.exists())
 
+    def test_empty_directories_are_part_of_the_manifest(self) -> None:
+        digest = backup(self.roots, self.target)
+        (self.target / "accounts" / "beta" / "vault" / "Prime").rmdir()
+        with self.assertRaises(ValueError):
+            self.restore(digest)
+        self.assertFalse(self.out.exists())
+
     def test_reject_linked_or_unknown_data(self) -> None:
         link = self.roots["alpha"] / "vault" / "foreign"
         link.symlink_to(self.roots["beta"] / "vault", target_is_directory=True)

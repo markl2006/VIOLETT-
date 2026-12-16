@@ -12,7 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from .planning import Route
-from .storage import VERSION, check_file, check_identity, connect, exclusive
+from .storage import VERSION, check_directory, check_file, check_identity, connect, exclusive
 from .types import Status, UserContext
 from .work import TERMINAL, Event, SQLiteWorkStore
 
@@ -33,11 +33,11 @@ def _accounts(roots: Mapping[str, Path]) -> None:
 
 def _tree(directory: Path) -> dict[str, str]:
     """Hash paths relative to a private root. Fail on links, devices or unreadable entries."""
-    if not stat.S_ISDIR(directory.lstat().st_mode):
-        raise ValueError("Invalid snapshot directory")
+    check_directory(directory)
     found = {}
     for entry in directory.iterdir():
         if stat.S_ISDIR(entry.lstat().st_mode):
+            found[entry.name + "/"] = "directory"
             for key, value in _tree(entry).items():
                 found[entry.name + "/" + key] = value
         else:
@@ -81,8 +81,6 @@ def backup(roots: Mapping[str, Path], destination: Path) -> str:
         data = stage / "accounts"
         stage.mkdir(mode=0o700)
         for uid, root in sorted(roots.items()):
-            if root.is_symlink() or (root / "db").is_symlink():
-                raise ValueError("Linked account root")
             locks.enter_context(exclusive(root / "db"))
         # Take all database write locks before copying any member. The backup API
         # uses separate read connections so it also sees committed WAL pages.
@@ -90,6 +88,8 @@ def backup(roots: Mapping[str, Path], destination: Path) -> str:
         vaults = {}
         for uid, root in sorted(roots.items()):
             vaults[uid] = _tree(root / "vault")
+            if "Prime/" not in vaults[uid]:
+                raise ValueError("Missing Prime directory")
             for name, kind in _STORES.items():
                 path = root / "db" / name
                 if name != "prime.sqlite3" and not path.exists() and not path.is_symlink():
@@ -160,8 +160,7 @@ def restore(
     """Restore to new, quarantined roots only. The caller supplies trusted owner IDs and digest."""
     _accounts({uid: destination / uid for uid in accounts})
     _new_target(destination, {"snapshot": source})
-    if source.is_symlink():
-        raise ValueError("Linked snapshot")
+    check_directory(source)
     manifest = source / "manifest.json"
     check_file(manifest)
     payload = manifest.read_bytes()

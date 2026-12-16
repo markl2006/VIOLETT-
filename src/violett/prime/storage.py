@@ -11,19 +11,28 @@ from pathlib import Path
 VERSION = 1
 
 
+def _reparse(info: os.stat_result) -> bool:
+    return bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def check_directory(path: Path) -> None:
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or _reparse(info):
+        raise ValueError("Invalid private directory")
+
+
 def check_file(path: Path) -> None:
     try:
         info = path.lstat()
     except FileNotFoundError:
         return
-    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or _reparse(info):
         raise ValueError("Expected a private regular file")
 
 
 def validate_path(path: Path) -> None:
     for root in (path.parent.parent, path.parent):
-        if not stat.S_ISDIR(root.lstat().st_mode):
-            raise ValueError("Invalid database directory")
+        check_directory(root)
     check_file(path)
     for suffix in ("-journal", "-wal", "-shm"):
         check_file(Path(str(path) + suffix))
@@ -68,6 +77,8 @@ def check_identity(db: sqlite3.Connection, uid: str, kind: str) -> None:
 @contextmanager
 def exclusive(directory: Path) -> Generator[None, None, None]:
     """Hold the OS lock until the last active operation finishes or the process exits."""
+    check_directory(directory.parent)
+    check_directory(directory)
     path = directory / ".prime.lock"
     check_file(path)
     fd = os.open(path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
