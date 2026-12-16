@@ -40,7 +40,7 @@ async def _sample() -> str:
             subprocess.run,
             [
                 str(executable),
-                "--query-gpu=name,driver_version,memory.total,memory.free",
+                "--query-gpu=name,driver_version,memory.total,memory.free,utilization.gpu",
                 "--format=csv,noheader,nounits",
             ],
             stdin=subprocess.DEVNULL,
@@ -60,7 +60,7 @@ async def _sample() -> str:
 
 def _gpu(raw: str) -> Row:
     match = re.fullmatch(
-        r"(NVIDIA GeForce RTX 5080), *([0-9]+(?:\.[0-9]+)+), *([0-9]+), *([0-9]+)",
+        r"(NVIDIA GeForce RTX 5080), *([0-9]+(?:\.[0-9]+)+), *([0-9]+), *([0-9]+)(?:, *([0-9]+))?",
         raw.strip(),
     )
     if not match:
@@ -68,7 +68,36 @@ def _gpu(raw: str) -> Row:
     total, free = int(match[3]), int(match[4])
     if not 15000 <= total <= 16384 or not 0 < free <= total:
         raise ModelError("invalid_or_unavailable_vram")
-    return {"name": match[1], "driver": match[2], "total_mib": total, "free_mib": free}
+    utilization = int(match[5]) if match[5] is not None else None
+    if utilization is not None and utilization > 100:
+        raise ModelError("invalid_gpu_utilization")
+    return {
+        "name": match[1],
+        "driver": match[2],
+        "total_mib": total,
+        "free_mib": free,
+        "utilization_pct": utilization,
+    }
+
+
+def _reconcile(placement: Row, gpu: Row, initial: Row | None = None) -> None:
+    """Ollama reports bytes. The independent, device-wide sample rounds to whole MiB."""
+    if initial is not None and any(
+        gpu[key] != initial[key] for key in ("name", "driver", "total_mib")
+    ):
+        raise ModelError("gpu_changed")
+    if initial is None and placement["residency"] == "cold":
+        return
+    if initial is not None and placement["residency"] != "warm":
+        raise ModelError("loaded_context_mismatch")
+    if placement["placement"] != "gpu":
+        raise ModelError("cpu_offload")
+    # The two integer counters can lose a MiB to rounding. A provider estimate
+    # larger than all accounted device memory cannot establish full residency.
+    total = gpu["total_mib"]
+    used = total - gpu["free_mib"]
+    if placement["size_vram"] > min(total, used + 1) * (1 << 20):
+        raise ModelError("inconsistent_vram")
 
 
 def _models(response: Row) -> list[Row]:
@@ -199,16 +228,14 @@ async def diagnose(
                 "thinking": False,
             }
             checks["gpu_before"] = _gpu(await sample())
+            _reconcile(checks["before"], checks["gpu_before"])
             async with aclosing(exercise(provider)) as probes:
                 async for label, reading in probes:
                     checks[label] = reading
                     placement = await _snapshot(client, name, digest, provider.context)
                     reading["after"] = placement
-                    if placement["residency"] != "warm":
-                        raise ModelError("loaded_context_mismatch")
-                    if placement["placement"] != "gpu":
-                        raise ModelError("cpu_offload")
                     reading["gpu"] = _gpu(await sample())
+                    _reconcile(placement, reading["gpu"], checks["gpu_before"])
         report["ok"] = True
     except ModelError as exc:
         report["error"] = exc.code
