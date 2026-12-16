@@ -8,13 +8,14 @@ import resource
 import socket
 import sys
 from dataclasses import asdict
+from hashlib import sha256
 from pathlib import Path
 from time import process_time
 
 # Only trusted, installed program code loads before confinement. No site or cwd imports.
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from violett.prime import retrieval_lab as lab
+from violett.prime.experiment_families import family
 
 
 def _linux() -> None:
@@ -40,6 +41,7 @@ def _restrict() -> None:
     for key, limit in (
         (resource.RLIMIT_CPU, 2),
         (resource.RLIMIT_FSIZE, 0),
+        (resource.RLIMIT_NPROC, 0),
         (resource.RLIMIT_CORE, 0),
     ):
         resource.setrlimit(key, (limit, limit))
@@ -67,24 +69,49 @@ def _restrict() -> None:
     else:
         raise RuntimeError
 
+    # Check the OS prohibition itself with a child that can only exit immediately.
+    try:
+        pid = os.fork()
+    except OSError as exc:
+        if exc.errno not in (errno.EAGAIN, errno.EPERM, errno.EACCES):
+            raise
+    else:
+        if pid == 0:
+            os._exit(1)
+        os.waitpid(pid, 0)
+        raise RuntimeError("Process creation was not denied")
+
 
 def main() -> None:
     if not (sys.flags.isolated and sys.flags.no_site and sys.flags.dont_write_bytecode):
         raise RuntimeError
     _restrict()
-    request = json.loads(sys.stdin.buffer.read(8193))
+    raw = sys.stdin.buffer.read(8193)
+    if len(raw) > 8192:
+        raise ValueError
+    request = json.loads(raw)
+    lab = family(request.pop("family"))
+    version = request.pop("version")
+    if type(version) is not int or version != lab.version:
+        raise ValueError("Unsupported experiment version")
     op, seed = request["op"], request["seed"]
+    if type(seed) is not int or not 0 <= seed < 2**31:
+        raise ValueError
+    if op != "observe" and request.get("candidate") not in lab.candidates:
+        raise PermissionError
     if op == "observe" and set(request) == {"op", "seed"}:
         result: object = asdict(lab.observe(seed))
     elif op == "evaluate" and set(request) == {"op", "seed", "candidate"}:
         result = asdict(lab.evaluate(seed, request["candidate"]))
     elif op == "verify" and set(request) == {"op", "seed", "candidate", "evaluation"}:
-        result = lab.verify(seed, request["candidate"], lab.Evaluation(**request["evaluation"]))
+        result = lab.verify(seed, request["candidate"], lab.evaluation(**request["evaluation"]))
     else:
         raise ValueError
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     receipt = {
         "result": result,
+        "family": lab.name,
+        "request_digest": sha256(raw).hexdigest(),
         "cpu_ms": round(process_time() * 1000, 3),
         "peak_kib": peak // 1024 if sys.platform == "darwin" else peak,
         "platform": sys.platform,

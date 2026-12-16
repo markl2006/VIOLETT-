@@ -7,23 +7,18 @@ from dataclasses import asdict, dataclass, field
 from time import monotonic, time
 
 from .access import Sessions
-from .agenda import CRITERIA, QUESTION, AgendaItem, Goal, budget, project
+from .agenda import AgendaItem, Goal, budget, project
 from .attention import Action, Attention, Decision, Offer
 from .epistemics import Evidence, Support
+from .experiment_families import CANDIDATES, RETRIEVAL
 from .planning import Plan, Route
 from .priority import InferenceSlots
-from .retrieval_lab import CANDIDATES
-from .sandbox import SECONDS, Laboratory, Measurement, Sandbox
+from .retrieval_lab import Evaluation as RetrievalEvaluation
+from .sandbox import SECONDS, FamilyLaboratory, Laboratory, Measurement, Sandbox, Trial
 from .types import BrainRequest, Budget, Intent, Status, UserContext
 from .work import TERMINAL, Event, Job, WorkStore
 
-_TITLE = "Improve source retrieval on synthetic records"
 _OPS = {Action.RETRIEVE: "observe", Action.EXPERIMENT: "evaluate", Action.VERIFY: "verify"}
-_HYPOTHESES = {
-    "verified_first": "When an inference outranks its confirmed source, reranking by provenance will improve source retrieval.",
-    "null": "Repeating the unchanged ranking will improve source retrieval.",
-    "lexical_only": "Removing sparse semantic features will improve source retrieval.",
-}
 
 
 @dataclass(frozen=True)
@@ -33,7 +28,7 @@ class Exploration:
     owners: frozenset[str] = frozenset()
     candidates: tuple[str, ...] = ("verified_first",)
     attention: Attention = field(default_factory=Attention)
-    lab: Laboratory = field(default_factory=Sandbox)
+    lab: Laboratory | FamilyLaboratory = field(default_factory=Sandbox)
     quiet: Callable[[], bool] = lambda: False
     clock: Callable[[], float] = time
 
@@ -41,13 +36,17 @@ class Exploration:
         if (
             type(self.owners) is not frozenset
             or len(self.owners) > 2
-            or not set(self.candidates) <= set(CANDIDATES)
+            or type(self.candidates) is not tuple
+            or any(type(c) is not str or c not in CANDIDATES for c in self.candidates)
         ):
             raise ValueError("Invalid exploration capabilities")
 
     def allows(self, user: UserContext, goal: Goal) -> bool:
         return (
-            goal.compatible
+            type(goal) is Goal
+            and not user.project
+            and goal.compatible
+            and (goal.experiment is RETRIEVAL or isinstance(self.lab, FamilyLaboratory))
             and user.uid in self.owners
             and goal.candidate in self.candidates
             and self.clock() < goal.expires
@@ -73,10 +72,16 @@ class Investigations:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
+    def _account(self, credential: str) -> UserContext:
+        user = self._sessions.authenticate(credential)
+        if user.project:
+            raise PermissionError("An account session is required for investigations")
+        return user
+
     def _admit(self, credential: str) -> UserContext:
         if self._closed:
             raise RuntimeError("PRIME is shutting down")
-        return self._sessions.authenticate(credential)
+        return self._account(credential)
 
     def _record(self, job: Job, expected: int, name: str, **data: object) -> None:
         fields: dict[str, str | float] = {
@@ -87,18 +92,17 @@ class Investigations:
         self._store.append_revision(job, Event(job.id, name, fields, self._clock()), expected)
 
     def inspect(self, credential: str, task_id: str) -> AgendaItem:
-        user = self._sessions.authenticate(credential)
+        user = self._account(credential)
         job = self._store.get(user, task_id)
         if job.plan.route is not Route.INVESTIGATION:
             raise LookupError("Investigation unavailable")
         return project(self._store.events(user, task_id), self._clock())
 
     def agenda(self, credential: str) -> tuple[AgendaItem, ...]:
-        user = self._sessions.authenticate(credential)
+        user = self._account(credential)
         return tuple(
-            self.inspect(credential, j.id)
-            for j in self._store.board(user)
-            if j.plan.route is Route.INVESTIGATION and j.status not in TERMINAL
+            project(self._store.events(user, job.id), self._clock())
+            for job in self._store.open_investigations(user)
         )
 
     def _checked(
@@ -120,8 +124,8 @@ class Investigations:
             raise PermissionError("Exploration not granted")
         job = Job(
             user.uid,
-            BrainRequest(_TITLE, conversation="synthetic-retrieval"),
-            Plan(Intent.OBJECTIVE, Route.INVESTIGATION, CRITERIA),
+            BrainRequest(goal.experiment.title, conversation=f"synthetic-{goal.family}"),
+            Plan(Intent.OBJECTIVE, Route.INVESTIGATION, goal.experiment.criteria),
             Budget(seconds=goal.calls * SECONDS, max_steps=goal.calls),
             status=Status.AWAITING_APPROVAL,
         )
@@ -130,10 +134,10 @@ class Investigations:
             0,
             "proposed",
             goal=asdict(goal),
-            question=QUESTION,
-            criteria=CRITERIA,
+            question=goal.experiment.question,
+            criteria=goal.experiment.criteria,
             budget=budget(goal),
-            scope="synthetic_retrieval_only",
+            scope=f"synthetic_{goal.family}_only",
         )
         return job.id
 
@@ -141,6 +145,7 @@ class Investigations:
         user, job, item = self._checked(credential, task_id, revision)
         if (
             not self._policy.allows(user, goal)
+            or goal.family != item.goal.family
             or goal.calls != item.goal.calls
             or job.status in TERMINAL
         ):
@@ -154,8 +159,8 @@ class Investigations:
             supersedes=revision,
             budget=budget(goal),
             used=item.used,
-            question=QUESTION,
-            criteria=CRITERIA,
+            question=goal.experiment.question,
+            criteria=goal.experiment.criteria,
         )
 
     def approve(self, credential: str, task_id: str, revision: int) -> None:
@@ -172,7 +177,7 @@ class Investigations:
             job,
             revision,
             "approved",
-            scope="synthetic_retrieval_only",
+            scope=f"synthetic_{item.goal.family}_only",
             goal_revision=revision,
             expires=item.goal.expires,
             candidate=item.goal.candidate,
@@ -203,7 +208,7 @@ class Investigations:
         )
 
     async def cancel(self, credential: str, task_id: str) -> Job:
-        user = self._sessions.authenticate(credential)
+        user = self._account(credential)
         job = self._store.get(user, task_id)
         if job.plan.route is not Route.INVESTIGATION:
             raise LookupError("Investigation unavailable")
@@ -297,26 +302,29 @@ class Investigations:
             or not self._policy.allows(user, item.goal)
         ):
             raise PermissionError("Investigation not approved")
-        self._record(job, item.revision, "attention", **reason)
         if decision.action in _OPS:
-            await self._measure(credential, user, job, item, _OPS[decision.action])
+            try:
+                with self._store.lease(user, item.task_id):
+                    self._record(job, item.revision, "attention", **reason)
+                    await self._measure(credential, user, job, item, _OPS[decision.action])
+            except BlockingIOError:
+                return Decision(item.task_id, Action.DEFER, "busy", decision.scores)
             if self._closed or self.inspect(credential, item.task_id).trace[-1].name == "paused":
                 return Decision(item.task_id, Action.DEFER, "interrupted", decision.scores)
-        elif decision.action is Action.INVESTIGATE:
-            self._design(job, item)
-        elif decision.action is Action.CONSOLIDATE:
-            self._learn(job, item)
+        else:
+            self._record(job, item.revision, "attention", **reason)
+            if decision.action is Action.INVESTIGATE:
+                self._design(job, item)
+            elif decision.action is Action.CONSOLIDATE:
+                self._learn(job, item)
         return decision
 
     def _design(self, job: Job, item: AgendaItem) -> None:
+        goal = item.goal
         result = item.observation
         if not result or not result.failed:
             self._stop(job, item.revision + 1, "no_gap")
-        elif (
-            result.signal != "inferred_first"
-            or result.inferred_wins < 1
-            or result.expected_rank < 2
-        ):
+        elif not goal.experiment.diagnose(result):
             self._stop(job, item.revision + 1, "unsupported_failure")
         else:
             self._record(
@@ -324,12 +332,12 @@ class Investigations:
                 item.revision + 1,
                 "designed",
                 case=result.case_id,
-                gap="tentative_record_above_source",
-                baseline="sparse_hybrid",
+                gap=goal.experiment.gap,
+                baseline=goal.experiment.baseline,
                 candidate=item.goal.candidate,
-                hypothesis=_HYPOTHESES[item.goal.candidate],
+                hypothesis=goal.experiment.hypothesis(goal.candidate),
                 prediction="meets_threshold",
-                criteria=CRITERIA,
+                criteria=goal.experiment.criteria,
             )
 
     def _learn(self, job: Job, item: AgendaItem) -> None:
@@ -355,11 +363,12 @@ class Investigations:
         if score.passed:
             proposal = {
                 "candidate": score.candidate,
-                "base": "sparse_hybrid",
+                "family": item.goal.family,
+                "base": item.goal.experiment.baseline,
                 "dataset": score.dataset_digest,
                 "verification": score.result_digest,
                 "evidence_revision": item.revision,
-                "rollback": "keep_current_ranker",
+                "rollback": item.goal.experiment.rollback,
                 "required": [
                     "owner_review",
                     "new_corpus",
@@ -403,17 +412,34 @@ class Investigations:
                     or self._policy.quiet()
                 ):
                     raise PermissionError
-                async with asyncio.timeout(min(SECONDS, goal.expires - self._clock())):
-                    return await self._policy.lab.run(
-                        op,
-                        goal.seed,
-                        goal.candidate if op != "observe" else "",
-                        item.evaluation if op == "verify" else None,
-                    )
+                candidate = goal.candidate if op != "observe" else ""
+                prior = item.evaluation if op == "verify" else None
+                lab = self._policy.lab
+                duration = min(SECONDS, goal.expires - self._clock())
+                if duration <= 0:
+                    raise TimeoutError
+                async with asyncio.timeout(duration) as timer:
+                    if isinstance(lab, FamilyLaboratory):
+                        result = await lab.measure(
+                            Trial(goal.family, op, goal.seed, candidate, prior)
+                        )
+                    elif goal.experiment is RETRIEVAL and (
+                        prior is None or isinstance(prior, RetrievalEvaluation)
+                    ):
+                        result = await lab.run(op, goal.seed, candidate, prior)
+                    else:
+                        raise PermissionError("No adapter for this family")
+                if timer.expired() or monotonic() - start >= duration:
+                    raise TimeoutError
+                return result
 
         child = self._running[key] = asyncio.create_task(dispatch())
         try:
             reading = await child
+            current = asyncio.current_task()
+            if self._closed or child.cancelling() or (current and current.cancelling()):
+                # An adapter may swallow cancellation and return a late answer.
+                raise asyncio.CancelledError
         except (asyncio.CancelledError, BlockingIOError):
             # Foreground preemption keeps the reservation and leaves a safe checkpoint.
             if len(self._store.events(owner, job.id)) == revision:
@@ -439,7 +465,9 @@ class Investigations:
             return
         elapsed = monotonic() - start
         job.elapsed += elapsed
-        if not isinstance(reading, Measurement) or not reading.valid(op, goal.seed, goal.candidate):
+        if not isinstance(reading, Measurement) or not reading.valid(
+            op, goal.seed, goal.candidate, family=goal.family
+        ):
             self._stop(
                 job, revision, "verification_failed" if op == "verify" else "invalid_receipt"
             )

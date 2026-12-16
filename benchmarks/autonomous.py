@@ -14,17 +14,23 @@ from violett.prime.access import TestSessions, provision
 from violett.prime.actions import ActionGateway
 from violett.prime.agenda import Goal
 from violett.prime.brain import BrainDependencies, PrimeBrain
+from violett.prime.experiment_families import CANDIDATES, FAMILIES, RETRIEVAL
+from violett.prime.experiment_families import family as get_family
 from violett.prime.investigations import Exploration
 from violett.prime.memory import VaultMemory
-from violett.prime.retrieval_lab import CANDIDATES
 from violett.prime.routing import ModelRouter
 from violett.prime.work import SQLiteWorkStore
 
 from . import experiments
 
 
-async def demonstrate(seed: int, candidate: str) -> dict[str, Any]:
-    if candidate not in CANDIDATES:
+async def demonstrate(
+    seed: int, candidate: str | None = None, *, family: str = RETRIEVAL.name
+) -> dict[str, Any]:
+    spec = get_family(family)
+    if candidate is None:
+        candidate = spec.candidates[0]
+    if candidate not in spec.candidates:
         raise ValueError("Unknown synthetic comparison")
     with TemporaryDirectory() as tmp:
         sessions = TestSessions(("fixture", "peer"))
@@ -47,7 +53,13 @@ async def demonstrate(seed: int, candidate: str) -> dict[str, Any]:
         first = open_host()
         key = sessions.issue("fixture")
         api = first.investigations
-        goal = Goal(seed, time() + 7200, control="" if candidate == "verified_first" else candidate)
+        goal = Goal(
+            seed,
+            time() + 7200,
+            control="" if candidate == spec.candidates[0] else candidate,
+            dataset_version=spec.version,
+            family=spec.name,
+        )
         task = api.propose(key, goal)
         # Only the disposable fixture acts as its owner. No real approval is synthesized.
         api.approve(key, task, api.inspect(key, task).revision)
@@ -70,8 +82,9 @@ async def demonstrate(seed: int, candidate: str) -> dict[str, Any]:
         score = item.evaluation
         receipts = [e.data for e in item.trace if "cpu_ms" in e.data]
         return {
-            "provider": "synthetic retrieval",
+            "provider": f"synthetic {spec.name}",
             "config": {
+                "family": spec.name,
                 "seed": seed,
                 "candidate": candidate,
                 "version": goal.dataset_version,
@@ -79,7 +92,7 @@ async def demonstrate(seed: int, candidate: str) -> dict[str, Any]:
             },
             "cases": [asdict(item.observation)],
             "arms": {
-                "sparse_hybrid": {"hits": score.baseline},
+                spec.baseline: {"hits": score.baseline},
                 "candidate": {"hits": score.assisted},
             },
             "hypothesis": item.hypothesis,
@@ -143,12 +156,14 @@ def _reproducible(report: dict[str, Any]) -> bytes:
 async def replay(directory: Path, run_id: str) -> dict[str, Any]:
     record = experiments.read(directory, run_id)
     report = record["report"]
+    name = report["config"].get("family", RETRIEVAL.name)
     if (
-        report["provider"] != "synthetic retrieval"
+        name not in FAMILIES
+        or report["provider"] != f"synthetic {name}"
         or record["source_digest"] != experiments._source_digest()
     ):
         raise ValueError("Use the recorded experiment source tree")
-    fresh = await demonstrate(record["seed"], report["config"]["candidate"])
+    fresh = await demonstrate(record["seed"], report["config"]["candidate"], family=name)
     if record["hypothesis"] != fresh["hypothesis"] or _reproducible(report) != _reproducible(fresh):
         raise ValueError("Independent run does not reproduce the evidence")
     return fresh
@@ -157,7 +172,8 @@ async def replay(directory: Path, run_id: str) -> dict[str, Any]:
 async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=int, default=263)
-    parser.add_argument("--candidate", choices=CANDIDATES, default="verified_first")
+    parser.add_argument("--family", choices=tuple(FAMILIES), default=RETRIEVAL.name)
+    parser.add_argument("--candidate", choices=CANDIDATES)
     parser.add_argument("--registry", type=Path)
     parser.add_argument("--verify", metavar="RUN_ID")
     parser.add_argument("--json", action="store_true")
@@ -168,7 +184,9 @@ async def main() -> None:
     if key:
         report = await replay(args.registry, key)
     else:
-        report = await demonstrate(args.seed, args.candidate)
+        if args.candidate and args.candidate not in get_family(args.family).candidates:
+            parser.error("The candidate is outside this family")
+        report = await demonstrate(args.seed, args.candidate, family=args.family)
         if args.registry:
             key = publish(args.registry, report)
     if args.json:
@@ -176,7 +194,9 @@ async def main() -> None:
     else:
         score = report["evaluation"]
         print(
-            "Synthetic CPU retrieval |",
+            "Synthetic CPU",
+            report["config"]["family"],
+            "|",
             score["candidate"],
             "|",
             score["baseline"],
