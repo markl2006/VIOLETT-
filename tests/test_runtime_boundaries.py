@@ -1,6 +1,8 @@
 """Owner scope, live-worker exclusion and stale checkpoint regressions."""
 
 import asyncio
+import subprocess
+import sys
 import unittest
 from contextlib import aclosing
 from dataclasses import replace
@@ -10,6 +12,7 @@ from tempfile import TemporaryDirectory
 from violett.prime.access import TestSessions, provision
 from violett.prime.actions import ActionGateway, Arguments, Grant, Tool
 from violett.prime.brain import BrainDependencies, PrimeBrain
+from violett.prime.genesis import Forge, TestQueue
 from violett.prime.memory import VaultMemory
 from violett.prime.planning import Plan, Route
 from violett.prime.routing import MockProvider, ModelRouter
@@ -176,3 +179,62 @@ class RuntimeBoundaries(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(brain.inspect(self.key, response.task_id).approval_id)
         with self.assertRaises(ValueError):
             await brain.resume(self.key, response.task_id, approval=ticket)
+
+    async def test_late_forge_receipt_after_shutdown_is_reconciled(self) -> None:
+        started = asyncio.Event()
+
+        class LateQueue(TestQueue):
+            async def submit(self, job):
+                task_id = await super().submit(job)
+                started.set()
+                try:
+                    await asyncio.Event().wait()
+                except asyncio.CancelledError:
+                    return task_id
+
+        queue = LateQueue()
+        host = PrimeBrain(replace(self.brain.deps, forge=Forge(queue, {("one", "atlas"): ()})))
+        waiting = asyncio.create_task(
+            host.handle(self.key, BrainRequest("build a prototype", "atlas"))
+        )
+        await asyncio.wait_for(started.wait(), 2)
+        await host.shutdown()
+        reply = await waiting
+        self.assertEqual(reply.status, Status.CANCELLED)
+        self.assertEqual(queue.inspect(self.user, reply.task_id).status, Status.CANCELLED)
+
+    async def test_revocation_during_forge_cleanup_withholds_reply(self) -> None:
+        sessions, key = self.sessions, self.key
+
+        class RevokingQueue(TestQueue):
+            async def cancel(self, user, task_id):
+                sessions.revoke(key)
+                return await super().cancel(user, task_id)
+
+        queue = RevokingQueue()
+        host = PrimeBrain(replace(self.brain.deps, forge=Forge(queue, {("one", "atlas"): ()})))
+        reply = await host.handle(key, BrainRequest("build a prototype", "atlas"))
+        self.assertEqual(reply.status, Status.DELEGATED)
+        with self.assertRaises(PermissionError):
+            await host.cancel(key, reply.task_id)
+        self.assertEqual(self.store.get(self.user, reply.task_id).status, Status.CANCELLED)
+
+    def test_other_process_cannot_take_live_account(self) -> None:
+        program = """
+import sys
+from pathlib import Path
+from violett.prime.work import SQLiteWorkStore
+try:
+    SQLiteWorkStore({"one": Path(sys.argv[1])})
+except BlockingIOError:
+    sys.exit(17)
+"""
+
+        def probe():
+            return subprocess.run(
+                [sys.executable, "-c", program, str(self.roots["one"])], timeout=10, check=False
+            ).returncode
+
+        with self.store.lease(self.user, "live"):
+            self.assertEqual(probe(), 17)
+        self.assertEqual(probe(), 0)

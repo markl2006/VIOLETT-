@@ -191,6 +191,17 @@ class SupervisorChecks(unittest.IsolatedAsyncioTestCase):
         await other.monitor(self.key)
         self.assertEqual(other.inspect(self.key, task).used, 2)
 
+    async def test_revoke_during_worker_cleanup_withholds_result(self) -> None:
+        task = self.approved()
+        worker = asyncio.create_task(self.api.monitor(self.key))
+        await asyncio.wait_for(self.lab.started.wait(), timeout=1)
+        asyncio.get_running_loop().call_soon(self.sessions.revoke, self.key)
+        with self.assertRaises(PermissionError):
+            await self.api.cancel(self.key, task)
+        await asyncio.gather(worker, return_exceptions=True)
+        other = self.sessions.issue("one")
+        self.assertEqual(self.api.inspect(other, task).stop, "owner_cancelled")
+
     async def test_overrun_discarded_even_if_its_adapter_returns_a_result(self) -> None:
         task = self.approved()
         with patch("violett.prime.investigations.SECONDS", 0.01):

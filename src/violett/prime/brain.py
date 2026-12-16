@@ -175,6 +175,8 @@ class PrimeBrain:
         if worker := self._active.get((user.uid, job.id)):
             worker.task.cancel()
             await asyncio.gather(worker.task, return_exceptions=True)
+            if self.deps.sessions.authenticate(credential) != user:
+                raise PermissionError("Account changed")
             job = self.deps.store.get(user, task_id)
         if job.status in TERMINAL or (worker is not None and job.uncertain):
             return job.response()
@@ -188,6 +190,8 @@ class PrimeBrain:
         job.approval_expires = 0
         job.approval_id = job.preview = ""
         self.deps.store.save(job, Event(job.id, "cancelled", {}))
+        if self.deps.sessions.authenticate(credential) != user:
+            raise PermissionError("Account changed")
         return job.response()
 
     async def _stop_forge(self, user: UserContext, job: Job) -> bool:
@@ -331,7 +335,7 @@ class PrimeBrain:
                 elif current.route is Route.BLOCKED:
                     job.status, job.reply = Status.BLOCKED, current.criteria
                 elif current.route is Route.FORGE:
-                    await self._delegate(user, job, record)
+                    await self._delegate(authenticate, job, record)
                 else:
                     await self._converse(job, prompt, authenticate, emit, record, approval, pause)
         except asyncio.CancelledError:
@@ -456,13 +460,15 @@ class PrimeBrain:
             for part in generation.parts:
                 emit(BrainEvent(job.id, EventKind.DELTA, part))
 
-    async def _delegate(self, user: UserContext, job: Job, record: Record) -> None:
+    async def _delegate(
+        self, authenticate: Callable[[], UserContext], job: Job, record: Record
+    ) -> None:
         forge = self.deps.forge
         if not forge:
             job.status, job.reply = Status.BLOCKED, "GENESIS is unavailable."
             return
         contract = forge.contract(
-            user,
+            authenticate(),
             job.id,
             job.request.project,
             job.request.text,
@@ -472,6 +478,8 @@ class PrimeBrain:
         record("forge_submit", token_id=contract.scope.id, expires=contract.scope.expires)
         if await forge.service.submit(contract) != job.id:
             raise ActionError("unconfirmed_delegation")
+        # Keep the dispatch outstanding until a still-authorized caller can accept it.
+        authenticate()
         job.in_flight = ""
         job.status = Status.DELEGATED
         job.reply = "Queued for GENESIS. No deliverable has been verified yet."

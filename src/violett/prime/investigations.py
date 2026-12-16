@@ -219,6 +219,8 @@ class Investigations:
             if task := self._running.get((user.uid, task_id)):
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
+                if self._account(credential) != user:
+                    raise PermissionError("Account changed")
         return job
 
     def _stop(self, job: Job, revision: int, reason: str) -> None:
