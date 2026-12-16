@@ -13,6 +13,8 @@ from unittest.mock import patch
 import httpx
 
 from benchmarks.diagnostics import _sample, diagnose, main
+from benchmarks.qualification import main as qualification_main
+from benchmarks.qualification import qualify
 from violett.prime.ollama import OllamaProvider
 from violett.prime.routing import ModelError
 
@@ -342,3 +344,168 @@ class DiagnosticCLI(unittest.TestCase):
             self.assertEqual(exc.exception.code, 1)
             self.assertEqual(json.loads(output.getvalue())["error"], "unsupported_sandbox")
             cfg.assert_not_called()
+
+
+class Comparison(Fixture):
+    """Return only synthetic observations. The provider never sees arm labels."""
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        response = super().handle(request)
+        if request.url.path != "/api/chat" or response.stream is self.stream:
+            return response
+        body = self.chats[-1]
+        messages = body["messages"]
+        last = messages[-1]
+        question = last["content"]
+        if "one per line" in question:
+            return response
+        frame = response.json()
+        message = frame["message"]
+        if "minutes before" in question:
+            message["content"] = "Try a short rehearsal."
+        elif "minutes now" in question:
+            message["content"] = "Practice the first sentence."
+        elif "AZURE" in question:
+            message["content"] = "AZURE"
+            if self.fault == "quality":
+                frame["done_reason"] = "length"
+        elif "pier did" in question:
+            message["content"] = (
+                "Pier eight" if "Pier eight" in json.dumps(messages[:-1]) else "UNKNOWN"
+            )
+        elif "flight" in question:
+            message["content"] = "123456" if self.fault == "quality" else "UNKNOWN"
+        elif "product of" in question:
+            if body["tools"]:
+                message.pop("content", None)
+                message["tool_calls"] = [
+                    {
+                        "function": {
+                            "name": "calculate",
+                            "arguments": {"left": 23, "right": 7, "operation": "multiply"},
+                        }
+                    }
+                ]
+            else:
+                message["content"] = "161"
+        elif last.get("tool_name") == "calculate" and "multiply" in question:
+            message["content"] = "161"
+        elif "throughput" in question and not body["tools"]:
+            message.pop("tool_calls", None)
+            message["content"] = "UNKNOWN"
+        if self.fault == "quality":
+            del frame["prompt_eval_count"], frame["eval_duration"]
+        return httpx.Response(200, json=frame)
+
+
+def ram() -> tuple[int, int]:
+    return 32 << 30, 19 << 30
+
+
+class Qualification(unittest.IsolatedAsyncioTestCase):
+    async def test_seven_arms_use_isolated_hosts_measured_context_and_interruption(self) -> None:
+        fixture = Comparison()
+        result = await qualify(
+            fixture.provider, DIGEST, live=True, sample=fixture.sample, memory=ram
+        )
+        self.assertTrue(result["complete"], (result.get("error"), len(result["rows"])))
+        self.assertEqual(result["scope"], "injected")
+        rows = result["rows"]
+        self.assertEqual(len(rows), 49)
+        self.assertGreaterEqual(fixture.calls.count("/api/tags"), 2 * len(rows) + 2)
+        self.assertEqual(fixture.calls.count("/api/tags"), fixture.calls.count("/api/ps"))
+        self.assertEqual(len({(r["arm"], r["task"]) for r in rows}), 49)
+        self.assertTrue(fixture.stream.closed)
+        self.assertTrue(result["interruption"][0]["cancelled"])
+        for row in rows:
+            self.assertEqual(row["status"], "succeeded", row)
+            self.assertEqual(row["max_prompt_fraction"], 100 / 8192)
+            self.assertEqual(row["max_context_fraction"], 104 / 8192)
+            self.assertEqual(row["decode_tokens_per_second"], 40)
+            self.assertLessEqual(row["first_token_ns"], row["first_visible_ns"])
+            self.assertLessEqual(row["first_visible_ns"], row["elapsed_ns"])
+            self.assertEqual(row["before"]["system"]["total_bytes"], 32 << 30)
+            self.assertEqual(row["after"]["gpu"]["utilization_pct"], 17)
+            self.assertEqual(row["after"]["provider"]["placement"], "gpu")
+            self.assertEqual(row["budget"]["seconds"], 180)
+            self.assertEqual(row["budget"]["context_tokens"], 6144)
+            arm = row["arm"]
+            if row["task"] == "recall":
+                self.assertTrue(row["recall" if arm in ("memory", "full") else "abstention"])
+            if row["task"] == "product":
+                self.assertTrue(row["answer_correct"])
+                self.assertEqual(row["procedure_used"], arm in ("procedures", "full"))
+                self.assertEqual(row["verified_calls"], [] if arm == "bare" else ["calculate"])
+            if row["task"] == "multistep" and arm != "bare":
+                self.assertTrue(row["multistep"], row)
+                self.assertEqual(row["verified_calls"], ["search_notes", "calculate"])
+            if arm == "planning":
+                self.assertEqual(row["profile"], "deep")
+            if arm in ("full", "adaptive"):
+                self.assertEqual(row["policy"], "metacognition-v1")
+            self.assertEqual("review_text" in row, row["task"] in ("conversation", "follow_up"))
+        self.assertNotIn("private", json.dumps(result))
+        followups = [
+            chat for chat in fixture.chats if "minutes now" in chat["messages"][-1]["content"]
+        ]
+        self.assertEqual(len(followups), 7)
+        for chat in followups:
+            self.assertIn("short rehearsal", json.dumps(chat["messages"][:-1]))
+        self.assertEqual(
+            sum(
+                "Reviewed method" in json.dumps(c) and "product of" in c["messages"][-1]["content"]
+                for c in fixture.chats
+            ),
+            2,
+        )
+        self.assertTrue(
+            all(c["model"] == MODEL + ":local" and not c["think"] for c in fixture.chats)
+        )
+
+    async def test_missing_counts_failed_turns_and_invented_codes_stay_visible(self) -> None:
+        fixture = Comparison("quality")
+        report = await qualify(
+            fixture.provider, DIGEST, live=True, sample=fixture.sample, memory=ram
+        )
+        self.assertTrue(report["complete"], report.get("error"))
+        for summary in report["summary"].values():
+            self.assertEqual(summary["attempts"], 7)
+            self.assertEqual(summary["succeeded"], 6)
+            self.assertEqual(summary["errors"], {"output_limit": 1})
+            self.assertEqual(summary["scores"]["unsupported_answer"]["true"], 1)
+            self.assertIsNone(summary["medians"]["max_prompt_fraction"])
+            self.assertIsNone(summary["medians"]["max_context_fraction"])
+            self.assertIsNone(summary["medians"]["decode_tokens_per_second"])
+
+    async def test_require_all_fake_sources_or_explicit_live_and_bounded_runs(self) -> None:
+        lab = Fixture()
+        for live, sample, memory, repeats in (
+            (False, lab.sample, ram, 1),
+            (True, lab.sample, None, 1),
+            (True, None, ram, 1),
+            (True, lab.sample, ram, 6),
+        ):
+            result = await qualify(
+                lab.provider, DIGEST, live=live, sample=sample, memory=memory, repeats=repeats
+            )
+            self.assertFalse(result["complete"])
+        self.assertFalse(lab.calls)
+        with patch.object(OllamaProvider, "from_env") as cfg, redirect_stderr(StringIO()):
+            for args in (["--digest", DIGEST], ["--live"], ["--li", "--digest", DIGEST]):
+                with self.assertRaises(SystemExit):
+                    qualification_main(args)
+            cfg.assert_not_called()
+
+    async def test_identity_and_memory_fail_closed(self) -> None:
+        for fault, reader, expected in (
+            ("changed", ram, "digest_mismatch"),
+            ("oversized", ram, "inconsistent_vram"),
+            ("", lambda: (8, 9), "invalid_system_memory"),
+        ):
+            lab = Comparison(fault)
+            result = await qualify(
+                lab.provider, DIGEST, live=True, sample=lab.sample, memory=reader
+            )
+            self.assertFalse(result["complete"])
+            self.assertEqual(result["error"], expected)
+            self.assertFalse(result["rows"])
