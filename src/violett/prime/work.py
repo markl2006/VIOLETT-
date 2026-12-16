@@ -213,11 +213,14 @@ class SQLiteWorkStore:
                 yield db
 
     @staticmethod
-    def _append(db: sqlite3.Connection, uid: str, event: Event) -> None:
-        db.execute(
+    def _append(db: sqlite3.Connection, uid: str, event: Event) -> int:
+        cursor = db.execute(
             "INSERT INTO events(uid,task_id,name,fields,ts) VALUES(?,?,?,?,?)",
             (uid, event.task_id, event.name, json.dumps(event.fields), event.timestamp),
         )
+        if cursor.lastrowid is None:
+            raise RuntimeError("Missing event sequence")
+        return cursor.lastrowid
 
     def _write(self, db: sqlite3.Connection, job: Job, event: Event) -> None:
         db.execute(
@@ -238,8 +241,7 @@ class SQLiteWorkStore:
                 ),
             ),
         )
-        self._append(db, job.uid, event)
-        job._seq = db.execute("SELECT last_insert_rowid()").fetchone()[0]
+        job._seq = self._append(db, job.uid, event)
 
     def save(self, job: Job, event: Event) -> None:
         if job.plan.route is Route.INVESTIGATION or job.id != event.task_id:

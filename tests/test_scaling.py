@@ -76,6 +76,18 @@ class ScalingTests(unittest.IsolatedAsyncioTestCase):
             self.store.pending(self.user, current), ("checkpointed: task 1 (0 steps verified)",)
         )
 
+    def test_checkpoint_uses_its_insert_cursor_even_with_interleaved_jobs(self):
+        plan = Plan(Intent.TASK, Route.ANSWER, "verify")
+        one, two = (Job("first", BrainRequest(n), plan, Budget()) for n in ("one", "two"))
+        statements = []
+        with self.store.lease(self.user, one.id), self.store._writer("first") as db:
+            db.set_trace_callback(statements.append)
+            for job in (one, two, one):
+                self.store._write(db, job, Event(job.id, "paused", {}))
+        self.assertEqual((one._seq, two._seq), (3, 2))
+        self.assertFalse(any("last_insert_rowid" in s.lower() for s in statements))
+        self.store.save(one, Event(one.id, "running", {}))
+
     async def test_profile_checks_results_and_commit_exits(self):
         result = await restarts(3)
         self.assertEqual(result["outcomes"]["passed"], 3)
