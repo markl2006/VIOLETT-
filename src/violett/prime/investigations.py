@@ -100,6 +100,11 @@ class Investigations:
 
     def agenda(self, credential: str) -> tuple[AgendaItem, ...]:
         user = self._account(credential)
+        # A custom store may impose stronger per-task filters. It must opt in
+        # explicitly before the batched reader can replace its events method.
+        batch = getattr(self._store, "open_traces", None)
+        if batch is not None and "open_traces" in vars(type(self._store)):
+            return tuple(project(trace, self._clock()) for trace in batch(user))
         return tuple(
             project(self._store.events(user, job.id), self._clock())
             for job in self._store.open_investigations(user)

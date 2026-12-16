@@ -144,6 +144,8 @@ class SQLiteWorkStore:
                       status TEXT, updated REAL, payload TEXT
                     );
                     CREATE INDEX IF NOT EXISTS history ON jobs(uid, conversation, project, updated);
+                    CREATE INDEX IF NOT EXISTS open_work ON jobs(uid, updated DESC)
+                      WHERE status NOT IN ('succeeded','failed','cancelled');
                     CREATE TABLE IF NOT EXISTS events (
                       seq INTEGER PRIMARY KEY, uid TEXT, task_id TEXT, name TEXT, fields TEXT, ts REAL
                     );
@@ -318,6 +320,28 @@ class SQLiteWorkStore:
                 )
             ]
 
+    def open_traces(self, user: UserContext) -> list[list[Event]]:
+        """Read an owner's agenda in one snapshot, without loading job payloads."""
+        if user.project:
+            return []
+        with closing(self._connect(user.uid)) as db:
+            rows = db.execute(
+                """SELECT j.id,e.name,e.fields,e.ts FROM jobs AS j
+                   LEFT JOIN events AS e ON e.uid=j.uid AND e.task_id=j.id
+                   WHERE j.uid=? AND j.status NOT IN ('succeeded','failed','cancelled')
+                   AND json_extract(j.payload,'$.plan.route')='investigation'
+                   ORDER BY j.updated DESC, j.rowid, e.seq""",
+                (user.uid,),
+            )
+            traces: list[list[Event]] = []
+            for task, name, fields, ts in rows:
+                if name is None:
+                    raise ValueError("Missing investigation timeline")
+                if not traces or traces[-1][0].task_id != task:
+                    traces.append([])
+                traces[-1].append(Event(task, name, json.loads(fields), ts))
+            return traces
+
     def history(self, user: UserContext, request: BrainRequest) -> tuple[str, ...]:
         return tuple(
             f"User: {job.request.text}\nPRIME: {job.reply}" for job in self.recent(user, request)
@@ -342,18 +366,27 @@ class SQLiteWorkStore:
         if user.project and user.project != request.project:
             raise PermissionError("Mismatched project")
         with closing(self._connect(user.uid)) as db:
+            # Filter before LIMIT so unrelated or stale checkpoints cannot
+            # displace the current conversation. No full job decode is needed.
             rows = db.execute(
-                _SELECT
-                + """WHERE uid=? AND id!=? AND project=?
-                   AND (project!='' OR conversation=?) AND status NOT IN ('succeeded','failed','cancelled')
+                """SELECT status, json_extract(payload, '$.request.text'),
+                          json_array_length(payload, '$.results')
+                   FROM jobs WHERE uid=? AND id!=? AND project=?
+                   AND (project!='' OR conversation=?)
+                   AND status NOT IN ('succeeded','failed','cancelled')
+                   AND json_extract(payload,'$.plan.route')!='investigation'
+                   AND coalesce(json_extract(payload,'$.dialogue.memory_revision'),'')=?
                    ORDER BY updated DESC LIMIT 16""",
-                (user.uid, job.id, request.project, request.conversation),
+                (
+                    user.uid,
+                    job.id,
+                    request.project,
+                    request.conversation,
+                    job.dialogue.memory_revision,
+                ),
             )
             return tuple(
-                f"{other.status}: {other.request.text} ({len(other.results)} steps verified)"
-                for other in (Job.decode(row[0], row[1]) for row in rows)
-                if other.plan.route is not Route.INVESTIGATION
-                and other.dialogue.memory_revision == job.dialogue.memory_revision
+                f"{status}: {text} ({count} steps verified)" for status, text, count in rows
             )
 
     def events(self, user: UserContext, task_id: str) -> list[Event]:

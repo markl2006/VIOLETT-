@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS links (
 );
 CREATE INDEX IF NOT EXISTS starts ON items(valid_from) WHERE approved IS NOT NULL;
 CREATE INDEX IF NOT EXISTS ends ON items(valid_until) WHERE approved IS NOT NULL;
+CREATE INDEX IF NOT EXISTS project_records ON items(json_extract(note, '$.project'), valid_from)
+    WHERE approved IS NOT NULL;
 CREATE INDEX IF NOT EXISTS invalid_intervals ON items(id)
     WHERE approved IS NOT NULL AND valid_until < valid_from;
 CREATE INDEX IF NOT EXISTS link_ends ON links(valid_until);
@@ -92,10 +94,24 @@ def _check_intervals(db: sqlite3.Connection) -> None:
         raise ValueError("Invalid knowledge interval. Review the affected records offline.")
 
 
-def _records(db: sqlite3.Connection, now: float) -> list[Record]:
+def _records(db: sqlite3.Connection, now: float, project: str | None = None) -> list[Record]:
     _check_intervals(db)
-    rows = db.execute(f"SELECT * FROM items WHERE {_ACTIVE} ORDER BY id", (now, now))
-    return [_decode(row) for row in rows]
+    sql = f"SELECT * FROM items WHERE {_ACTIVE}"
+    args: tuple[float | str, ...] = (now, now)
+    if project is not None:
+        # Include complete claim groups for the source projects of explicitly
+        # reviewed transfers. Only Edge.hint may surface one of their methods.
+        sql += """
+            AND json_extract(note, '$.project') IN (
+                SELECT '' UNION SELECT ? UNION
+                SELECT json_extract(src.note, '$.project') FROM links AS e
+                JOIN items AS src ON src.id=e.origin
+                JOIN items AS dst ON dst.id=e.target
+                WHERE e.relation='transfer' AND (e.valid_until IS NULL OR e.valid_until>?)
+                  AND json_extract(dst.note, '$.project')=?
+            )"""
+        args += (project, now, project)
+    return [_decode(row) for row in db.execute(sql + " ORDER BY id", args)]
 
 
 def _active(records: Sequence[Record]) -> dict[str, Record]:
@@ -461,7 +477,7 @@ class KnowledgeMemory:
 
         def search(db: sqlite3.Connection, now: float) -> tuple[str, tuple[Note, ...]]:
             version, vault = self._view(db, now, user, request, include=True)
-            records = _records(db, now)
+            records = _records(db, now, request.project)
             active = _active(records)
             links = _links(db, active, now)
             visible = {k: r for k, r in active.items() if r.note.project in ("", request.project)}
