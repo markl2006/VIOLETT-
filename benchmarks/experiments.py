@@ -55,13 +55,25 @@ def _validate(record: dict[str, Any]) -> None:
             for key in ("dataset_digest", "source_digest")
         )
         or not isinstance(report, dict)
-        or report.get("provider") != "offline simulation"
+        or report.get("provider") not in ("offline simulation", "synthetic retrieval")
         or not isinstance(report.get("arms"), dict)
         or not isinstance(report.get("config"), dict)
         or report["config"].get("seed", record["seed"]) != record["seed"]
         or not isinstance(report.get("cases"), list)
     ):
         raise ValueError("Invalid offline experiment")
+    if report["provider"] == "synthetic retrieval":
+        score = report.get("evaluation")
+        if (
+            not isinstance(score, dict)
+            or score.get("seed") != record["seed"]
+            or score.get("dataset_digest") != record["dataset_digest"]
+            or score.get("candidate") != report["config"].get("candidate")
+            or not isinstance(report.get("trace"), list)
+            or not report["trace"]
+            or report.get("verified") is not True
+        ):
+            raise ValueError("Incomplete investigation")
 
 
 def register(
