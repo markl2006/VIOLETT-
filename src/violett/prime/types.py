@@ -37,6 +37,7 @@ class UserContext:
 
     uid: str
     session_id: str
+    project: str = ""
 
 
 @dataclass(frozen=True)
@@ -55,14 +56,15 @@ class BrainRequest:
 
 @dataclass(frozen=True)
 class Budget:
-    context_tokens: int = 4096
-    output_tokens: int = 1024
+    context_tokens: int = 8192
+    output_tokens: int = 2048
     max_cost_micros: int = 0
     seconds: float = 15.0
     max_steps: int = 4
+    max_rounds: int = 4
 
     def __post_init__(self) -> None:
-        limits = self.context_tokens, self.output_tokens, self.max_steps
+        limits = self.context_tokens, self.output_tokens, self.max_steps, self.max_rounds
         if any(type(n) is not int or n <= 0 for n in limits):
             raise ValueError("Invalid job limits")
         if (
@@ -79,6 +81,23 @@ class Budget:
 class ToolCall:
     name: str
     arguments: dict[str, int | str | bool]
+
+
+@dataclass(frozen=True)
+class Message:
+    role: str
+    content: str = ""
+    calls: tuple[ToolCall, ...] = ()
+    tool_name: str = ""
+    background: bool = False
+
+
+@dataclass(frozen=True)
+class Finish:
+    reason: str
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    duration_ns: int | None = None
 
 
 @dataclass(frozen=True)

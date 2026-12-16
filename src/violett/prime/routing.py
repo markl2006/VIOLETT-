@@ -4,10 +4,11 @@ import asyncio
 import json
 from collections.abc import AsyncGenerator, Collection, Mapping, Sequence
 from contextlib import aclosing
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from typing import Protocol
 
-from .types import Budget, Intent, Sensitivity, ToolCall
+from .types import Budget, Finish, Intent, Message, Sensitivity, ToolCall
 
 
 @dataclass(frozen=True)
@@ -20,13 +21,17 @@ class Inference:
     system: str
     requested: ToolCall | None = None
     low_latency: bool = True
+    messages: tuple[Message, ...] = ()
+    definitions: tuple[dict[str, object], ...] = ()
+    pinned: str = ""
 
 
 @dataclass(frozen=True)
 class Chunk:
     provider: str
-    content: str | ToolCall
+    content: str | ToolCall | Finish
     cost_micros: int  # Cumulative reservation, including failed attempts.
+    supports_tools: bool = False
 
 
 class ModelError(Exception):
@@ -51,20 +56,31 @@ class Provider(Protocol):
     @property
     def reserve_micros(self) -> int: ...
 
-    def stream(self, prompt: Inference, budget: Budget) -> AsyncGenerator[str | ToolCall, None]: ...
+    def stream(
+        self, prompt: Inference, budget: Budget
+    ) -> AsyncGenerator[str | ToolCall | Finish, None]: ...
 
 
-def _size(item: str | ToolCall) -> int:
+def output_size(item: str | ToolCall) -> int:
     if isinstance(item, ToolCall):
         item = json.dumps([item.name, item.arguments], ensure_ascii=False)
     return len(item.encode("utf-8"))
 
 
+def message_size(message: Message) -> int:
+    size = 32 + output_size(message.content) + output_size(message.tool_name)
+    return size + sum(48 + output_size(call) for call in message.calls)
+
+
 def input_size(prompt: Inference) -> int:
     """Charge one token per UTF-8 byte plus framing before sending any input."""
-    size = 64 + _size(prompt.system) + _size(prompt.text) + _size(prompt.context)
-    size += _size(json.dumps(prompt.tools, ensure_ascii=False))
-    return size + (_size(prompt.requested) if prompt.requested else 0)
+    if prompt.messages:
+        # Include the chat template allowance and serialized schemas only once.
+        size = 64 + len(json.dumps(prompt.definitions, ensure_ascii=False).encode())
+        return size + sum(map(message_size, prompt.messages))
+    size = 64 + output_size(prompt.system) + output_size(prompt.text) + output_size(prompt.context)
+    size += output_size(json.dumps(prompt.tools, ensure_ascii=False))
+    return size + (output_size(prompt.requested) if prompt.requested else 0)
 
 
 class ModelRouter:
@@ -84,6 +100,16 @@ class ModelRouter:
             if type(provider.reserve_micros) is not int or provider.reserve_micros < 0:
                 raise ValueError("Invalid provider reservation")
 
+    def fit(self, budget: Budget) -> Budget:
+        """Reserve generation space before packing context for a single local model."""
+        if len(self._providers) == 1:
+            window = getattr(self._providers[0], "context", None)
+            if type(window) is int and window > budget.output_tokens:
+                return replace(
+                    budget, context_tokens=min(budget.context_tokens, window - budget.output_tokens)
+                )
+        return budget
+
     def _candidates(self, uid: str, prompt: Inference) -> list[Provider]:
         allowed = (
             self._cloud.get(uid, ())
@@ -92,7 +118,12 @@ class ModelRouter:
         )
         preferred = self._preferred.get(prompt.intent)
         return sorted(
-            (p for p in self._providers if not p.cloud or p.name in allowed),
+            (
+                p
+                for p in self._providers
+                if (not p.cloud or p.name in allowed)
+                and (not prompt.pinned or p.name == prompt.pinned)
+            ),
             key=lambda p: (p.name != preferred, prompt.low_latency and not p.low_latency),
         )
 
@@ -115,12 +146,13 @@ class ModelRouter:
                 raise ModelError("provider_timeout", reserved)
             limits = replace(budget, seconds=remaining, max_cost_micros=provider.reserve_micros)
             reserved += provider.reserve_micros
-            attempt = prompt
-            if call := prompt.requested:
-                # A provider cannot alter the arguments PRIME will compare against.
-                attempt = replace(prompt, requested=replace(call, arguments=dict(call.arguments)))
-
+            # Nested argument dictionaries must never alias the host's saved plan or history.
+            capable = getattr(provider, "supports_tools", False) is True
+            attempt = deepcopy(prompt)
+            if not capable:
+                attempt = replace(attempt, definitions=())
             used = 0
+            finished = False
             failure = "provider_failed"
             end = object()
             try:
@@ -135,14 +167,33 @@ class ModelRouter:
                             raise TimeoutError
                         if item is end:
                             break
+                        if finished:
+                            raise ModelError("provider_protocol")
+                        if isinstance(item, Finish):
+                            if item.reason != "stop":
+                                raise ModelError("incomplete_response")
+                            for count, limit, code in (
+                                (item.input_tokens, budget.context_tokens, "context_limit"),
+                                (item.output_tokens, budget.output_tokens, "output_limit"),
+                            ):
+                                if count is not None:
+                                    if type(count) is not int or count < 0:
+                                        raise ModelError("provider_protocol")
+                                    if count > limit:
+                                        raise ModelError(code)
+                            finished = True
+                            yield Chunk(provider.name, item, reserved, capable)
+                            continue
                         if not isinstance(item, (str, ToolCall)):
                             raise TypeError
                         if not item:
                             continue
-                        used += _size(item)
+                        used += output_size(item)
                         if used > budget.output_tokens:
                             break
-                        yield Chunk(provider.name, item, reserved)
+                        yield Chunk(provider.name, item, reserved, capable)
+            except ModelError as exc:
+                raise ModelError(exc.code, reserved) from None
             except TimeoutError:
                 failure = "provider_timeout"
                 if used or loop.time() >= deadline:
@@ -153,6 +204,8 @@ class ModelRouter:
                     raise ModelError(failure, reserved) from None
             if used > budget.output_tokens:
                 raise ModelError("output_limit", reserved)
+            if (finished and not used) or (capable and used and not finished):
+                raise ModelError("incomplete_response", reserved)
             if used:
                 return
         raise ModelError(failure, reserved)

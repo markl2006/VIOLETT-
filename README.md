@@ -1,29 +1,39 @@
 # VIOLETT
 
-## PRIME 2.0 developer preview
+## PRIME 2.0 conversation engine
 
-[PRIME](src/violett/prime/brain.py) coordinates an authenticated request, account-local
-notes, bounded inference, verified tools and recoverable work. The terminal demo uses
-two synthetic accounts and a deterministic mock. It runs offline on macOS with
-Python 3.11 or later and needs no packages, GPU, credentials or model weights.
+[PRIME](src/violett/prime/brain.py) coordinates conversations, account-scoped memory
+and verified actions. A model can propose tools, read their results and continue
+the same conversation. The host controls permissions, approvals and resource limits.
 
-From the repository root, run the demo and tests with these commands.
+### Try the offline demo on macOS
+
+Run from the repository root with `uv` and Python 3.11+. The first run may need
+network access to install the locked dependencies. The demo itself needs no GPU,
+model weights, account credentials or inference service.
 
 ```sh
-PYTHONPATH=src python3.11 -m violett.prime
-PYTHONPATH=src python3.11 -m unittest discover -s tests -v
+PYTHONPATH=src uv run --frozen --python 3.11 python -m violett.prime.demo
+PYTHONPATH=src uv run --frozen --python 3.11 python -m unittest discover -s tests -v
+PYTHONPATH=src uv run --frozen --python 3.11 python -m benchmarks
 ```
 
-The same Atlas question should yield **green** for the first fixture and **blue** for
-the second. Both independently verify that 7 + 5 equals 12. The mock exercises
-control flow and makes no autonomous reasoning claims.
+The simulated model searches a synthetic project, reads the matching note, and
+requests a calculation using the values it received. Expect **80 to 100 units per
+hour, a 25% increase**, with the source `Prime/Projects/line.md#Throughput`.
+The benchmark measures how PRIME handles scripted model behavior. Evaluating a
+real model requires a separate live run and conversational review.
 
-- [How PRIME works, including the module map, recovery and integration guide](docs/prime.md)
+- [Developer guide, two-account demo and recovery API](docs/prime.md)
+- [Conversation architecture and validation](docs/conversation.md)
+- [Offline benchmark and human review rubric](benchmarks/README.md)
+- [Optional Windows Ollama setup and live Qwen check](docs/windows-ollama.md)
 - [Source comparison of IRIS and VIOLETT 1.0](docs/legacy-brain.md)
 - [Example reviewed workflow format](skills/check-sums/SKILL.md)
 
-Use synthetic data only. The local test host can issue both test credentials.
-Production authentication, Windows inference and a GENESIS worker remain future work.
+Use synthetic data only. The test host can issue both accounts' credentials.
+Production authentication, Windows hardware qualification and a GENESIS
+worker remain open.
 
 ## Historical applications
 
@@ -36,4 +46,4 @@ The existing implementations are preserved together in **[archive/](archive/)**.
 
 See the [archive index](archive/README.md) for navigation and preservation
 details. Historical applications retain their original internal directory
-structure; their READMEs explain where to run the original commands.
+structure. Their READMEs explain where to run the original commands.

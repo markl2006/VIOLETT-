@@ -10,6 +10,7 @@ from time import time
 from typing import Protocol
 from uuid import uuid4
 
+from .dialogue import Dialogue, Metrics
 from .planning import Plan, Route
 from .types import (
     BrainRequest,
@@ -48,6 +49,9 @@ class Job:
     provider: str = ""
     reserved_micros: int = 0
     elapsed: float = 0
+    dialogue: Dialogue = field(default_factory=Dialogue)
+    metrics: Metrics = field(default_factory=Metrics)
+    uncertain: bool = False
 
     def response(self) -> BrainResponse:
         sources = self.sources if self.plan.route is Route.ANSWER else ()
@@ -72,6 +76,8 @@ class Job:
             sensitivity=Sensitivity(values.pop("sensitivity")),
             sources=tuple(values.pop("sources")),
             corrections=tuple(values.pop("corrections")),
+            dialogue=Dialogue.decode(values.pop("dialogue", {})),
+            metrics=Metrics(**values.pop("metrics", {})),
             **values,
         )
 
@@ -88,6 +94,7 @@ class WorkStore(Protocol):
     def save(self, job: Job, event: Event) -> None: ...
     def get(self, user: UserContext, task_id: str) -> Job: ...
     def board(self, user: UserContext) -> list[Job]: ...
+    def recent(self, user: UserContext, request: BrainRequest) -> tuple[Job, ...]: ...
     def history(self, user: UserContext, request: BrainRequest) -> tuple[str, ...]: ...
     def pending(self, user: UserContext, job: Job) -> tuple[str, ...]: ...
     def events(self, user: UserContext, task_id: str) -> list[Event]: ...
@@ -185,8 +192,13 @@ class SQLiteWorkStore:
             ]
 
     def history(self, user: UserContext, request: BrainRequest) -> tuple[str, ...]:
+        return tuple(
+            f"User: {job.request.text}\nPRIME: {job.reply}" for job in self.recent(user, request)
+        )
+
+    def recent(self, user: UserContext, request: BrainRequest) -> tuple[Job, ...]:
         with closing(self._connect(user.uid)) as db:
-            jobs = (
+            return tuple(
                 Job.decode(row[0])
                 for row in db.execute(
                     """SELECT payload FROM jobs WHERE uid=? AND conversation=? AND project=?
@@ -194,7 +206,6 @@ class SQLiteWorkStore:
                     (user.uid, request.conversation, request.project),
                 )
             )
-            return tuple(f"User: {job.request.text}\nPRIME: {job.reply}" for job in jobs)
 
     def pending(self, user: UserContext, job: Job) -> tuple[str, ...]:
         request = job.request
