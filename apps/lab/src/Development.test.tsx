@@ -84,7 +84,23 @@ it('requires review of both exact identifiers and the supported qualification co
   expect(preparePlan('a'.repeat(40), source, review)).toBeNull()
   expect(preparePlan('main', source, { ...review, candidate: 'main' })).toBeNull()
   expect(preparePlan(sha, source, review)?.baseline.archiveSha256).toBe(source.id)
+  source.report.rows[0].status = 'running'
+  expect(preparePlan(sha, source, review)).toBeNull()
+  source.report = structuredClone(example.report)
+  source.report.checks.model!.quantization = 'unsupported'
+  expect(preparePlan(sha, source, review)).toBeNull()
+  source.report = structuredClone(example.report)
   source.report.checks.model!.digest = 'unknown'
+  expect(preparePlan(sha, source, review)).toBeNull()
+  source.report = structuredClone(example.report)
+  const { rows, interruption, checks } = source.report
+  for (const snapshot of [
+    checks.resident!,
+    ...[...rows, ...interruption].flatMap((t) => [t.before, t.after]),
+  ]) {
+    snapshot.provider.placement = 'cpu'
+    snapshot.provider.size_vram = 0
+  }
   expect(preparePlan(sha, source, review)).toBeNull()
   source.report = { ...example.report, complete: false }
   expect(preparePlan(sha, source, review)).toBeNull()

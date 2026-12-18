@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { knownPrompts, stableEnvironment } from './comparison'
+import { finalTurn, knownPrompts, stableEnvironment } from './comparison'
 import { entryName } from './HistoryView'
 import { example, type Entry, type Selection } from './library'
 import { Facts, RecordView, Select } from './shared'
@@ -18,7 +18,8 @@ export function preparePlan(sha: string, source: Selection, review?: PlanningRev
     !/^[0-9a-f]{40}$/.test(sha) ||
     !report?.complete ||
     !report.suite ||
-    !(id === example.id ? source === example : /^[0-9a-f]{64}$/.test(id)) ||
+    (id === example.id ? source !== example : !/^[0-9a-f]{64}$/.test(id)) ||
+    !report.rows.every(finalTurn) ||
     !knownPrompts(report) ||
     !stableEnvironment(report)
   )
@@ -30,6 +31,11 @@ export function preparePlan(sha: string, source: Selection, review?: PlanningRev
     !version ||
     !before ||
     !resident ||
+    resident.provider.placement !== 'gpu' ||
+    resident.provider.size_vram !== resident.provider.size ||
+    resident.provider.size <= 0 ||
+    model.quantization !== 'Q4_K_M' ||
+    model.thinking !== false ||
     !['qwen3.5:9b', 'qwen3.5:9b-q4_K_M'].includes(model.tag) ||
     !/^[0-9a-f]{64}$/.test(model.digest) ||
     model.context !== 8192 ||
@@ -99,7 +105,12 @@ function Review({ sha, source }: { sha: string; source: Selection }) {
                 ? 'Paired agent'
                 : 'Unverified import',
           ],
+          ['Archive SHA-256', <code>{source.id === example.id ? 'Bundled fixture' : source.id}</code>],
           ['Baseline revision', <code>{source.remote?.run.commit ?? 'Unavailable'}</code>],
+          [
+            'Model / context',
+            report.checks.model && report.checks.model.tag + ' / ' + report.checks.model.context,
+          ],
           ['Model digest', <code>{report.checks.model?.digest ?? 'Unavailable'}</code>],
           [
             'Suite / repeats / seed',

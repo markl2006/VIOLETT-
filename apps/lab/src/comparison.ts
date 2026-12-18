@@ -49,6 +49,7 @@ export type Comparison = {
 
 const coordinate = (row: Row) => [row.arm, row.task, row.repeat].join('/')
 const passedRuntime = (row: Row) => row.status === 'succeeded'
+export const finalTurn = (row: Row) => ['succeeded', 'failed', 'blocked', 'cancelled'].includes(row.status)
 const isConversation = (row: Row) => conversationThreads.some((thread) => thread.includes(row.task))
 const scores = Object.keys(scoreLabels) as ScoreKey[]
 const negative = (key: ScoreKey) => key === 'unsupported_answer' || key === 'incorrect_claim'
@@ -99,9 +100,7 @@ function conditions(a: Report, b: Report, right: Map<string, Row>, blockers: str
     else if (x !== y) warnings.push(label + ' mismatch.')
   }
   if (!a.complete || !b.complete) warnings.push('Incomplete qualification schedule.')
-  if (
-    [...a.rows, ...b.rows].some((r) => !['succeeded', 'failed', 'blocked', 'cancelled'].includes(r.status))
-  ) {
+  if (!a.rows.every(finalTurn) || !b.rows.every(finalTurn)) {
     warnings.push('A turn has no final runtime status.')
   }
   check('Suite', a.suite ?? 'baseline', b.suite ?? 'baseline')
