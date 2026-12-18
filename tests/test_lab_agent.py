@@ -255,8 +255,18 @@ class AgentTests(unittest.TestCase):
             emit("unknown", {"payload": "private"})
 
         self.agent.runner = many
-        self.api("runs", request())
-        self.wait()
+        self.api("runs", request(suite="compatibility"))
+        # Each event commits to a real SQLite file. Check forward progress
+        # instead of requiring all 160 durable writes to fit a single interval.
+        cursor = 0
+        for _ in range(12):
+            self.agent.worker.join(5)
+            if not self.agent.worker.is_alive():
+                break
+            observed = self.api("health")["latest"]["last_seq"]
+            self.assertGreater(observed, cursor, "Event journal stopped advancing")
+            cursor = observed
+        self.assertFalse(self.agent.worker.is_alive(), "Event producer did not finish")
         first = self.api(f"runs/{ID}/events?after=0")
         self.assertEqual(len(first["events"]), 128)
         last = self.api(f"runs/{ID}/events?after=128")
