@@ -4,7 +4,6 @@ import argparse
 import asyncio
 import json
 import re
-import sys
 from collections import Counter
 from collections.abc import AsyncGenerator
 from dataclasses import asdict, dataclass
@@ -37,6 +36,7 @@ from violett.prime.types import (
 from violett.prime.work import SQLiteWorkStore
 
 from .cases import calculate, read, search
+from .resources import process_peak_mib
 
 _BUDGET = Budget(output_tokens=1024, max_steps=3, max_rounds=3, max_retries=1)
 _ARMS = {"merged": CognitiveController(), "candidate": MetacognitivePolicy()}
@@ -319,13 +319,6 @@ async def run(seed: int = 313) -> Row:
             [asdict(c) for h in (False, True) for c in cases(seed, h)], sort_keys=True
         ).encode()
     )
-    peak = None
-    if sys.platform in ("darwin", "linux"):
-        import resource
-
-        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (
-            2**20 if sys.platform == "darwin" else 1024
-        )
     return {
         "provider": "offline simulation",
         "dataset_digest": digest.hexdigest(),
@@ -338,7 +331,7 @@ async def run(seed: int = 313) -> Row:
         "paired": {
             s: _paired([r for r in rows if r["split"] == s], seed) for s in ("fixed", "held")
         },
-        "process_peak_mib": peak,
+        "process_peak_mib": process_peak_mib(),
         "cases": rows,
     }
 

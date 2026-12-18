@@ -12,7 +12,15 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from .planning import Route
-from .storage import VERSION, check_directory, check_file, check_identity, connect, exclusive
+from .storage import (
+    VERSION,
+    check_directory,
+    check_file,
+    check_identity,
+    connect,
+    exclusive,
+    private_directory,
+)
 from .types import Status, UserContext
 from .work import TERMINAL, Event, SQLiteWorkStore
 
@@ -41,7 +49,8 @@ def _tree(directory: Path) -> dict[str, str]:
             for key, value in _tree(entry).items():
                 found[entry.name + "/" + key] = value
         else:
-            check_file(entry)
+            if not check_file(entry):
+                raise ValueError("Snapshot entry disappeared")
             with entry.open("rb") as stream:
                 found[entry.name] = file_digest(stream, "sha256").hexdigest()
     return found
@@ -63,17 +72,19 @@ def _validate(db: sqlite3.Connection, uid: str, kind: str) -> None:
 
 
 def _new_target(path: Path, roots: Mapping[str, Path]) -> None:
-    if (
-        path.exists()
-        or path.is_symlink()
-        or any(path.resolve().is_relative_to(r.resolve()) for r in roots.values())
-    ):
-        raise ValueError("Use a new private directory outside the source")
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        path.lstat()  # Even dangling links and junctions occupy the destination.
+    except FileNotFoundError:
+        if not any(path.resolve().is_relative_to(r.resolve()) for r in roots.values()):
+            private_directory(path.parent, create=True)
+            return
+    raise ValueError("Use a new private directory outside the source")
 
 
 def backup(roots: Mapping[str, Path], destination: Path) -> str:
     """Quiesce host and editors first. Retain the returned digest apart from the copy."""
+    for root in roots.values():
+        private_directory(root)
     _accounts(roots)
     _new_target(destination, roots)
     with TemporaryDirectory(dir=destination.parent) as tmp, ExitStack() as locks:
@@ -92,10 +103,10 @@ def backup(roots: Mapping[str, Path], destination: Path) -> str:
                 raise ValueError("Missing Prime directory")
             for name, kind in _STORES.items():
                 path = root / "db" / name
-                if name != "prime.sqlite3" and not path.exists() and not path.is_symlink():
+                if not check_file(path):
+                    if name == "prime.sqlite3":
+                        raise ValueError("Missing database")
                     continue
-                if not path.is_file():
-                    raise ValueError("Missing database")
                 db = locks.enter_context(closing(connect(path)))
                 db.execute("BEGIN IMMEDIATE")
                 _validate(db, uid, kind)
@@ -159,8 +170,8 @@ def restore(
 ) -> None:
     """Restore to new, quarantined roots only. The caller supplies trusted owner IDs and digest."""
     _accounts({uid: destination / uid for uid in accounts})
+    private_directory(source)
     _new_target(destination, {"snapshot": source})
-    check_directory(source)
     manifest = source / "manifest.json"
     check_file(manifest)
     payload = manifest.read_bytes()
@@ -184,7 +195,7 @@ def restore(
             (root / "db").chmod(0o700)
             for name, kind in _STORES.items():
                 path = root / "db" / name
-                if path.is_file():
+                if check_file(path):
                     with closing(connect(path)) as db:
                         _validate(db, uid, kind)
                 elif name == "prime.sqlite3":

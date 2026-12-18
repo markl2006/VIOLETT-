@@ -37,6 +37,20 @@ See the [previous stabilization measurements](docs/stabilization-results.md),
 [attention comparison](docs/attention.md), [reasoning evaluation](docs/metacognition.md)
 and [procedure transfer and Forge demonstration](docs/transfer.md).
 
+### Run the full offline suite on Windows
+
+Use an ordinary PowerShell session in the checkout on a local NTFS drive.
+
+```powershell
+uv run --frozen --python 3.11 python scripts/windows_tests.py
+```
+
+The [Windows report](docs/windows-compatibility.md) explains the security checks,
+the five restricted worker cases and how to read the logs. The launcher saves
+`unittest.log` and `summary.json` under `runtime/windows-tests/<run-id>/`.
+See the [PC update and live diagnostic](docs/windows-ollama.md) for a separate
+opt-in run on the RTX 5080.
+
 ### Try the offline demo on macOS
 
 Run from the repository root with `uv` and Python 3.11+. The first run may need

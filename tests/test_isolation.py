@@ -6,10 +6,15 @@ import unittest
 from collections.abc import AsyncGenerator
 from pathlib import Path
 
+from link_fixtures import directory_link
+
+from violett.prime.__main__ import demo
 from violett.prime.access import TestSessions, provision
 from violett.prime.actions import ActionGateway, Arguments, Grant, Operation, Tool
 from violett.prime.brain import BrainDependencies, PrimeBrain
+from violett.prime.knowledge import KnowledgeMemory
 from violett.prime.memory import VaultMemory
+from violett.prime.procedures import ProcedureLibrary
 from violett.prime.routing import Inference, MockProvider, ModelRouter
 from violett.prime.types import BrainRequest, Budget, Status, ToolCall, UserContext
 from violett.prime.work import SQLiteWorkStore
@@ -171,9 +176,50 @@ class IsolationTests(unittest.IsolatedAsyncioTestCase):
             SQLiteWorkStore({"a": root, "b": root})
         other = root.parent / "alias"
         other.mkdir()
-        (other / "db").symlink_to(root / "db", target_is_directory=True)
-        with self.assertRaises(ValueError):
+        with directory_link(other / "db", root / "db"), self.assertRaises(ValueError):
             SQLiteWorkStore({"a": root, "b": other})
+
+    async def test_demo_rejects_redirected_project_before_writing(self) -> None:
+        base = self.roots["a"].parent / "demo"
+        roots = provision(base, TestSessions(("fixture-a", "fixture-b")))
+        projects = roots["fixture-a"] / "vault/Prime/Projects"
+        with directory_link(projects, self.roots["b"]), self.assertRaises(ValueError):
+            await demo(base, None)
+        self.assertFalse((self.roots["b"] / "atlas.md").exists())
+
+    def test_no_initialization_through_redirected_account_root(self) -> None:
+        base = self.roots["a"].parent / "new"
+        target = base / "outside"
+        target.mkdir(parents=True)
+        roots = {"a": base / "a"}
+        with directory_link(roots["a"], target):
+            for create in (
+                lambda: provision(base, self.sessions),
+                lambda: SQLiteWorkStore(roots),
+                lambda: KnowledgeMemory(roots),
+                lambda: ProcedureLibrary(roots, self.store),
+            ):
+                with self.subTest(create=create), self.assertRaises(ValueError):
+                    create()
+                self.assertEqual(list(target.iterdir()), [])
+
+    def test_reject_hardlinked_sqlite_sidecars_and_locks(self) -> None:
+        db = self.roots["a"] / "db"
+        outside = self.roots["b"] / "untouched"
+        outside.write_bytes(b"private")
+        for filename in (
+            "prime.sqlite3-journal",
+            "prime.sqlite3-wal",
+            "prime.sqlite3-shm",
+            ".prime.lock",
+        ):
+            alias = db / filename
+            alias.unlink(missing_ok=True)
+            alias.hardlink_to(outside)
+            with self.subTest(filename=filename), self.assertRaises(ValueError):
+                SQLiteWorkStore({"a": self.roots["a"]})
+            self.assertEqual(outside.read_bytes(), b"private")
+            alias.unlink()
 
     async def test_new_session_retains_project_work_but_not_other_conversation_turns(self) -> None:
         token = self.tokens["a"]

@@ -17,7 +17,7 @@ from .actions import args_hash
 from .learning import experiences
 from .memory import Memory, Note
 from .reference import REFERENCE, current_reference, subject, verified_reference
-from .storage import bind, check_identity, connect
+from .storage import bind, check_file, check_identity, connect, private_directory
 from .types import BrainRequest, BrainResponse, Status, UserContext
 from .work import Job, WorkStore
 
@@ -231,10 +231,9 @@ class ProcedureLibrary:
         self._paths: dict[str, Path] = {}
         for uid, root in roots.items():
             path = root / "db" / "procedures.sqlite3"
-            if root.is_symlink() or path.parent.is_symlink():
-                raise ValueError("Invalid account root")
-            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            if path.exists() and any(path.samefile(p) for p in self._paths.values()):
+            private_directory(root, create=True)
+            private_directory(path.parent, create=True)
+            if check_file(path) and any(path.samefile(p) for p in self._paths.values()):
                 raise ValueError("Shared procedure database")
             self._paths[uid] = path
             with self._db(uid, initialize=True) as db:

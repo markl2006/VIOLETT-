@@ -1,13 +1,11 @@
 """Account-local retrieval and bounded context for the PRIME executive."""
 
 import asyncio
-import errno
 import json
 import os
 import re
-import stat
+import sys
 from collections.abc import Mapping
-from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from hashlib import sha256
 from itertools import combinations
@@ -83,65 +81,15 @@ def _parse(markdown: str, source: str) -> Note | None:
     )
 
 
-def _markdown(directory: int, prefix: str, names: list[str]) -> list[tuple[str, bytes]]:
-    """Read bounded regular files through a pinned directory, including on cache hits."""
-    entries = []
-    for name in names:
-        if not name.endswith(".md"):
-            continue
-        try:
-            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
-            try:
-                info = os.fstat(fd)
-                if (
-                    not stat.S_ISREG(info.st_mode)
-                    or info.st_nlink != 1
-                    or info.st_size > _MAX_NOTE_BYTES
-                ):
-                    continue
-                data = os.read(fd, info.st_size + 1)
-                if len(data) != info.st_size:
-                    raise PermissionError("Markdown changed while reading")
-                entries.append((prefix + name, data))
-            finally:
-                os.close(fd)
-        except (FileNotFoundError, IsADirectoryError):
-            continue
-        except OSError as error:
-            if error.errno != errno.ELOOP:
-                raise
-    return entries
+def _vault_files(root: Path, identity: tuple[bytes, ...] | None = None) -> list[tuple[str, bytes]]:
+    if sys.platform == "win32":
+        from .windows_vault import vault_files
 
+        return vault_files(root, _FOLDERS, _MAX_NOTE_BYTES, identity)
+    else:
+        from .posix_vault import vault_files
 
-def _vault_files(root: Path) -> list[tuple[str, bytes]]:
-    # Walk only the allowed tree. Opening each component relative to a pinned
-    # descriptor prevents a renamed or replaced parent from redirecting a read.
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    with ExitStack() as stack:
-        directory = os.open(root, flags)
-        stack.callback(os.close, directory)
-        for part in ("vault", "Prime"):
-            try:
-                directory = os.open(part, flags, dir_fd=directory)
-            except (FileNotFoundError, NotADirectoryError):
-                return []
-            stack.callback(os.close, directory)
-        names = sorted(os.listdir(directory))
-        entries = _markdown(directory, "Prime/", names)
-        for child in sorted(_FOLDERS.intersection(names)):
-            try:
-                sub = os.open(child, flags, dir_fd=directory)
-            except (FileNotFoundError, NotADirectoryError):
-                continue
-            except OSError as error:
-                if error.errno == errno.ELOOP:
-                    continue
-                raise
-            try:
-                entries.extend(_markdown(sub, f"Prime/{child}/", sorted(os.listdir(sub))))
-            finally:
-                os.close(sub)
-        return entries
+        return vault_files(root, _FOLDERS, _MAX_NOTE_BYTES)
 
 
 def _parse_files(files: list[tuple[str, bytes]]) -> tuple[Note, ...]:
@@ -196,12 +144,18 @@ def _search(notes: tuple[Note, ...], request: BrainRequest) -> tuple[Note, ...]:
 
 
 class VaultMemory:
-    """Read-only lexical adapter for small, server-provisioned macOS test vaults."""
+    """Read-only lexical adapter for small, server-provisioned local vaults."""
 
     def __init__(self, roots: Mapping[str, Path]):
         self._roots = dict(roots)
         # A single immutable pair of digests per account. No note text or paths.
         self._last: dict[str, tuple[bytes, str]] = {}
+        self._identities: dict[str, tuple[bytes, ...]] = {}
+        if sys.platform == "win32":
+            from .windows_vault import identify
+
+            self._identities = identify(self._roots)
+            return
         # A volume on macOS may ignore case and normalize Unicode in path names.
         paths = [Path(normalize("NFC", str(p.resolve())).casefold()) for p in roots.values()]
         if any(a.is_relative_to(b) or b.is_relative_to(a) for a, b in combinations(paths, 2)):
@@ -226,7 +180,7 @@ class VaultMemory:
         A matching digest lets a revision-only check skip decoding and parsing.
         A database prefix selects the combined adapter's account-wide revision.
         """
-        files = _vault_files(self._root(user, request))
+        files = _vault_files(self._root(user, request), self._identities.get(user.uid))
         raw = sha256(repr((request.project, database)).encode())
         for path, data in files:
             raw.update(os.fsencode(path))

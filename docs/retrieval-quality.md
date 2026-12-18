@@ -64,7 +64,7 @@ The updated lexical p95 varied from 1.094 to 2.902 ms. Background load was uncon
 
 ## Reproduce locally
 
-Use an existing Python 3.11 environment with the repository dependencies on a POSIX host that supports the vault adapter. The default split is development. `--arm hybrid` limits execution to production scoring. `--details` includes the ordered candidates and actual prompt sources for each synthetic case.
+Use an existing Python 3.11 environment with the repository dependencies on a supported POSIX or [Windows host](windows-compatibility.md). The default split is development. `--arm hybrid` limits execution to production scoring. `--details` includes the ordered candidates and actual prompt sources for each synthetic case.
 
 ```sh
 PYTHONPATH=src:. .venv/bin/python -m benchmarks.retrieval_quality --split development --json

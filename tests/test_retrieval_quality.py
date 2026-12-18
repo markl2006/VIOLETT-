@@ -6,11 +6,32 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
+from benchmarks import retrieval_fixture
 from benchmarks.retrieval_fixture import SPLITS, Question, corpus, prepare
 from benchmarks.retrieval_quality import ARMS, BUDGETS, Packed, Result, _run, summarize
 
 
 class RetrievalQualityTests(unittest.TestCase):
+    def test_windows_checkout_does_not_change_or_unfreeze_evaluation_labels(self) -> None:
+        path = Path(retrieval_fixture.__file__).with_name("retrieval_cases.json")
+        raw = path.read_bytes().replace(b"\r\n", b"\n")
+        windows = raw.replace(b"\n", b"\r\n")
+        expected = corpus("development")
+        for copy in (raw, windows):
+            with patch.object(Path, "read_bytes", return_value=copy):
+                self.assertEqual(corpus("development"), expected)
+        for changed in (
+            windows.replace(b"\r\n", b"\n", 1),
+            windows.replace(b'"a01"', b'"a02"', 1),
+            windows + b" ",
+            b"\xef\xbb\xbf" + raw,
+        ):
+            with (
+                patch.object(Path, "read_bytes", return_value=changed),
+                self.assertRaisesRegex(ValueError, "changed evaluation labels"),
+            ):
+                corpus("development")
+
     def test_frozen_projects_prompts_and_source_ids_are_disjoint(self) -> None:
         projects = [p for split in SPLITS for p in corpus(split)]
         self.assertEqual(len({p.name for p in projects}), len(projects))

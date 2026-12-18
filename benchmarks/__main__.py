@@ -3,14 +3,13 @@
 import argparse
 import asyncio
 import json
-import resource
-import sys
 from dataclasses import asdict
 from math import ceil
 from pathlib import Path
 from statistics import median
 
 from .cases import cases
+from .resources import process_peak_mib
 from .run import Result, measure
 
 
@@ -63,10 +62,10 @@ def main() -> None:
         return
 
     rows = asyncio.run(run())
-    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    report = {
+    peak = process_peak_mib()
+    report: dict[str, object] = {
         "provider": "scripted, offline",
-        "process_peak_rss_mib": round(peak / (2**20 if sys.platform == "darwin" else 1024), 2),
+        "process_peak_rss_mib": round(peak, 2) if peak is not None else None,
         "all": summarize(rows),
         "standard": summarize([r for r in rows if not r.stress]),
         "stress": summarize([r for r in rows if r.stress]),

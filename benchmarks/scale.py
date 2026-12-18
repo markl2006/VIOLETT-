@@ -5,7 +5,6 @@ import asyncio
 import json
 import platform
 import sqlite3
-import sys
 import tracemalloc
 from contextlib import ExitStack, closing
 from dataclasses import asdict
@@ -100,13 +99,12 @@ def _seed(root: Path, count: int, store: SQLiteWorkStore, job: Job) -> None:
             job.reply = f"Recorded delivery slip {i}."
             store._write(db, job, Event(job.id, "succeeded", {}, i + 1))
             store._append(db, job.uid, Event("task0", "sample", {"sample": i}, i + 1))
-    if sys.platform != "win32":
-        for i in range(count):
-            (root / "vault/Prime" / f"crate{i}.md").write_text(
-                f"---\nid: crate{i}\ntype: fact\nsource: user\nproject: team{i % 20}\n---\n"
-                f"Inventory crate {i} is on shelf {i % 53}.",
-                encoding="utf-8",
-            )
+    for i in range(count):
+        (root / "vault/Prime" / f"crate{i}.md").write_text(
+            f"---\nid: crate{i}\ntype: fact\nsource: user\nproject: team{i % 20}\n---\n"
+            f"Inventory crate {i} is on shelf {i % 53}.",
+            encoding="utf-8",
+        )
 
 
 async def scale(count: int, repeats: int) -> dict[str, Any]:
@@ -119,7 +117,7 @@ async def scale(count: int, repeats: int) -> dict[str, Any]:
         user = sessions.authenticate(token)
         store = SQLiteWorkStore(roots)
         memory = KnowledgeMemory(roots)
-        vault = VaultMemory(roots) if sys.platform != "win32" else None
+        vault = VaultMemory(roots)
         request = BrainRequest("parcel0", "team0")
         plan = Plan(Intent.QUESTION, Route.ANSWER, "Find the record")
         history = Job(user.uid, request, plan, Budget(), status=Status.SUCCEEDED)
@@ -137,8 +135,7 @@ async def scale(count: int, repeats: int) -> dict[str, Any]:
         pending = min(32, count // 20)
         for i in range(pending):
             host.investigations.propose(token, Goal(i, 10000))
-        if vault:
-            await vault.revision(user, request)
+        await vault.revision(user, request)
         trace = Trace()
         for _ in range(repeats):
             start = perf_counter_ns()
@@ -150,15 +147,14 @@ async def scale(count: int, repeats: int) -> dict[str, Any]:
                 or any(n.project != request.project for n in notes)
             ):
                 raise RuntimeError("Knowledge scope or ranking failure")
-            if vault:
-                start = perf_counter_ns()
-                await vault.revision(user, request)
-                trace.record("vault_revision", start)
-                start = perf_counter_ns()
-                local = await vault.retrieve(user, request)
-                trace.record("vault_retrieve", start)
-                if len(local) != ceil(count / 20):
-                    raise RuntimeError("Unexpected vault count")
+            start = perf_counter_ns()
+            await vault.revision(user, request)
+            trace.record("vault_revision", start)
+            start = perf_counter_ns()
+            local = await vault.retrieve(user, request)
+            trace.record("vault_retrieve", start)
+            if len(local) != ceil(count / 20):
+                raise RuntimeError("Unexpected vault count")
             start = perf_counter_ns()
             recent = store.recent(user, request)
             trace.record("recent", start)

@@ -101,7 +101,7 @@ A successful response satisfies the implemented checks. Those checks cover speci
 
 ## Memory and learning
 
-Obsidian remains authoritative for existing Markdown records. The optional knowledge store maintains separately reviewed records. The read-only POSIX adapter scans small Markdown fixtures under `vault/Prime/` and its People, Projects, Preferences, Decisions and Commitments directories. It excludes linked files, Inbox proposals and oversized notes. A Windows host needs an equivalent safe filesystem adapter. Project strings act as filters.
+Obsidian remains authoritative for existing Markdown records. The optional knowledge store maintains separately reviewed records. The read-only [Windows and POSIX adapters](windows-compatibility.md) scan small Markdown fixtures under `vault/Prime/` and its People, Projects, Preferences, Decisions and Commitments directories. Both exclude linked files, Inbox proposals and oversized notes. Project strings act as filters.
 
 Use flat frontmatter, a unique ID for each revision and `supersedes` only on a correction.
 
