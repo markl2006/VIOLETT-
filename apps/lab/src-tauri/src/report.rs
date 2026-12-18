@@ -1,6 +1,7 @@
 //! Import boundary for benchmarks.qualification. Serialize the typed projection,
 //! never the source document: future trace fields need a separate privacy review.
 mod diagnostics;
+pub(crate) mod landscape;
 use diagnostics::{Diagnostics, DiagnosticsSummary};
 use serde::{Deserialize, Serialize};
 use serde_json::{Number, Value};

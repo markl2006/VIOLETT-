@@ -218,7 +218,10 @@ impl Archive {
         for entry in &mut entries {
             if entry.remote_id.is_none()
                 || !entry.complete
-                || !matches!(entry.suite.as_deref(), Some("baseline" | "heldout"))
+                || !matches!(
+                    entry.suite.as_deref(),
+                    Some("baseline" | "heldout" | "ifeval" | "mmlu_pro")
+                )
             {
                 continue;
             }
@@ -226,6 +229,7 @@ impl Archive {
             // report must neither gain a completed badge nor hide unrelated history.
             if entry.status == "succeeded"
                 || (entry.status == "failed"
+                    && matches!(entry.suite.as_deref(), Some("baseline" | "heldout"))
                     && self
                         .load(&entry.id)
                         .ok()

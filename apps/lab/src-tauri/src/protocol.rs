@@ -25,6 +25,15 @@ pub enum Suite {
     Compatibility,
     Diagnostic,
     Qualification,
+    Ifeval,
+    #[serde(rename = "mmlu_pro")]
+    MmluPro,
+}
+
+impl Suite {
+    pub fn landscape(self) -> bool {
+        matches!(self, Self::Ifeval | Self::MmluPro)
+    }
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Debug, Clone)]
@@ -46,7 +55,13 @@ impl Settings {
             && (1..=5).contains(&self.repeats)
             && self.seed <= i32::MAX as u32
             && (self.suite == Suite::Qualification
-                || (self.repeats == 1 && self.seed == 313 && self.configuration == "baseline"))
+                || (self.seed == 313
+                    && self.configuration == "baseline"
+                    && self.repeats <= if self.suite.landscape() { 3 } else { 1 }))
+    }
+
+    fn restricted(&self) -> bool {
+        self.suite.landscape() || self.configuration == "heldout"
     }
 
     pub fn label(&self) -> &str {
@@ -54,6 +69,8 @@ impl Settings {
             Suite::Diagnostic => "diagnostic",
             Suite::Compatibility => "compatibility",
             Suite::Qualification => &self.configuration,
+            Suite::Ifeval => "ifeval",
+            Suite::MmluPro => "mmlu_pro",
         }
     }
 }
@@ -118,6 +135,13 @@ struct Ollama {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Landscape {
+    v: u8,
+    ready: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Health {
     v: u8,
     platform: String,
@@ -132,13 +156,36 @@ pub struct Health {
     digest: String,
     contexts: Vec<u32>,
     suites: Vec<Suite>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    landscape: Option<Landscape>,
     pub latest: Option<Run>,
 }
 
 impl Health {
+    pub fn allows(&self, settings: &Settings) -> bool {
+        settings.valid()
+            && self.model == settings.model
+            && self.suites.contains(&settings.suite)
+            && (!settings.suite.landscape()
+                || self.landscape.as_ref().is_some_and(|l| l.v == 1 && l.ready))
+    }
+
     pub fn valid(&self) -> bool {
         self.v == 1
             && approved(&self.model)
+            && self.landscape.as_ref().is_none_or(|l| l.v == 1)
+            && [Suite::Ifeval, Suite::MmluPro]
+                .iter()
+                .all(|s| self.suites.contains(s) == self.landscape.is_some())
+            && self
+                .suites
+                .iter()
+                .enumerate()
+                .all(|(i, s)| !self.suites[..i].contains(s))
+            && self
+                .latest
+                .as_ref()
+                .is_none_or(|r| !r.settings.suite.landscape() || self.landscape.is_some())
             && self.contexts == [8192]
             && hex_id(&self.commit, 40)
             && hex_id(&self.digest, 64)
@@ -218,7 +265,8 @@ impl Event {
             || self.seq > run.last_seq
             || !report::timestamp(&self.utc)
             || !d.is_object()
-            || !public(d, run.settings.configuration == "heldout", 0)
+            || !public(d, run.settings.restricted(), 0)
+            || (run.settings.suite.landscape() && !report::landscape::event_allowed(self))
             || serde_json::to_vec(d).map_or(true, |v| v.len() > 65536)
         {
             return false;
@@ -278,7 +326,8 @@ impl Event {
                             }
                     })
                     && (d.get("outcomes").is_none()
-                        || (run.settings.suite == Suite::Qualification
+                        || ((run.settings.suite == Suite::Qualification
+                            || run.settings.suite.landscape())
                             && run.status == "succeeded"
                             && d["execution_status"] == "completed"))
             }
@@ -430,7 +479,7 @@ impl Remote {
                 .all(|(i, e)| e.valid(run, i as u32 + 1))
             || self.events.first().is_none_or(|e| e.kind != "run_started")
             || self.events.last().is_none_or(|e| e.kind != "run_completed")
-            || !public(r, s.configuration == "heldout", 0)
+            || !public(r, s.restricted(), 0)
         {
             return Err(INVALID);
         }
@@ -466,7 +515,11 @@ impl Remote {
         {
             return Err(INVALID);
         }
-        if s.suite == Suite::Qualification {
+        if s.suite.landscape() {
+            if !succeeded || !report::landscape::valid(self) {
+                return Err(INVALID);
+            }
+        } else if s.suite == Suite::Qualification {
             if r["suite"] != s.configuration
                 || r["repeats"] != s.repeats
                 || r["seed"] != s.seed

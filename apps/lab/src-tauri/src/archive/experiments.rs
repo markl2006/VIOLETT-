@@ -188,13 +188,16 @@ impl Archive {
         };
         let attempts = match settings.suite {
             Suite::Compatibility => report["tests"].as_u64().unwrap_or(0),
-            Suite::Qualification if !report.is_null() => {
+            Suite::Qualification | Suite::Ifeval | Suite::MmluPro if !report.is_null() => {
                 report["rows"].as_array().ok_or(INVALID)?.len() as u64
             }
             _ => remote
                 .events
                 .iter()
-                .filter(|e| e.kind == "task_completed")
+                .filter(|e| {
+                    e.kind == "task_completed"
+                        && (!settings.suite.landscape() || e.data["scored"] == true)
+                })
                 .count() as u64,
         };
         let json = serde_json::to_string(&remote).map_err(|_| INVALID)?;

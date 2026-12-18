@@ -5,6 +5,7 @@ import asyncio
 from lab_agent import Agent, Config, Server
 from test_diagnostics import DIGEST, MODEL, Fixture, ram
 from test_lab_agent import MixedPerformance
+from test_lab_landscape import Driver, injected
 from test_qualification_v11 import Heldout
 
 from benchmarks.diagnostics import diagnose
@@ -30,6 +31,9 @@ def fixture(config, settings, emit, stop):
                     tool_diagnostics=True,
                 )
             )
+        elif settings.suite in ("ifeval", "mmlu_pro"):
+            # One unfinished generation alongside scripted wrong answers.
+            report = asyncio.run(injected(config, settings, Driver("limit")))
         else:
             driver = Heldout() if settings.configuration == "heldout" else MixedPerformance()
             report = asyncio.run(

@@ -19,6 +19,138 @@ fn settings(suite: Suite) -> Settings {
 }
 
 #[test]
+fn landscape_requires_negotiated_support_and_matching_diagnostic() {
+    let mut message = json!({
+        "v":1, "platform":"Windows", "python":"3.11", "commit":"c".repeat(40),
+        "model":"qwen3.5:9b-q4_K_M", "digest":"d".repeat(64), "contexts":[8192],
+        "suites":["compatibility","diagnostic","qualification"]
+    });
+    let parse = |v: &Value| serde_json::from_value::<Health>(v.clone()).unwrap();
+    let original = parse(&message);
+    assert!(original.valid() && original.allows(&settings(Suite::Qualification)));
+    assert!(!original.allows(&settings(Suite::Ifeval)));
+    assert!(serde_json::to_value(&original)
+        .unwrap()
+        .get("landscape")
+        .is_none());
+    message["suites"] = json!([
+        "compatibility",
+        "diagnostic",
+        "qualification",
+        "ifeval",
+        "mmlu_pro"
+    ]);
+    assert!(!parse(&message).valid());
+    message["landscape"] = json!({"v":2,"ready":true});
+    assert!(!parse(&message).valid());
+    message["landscape"] = json!({"v":1,"ready":false});
+    let unready = parse(&message);
+    assert!(unready.valid() && !unready.allows(&settings(Suite::MmluPro)));
+    message["landscape"]["ready"] = json!(true);
+    let ready = parse(&message);
+    assert!(ready.valid());
+    for suite in [Suite::Ifeval, Suite::MmluPro] {
+        let mut s = settings(suite);
+        for n in 0..=5 {
+            s.repeats = n;
+            assert_eq!(ready.allows(&s), (1..=3).contains(&n));
+        }
+        s.repeats = 1;
+        let mut wire = json!(s);
+        assert_eq!(wire["suite"], s.label());
+        for (key, value) in [
+            ("model", json!("qwen3.5:9b")),
+            ("configuration", json!("heldout")),
+            ("seed", json!(0)),
+            ("context", json!(16384)),
+        ] {
+            let mut bad = wire.clone();
+            bad[key] = value;
+            assert!(!ready.allows(&serde_json::from_value(bad).unwrap()));
+        }
+        wire["path"] = json!("other.json");
+        assert!(serde_json::from_value::<Settings>(wire).is_err());
+    }
+    assert!(serde_json::from_value::<Suite>(json!("mmlu")).is_err());
+}
+
+#[test]
+fn landscape_never_accepts_private_text_or_tool_execution_on_replay() {
+    let run = Run {
+        id: "b".repeat(32),
+        status: "running".into(),
+        settings: settings(Suite::Ifeval),
+        utc: "2026-01-02T01:02:03Z".into(),
+        commit: "a".repeat(40),
+        last_seq: 2,
+        error: None,
+    };
+    let mut task = json!({"seq":2,"utc":run.utc,"kind":"task_started","data":{
+        "arm":"bare","task":"ifeval_1001","repeat":1,"scored":true,"restricted":true
+    }});
+    let valid = |value: &Value| {
+        serde_json::from_value::<Event>(value.clone())
+            .unwrap()
+            .valid(&run, 2)
+    };
+    assert!(valid(&task));
+    for key in [
+        "prompt",
+        "response",
+        "answer_key",
+        "messages",
+        "arguments",
+        "reasoning",
+        "token",
+        "raw_text",
+    ] {
+        let mut bad = task.clone();
+        bad["data"][key] = json!("private");
+        assert!(!valid(&bad));
+    }
+    task["kind"] = json!("tool_executed");
+    task["data"]["name"] = json!("calculate");
+    task["data"]["execution"] = json!(true);
+    assert!(!valid(&task));
+}
+
+#[test]
+fn interrupted_landscape_run_reopens_without_a_report_or_warmup_credit() {
+    let dir = workdir();
+    let mut db = Archive::open(dir.path()).unwrap();
+    let run = Run {
+        id: "a".repeat(32),
+        status: "interrupted".into(),
+        settings: settings(Suite::MmluPro),
+        utc: "2026-01-02T01:02:03Z".into(),
+        commit: "c".repeat(40),
+        last_seq: 4,
+        error: Some("agent_restarted".into()),
+    };
+    let events: Vec<Event> = serde_json::from_value(json!([
+        {"seq":1,"utc":run.utc,"kind":"run_started","data":{
+            "suite":"mmlu_pro","commit":run.commit,"digest":"d".repeat(64)}},
+        {"seq":2,"utc":run.utc,"kind":"task_completed","data":{
+            "arm":"full","task":"warmup","repeat":1,"scored":false,"status":"succeeded","tool_calls":0}},
+        {"seq":3,"utc":run.utc,"kind":"task_started","data":{
+            "arm":"bare","task":"mmlu_pro_2","repeat":1,"scored":true,"restricted":true}},
+        {"seq":4,"utc":run.utc,"kind":"run_completed","data":{
+            "status":run.status,"error":run.error,"execution_status":"interrupted"}}
+    ])).unwrap();
+    db.record_page(&run, 0, &events).unwrap();
+    let id = db.finish(run, Value::Null).unwrap().unwrap();
+    drop(db);
+    let db = Archive::open(dir.path()).unwrap();
+    let list = serde_json::to_value(db.list().unwrap()).unwrap();
+    assert_eq!(list[0]["attempts"], 0);
+    assert_eq!(list[0]["complete"], false);
+    assert_eq!(list[0]["status"], "interrupted");
+    let copy = serde_json::to_value(db.load(&id).unwrap()).unwrap();
+    assert!(copy["remote"]["report"].is_null());
+    assert_eq!(copy["remote"]["events"], json!(events));
+}
+
+#[test]
 fn discovers_only_private_windows_peers() {
     let peer = json!({"ID":"n123","DNSName":"pc.my-tailnet.ts.net.","Online":true,
         "OS":"windows","TailscaleIPs":["fd00::1","100.80.1.1"]});
@@ -207,6 +339,49 @@ impl Drop for Fixture {
     }
 }
 
+fn verify_landscape_history(db: &Archive, loaded: &Value, settings: &Settings) {
+    use crate::protocol::Remote;
+    let remote = &loaded["remote"];
+    let r = &remote["report"];
+    let expected = 8 * usize::from(settings.repeats);
+    let entry = &serde_json::to_value(db.list().unwrap()).unwrap()[0];
+    assert_eq!(entry["id"], loaded["id"]);
+    assert_eq!(entry["suite"], settings.label());
+    assert_eq!(entry["status"], "completed");
+    assert_eq!(entry["attempts"], expected);
+    assert_eq!(r["rows"].as_array().unwrap().len(), expected);
+    assert_eq!(entry["commit"], r["manifest"]["commit"]);
+    assert_eq!(entry["digest"], r["checks"]["model"]["digest"]);
+    assert_eq!(r["rows"][0]["error"], "output_limit");
+    assert_eq!(r["rows"][0]["calls"][0]["completed"], false);
+    let events = remote["events"].as_array().unwrap();
+    assert!(events.len() > 128); // force at least two event pages
+    let terminal = &events.last().unwrap()["data"];
+    assert_eq!(terminal["execution_status"], "completed");
+    assert_eq!(terminal["outcomes"]["runtime_failures"], 1);
+    assert!(terminal["outcomes"]["evaluation_misses"].as_u64().unwrap() > 0);
+    for (path, value) in [
+        ("/manifest/commit", json!("b".repeat(40))),
+        ("/manifest/adapter/dataset_sha256", json!("f".repeat(64))),
+        ("/manifest/adapter/scorer_sha256", json!("e".repeat(64))),
+        ("/manifest/retrieval", json!(true)),
+        ("/manifest/max_calls", json!(3)),
+        ("/checks/model/digest", json!("e".repeat(64))),
+        ("/rows/0/arm", json!("full")),
+        ("/rows/0/scores/strict", json!(true)),
+        ("/rows/1/calls/0/output_tokens", json!(99)),
+        ("/rows/1/after/provider/context_length", json!(4096)),
+        ("/rows/1/elapsed_ns", json!(0)),
+    ] {
+        let mut bad: Remote = serde_json::from_value(remote.clone()).unwrap();
+        *bad.report.pointer_mut(path).unwrap() = value;
+        assert!(bad.validate().is_err(), "accepted altered {path}");
+    }
+    let mut bad: Remote = serde_json::from_value(remote.clone()).unwrap();
+    bad.events.last_mut().unwrap().data["outcomes"]["evaluation_misses"] = json!(0);
+    assert!(bad.validate().is_err());
+}
+
 // This test-only HTTP client and Python fixture cannot be selected in the app.
 // No Tailscale reconfiguration, Keychain write, persistent report or live model.
 #[test]
@@ -247,15 +422,29 @@ fn private_agent_contract() {
     assert!(link.exchange(code).is_err());
     assert!(link.health().unwrap().latest.is_none());
     let dir = workdir();
+    {
+        let db = Archive::open(dir.path()).unwrap();
+        let config = settings(Suite::Ifeval);
+        assert!(!link.health().unwrap().allows(&config));
+        assert!(link.start(config.clone(), &db).is_err());
+        assert!(link.submit(&"a".repeat(32), &config).is_err());
+        assert!(link.health().unwrap().latest.is_none());
+    }
     let mut count = 0;
     for (suite, conf) in [
         (Suite::Diagnostic, "baseline"),
         (Suite::Qualification, "baseline"),
         (Suite::Qualification, "heldout"),
+        (Suite::Ifeval, "baseline"),
+        (Suite::MmluPro, "baseline"),
         (Suite::Compatibility, "baseline"),
     ] {
         let mut config = settings(suite);
         config.configuration = conf.into();
+        if suite.landscape() {
+            config.repeats = 2;
+            assert!(link.health().unwrap().allows(&config));
+        }
         let mut db = Archive::open(dir.path()).unwrap();
         let start = link.start(config.clone(), &db).unwrap();
         assert_eq!(link.submit(&start.id, &config).unwrap().id, start.id);
@@ -289,6 +478,32 @@ fn private_agent_contract() {
         assert_eq!(db.list().unwrap().len(), count);
         if suite == Suite::Qualification && conf == "baseline" {
             verify_qualification_history(db, dir.path(), &id, &loaded);
+        } else if suite.landscape() {
+            verify_landscape_history(&db, &loaded, &config);
+            let mut db = db;
+            let mut cursor = 0;
+            loop {
+                let replay = link.sync(&mut db, &start.id, cursor).unwrap();
+                assert!(!replay.events.is_empty());
+                cursor += replay.events.len() as u32;
+                if cursor == replay.run.last_seq {
+                    assert_eq!(replay.archived.as_deref(), Some(id.as_str()));
+                    break;
+                }
+                assert!(replay.archived.is_none());
+            }
+            assert_eq!(serde_json::to_value(db.load(&id).unwrap()).unwrap(), loaded);
+            assert_eq!(link.submit(&start.id, &config).unwrap().status, "succeeded");
+            // No header: a Phase B client must not receive a new enum or field.
+            let legacy: Health = link
+                .client
+                .get(format!("{}/health", link.origin))
+                .bearer_auth(link.token.as_ref().unwrap())
+                .send()
+                .unwrap()
+                .json()
+                .unwrap();
+            assert!(legacy.valid() && legacy.latest.is_none() && !legacy.allows(&config));
         }
     }
     let mut db = Archive::open(dir.path()).unwrap();
