@@ -41,14 +41,18 @@ without Apple, GitHub or updater credentials.
 
 ```sh
 python3 -m unittest discover -s tests -p 'test_lab_release*.py' -v
+python3 -m unittest discover -s tests -p 'test_lab_private_release.py' -v
+python3 -m unittest discover -s tests -p 'test_lab_agent_release.py' -v
 bash -n scripts/lab_release_macos.sh
 cargo test --locked --manifest-path apps/lab/src-tauri/Cargo.toml updates::tests
+cargo test --locked --manifest-path apps/lab/src-tauri/Cargo.toml --features private-updates -- --include-ignored --skip public_repository_smoke
 (cd apps/lab && npm test -- Updates.test.tsx)
 ```
 
 Use Python 3.11 or later. The [release runbook](updates.md#recovery-and-acceptance)
 covers signing, a real two-version update, testing on both architectures and
 preservation of data and pairing. A fixture pass does not establish these.
+For the private channel follow the [two-device acceptance checklist](../development/PRIVATE_UPDATES_REPORT.md#physical-acceptance).
 
 ## Generate fresh private test files
 

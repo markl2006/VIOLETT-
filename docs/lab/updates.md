@@ -1,4 +1,8 @@
-# Signed VIOLETT Lab updates for macOS
+# Developer ID updates for VIOLETT Lab on macOS
+
+Lab 0.5.0 also supports [Update Everything and private local builds](private-updates.md).
+This guide covers the separate Developer ID channel. Each build uses one
+channel, with no automatic fallback or trust transfer.
 
 ## What is enabled
 
@@ -16,7 +20,8 @@ update in place. Keep the application named `VIOLETT Lab.app` under
 2. Read the signed notes and the Windows protocol notice. A disconnected PC
    has unknown compatibility. A v1 agent without Landscape supports the three
    original suites. A protocol mismatch can prevent remote operations.
-   [Windows changes](windows-agent-updates.md) require separate approval in Tests.
+   [Windows changes](windows-agent-updates.md) require either the combined
+   **Update Everything** confirmation or a Windows-only approval in Tests.
 3. Save edits, wait for active work to complete and let reports sync. Select
    **Update & Restart**, then approve the version in the native confirmation.
    Canceling leaves the app in place. A failed or expired selection requires
@@ -67,8 +72,8 @@ plans, the agent bearer and updater authority are separate.
   `~/Library/Application Support/com.violett.lab/` and the Keychain item
   `com.violett.lab.agent.v1` / `Windows workstation`. Native replacement
   excludes concurrent archive and pairing operations, checks observed
-  pending work again and prevents ordinary quit during the swap. The Mac
-  cannot guarantee a disconnected PC is idle. The agent retains its journal
+  pending work again and prevents ordinary quit during the swap. A disconnected
+  paired PC blocks the update. The agent retains its journal
   and continues independently. Existing [recovery rules](security.md) apply.
 
 ## One-time maintainer setup

@@ -2,11 +2,22 @@
 
 ## Software updates
 
-The native [signed Mac updater](updates.md#trust-and-data-boundaries)
-handles Mac installations. The application trusts a reviewed public key,
-requires a signed version and verifies matching Apple team identities.
-Installation requires a separate native confirmation. A GitHub branch,
-PR, test plan or paired agent cannot supply a Mac update.
+Both Mac channels require native confirmation, a pinned key, signed metadata
+and Tauri verification of the versioned package. The [Developer ID updater](updates.md#trust-and-data-boundaries)
+also requires matching Apple team identities. The [private channel](private-updates.md)
+trusts its own reviewed publisher, the local compiler and cached dependencies.
+It compiles the signed sources offline, signs only its own new output and
+requests normal Launch Services assessment. A local signature does not
+establish publisher identity. No branch, PR, test plan, agent or renderer
+can supply a Mac update. A compromised signer or local toolchain can affect
+all data available to the user. Keep release review and key custody separate.
+
+**Update Everything** binds one native confirmation to a short-lived Mac
+selection and the authenticated Windows offer. A Windows trial needs matching
+health proofs. A Mac restart needs a fresh idle check. The update receipt
+under the application data directory contains version, phase, optional
+device name, Agent version and SHA, and a random launch identifier. It
+cannot replay consent. Dismiss it after checking both versions.
 
 The [Windows supervisor](windows-agent-updates.md) trusts a different pinned
 Ed25519 key, an immutable stable GitHub release and the account's existing

@@ -179,3 +179,42 @@ nested. Neither the webview nor the Mac transports packages.
    retained artifacts, operation and recovery. Service management, changing
    runtime dependencies, database migrations and self-updating the supervisor
    are outside the remote interface.
+
+## Coordinated updates
+
+Lab 0.5.0 uses one native approval for a [Windows-first operation](../../apps/lab/src-tauri/src/updates.rs).
+The renderer can present a single-use Mac ticket and the Windows manifest ID.
+Native code independently reconstructs the plan from signed metadata, Keychain,
+the approved Tailscale peer and authenticated health. The package and manifest
+are verified before changing either installation. The Mac never transports
+the Windows bundle. Normal background health cannot promote a trial that a
+coordinated plan rejected.
+
+1. A process-level write lock excludes IPC operations that access the archive
+   or agent. A per-account file lock covers update attempts, pairing changes,
+   job admission and receipt dismissal across app copies. Windows checks the
+   current run again under its scheduler lock. A lost approval response starts
+   observation of the existing attempt. It cannot authorize another POST.
+2. The [plan](../../apps/lab/src-tauri/src/agent/plan.rs) checks the expected
+   boot challenge, version, SHA, model, run, v1 suites and pairing on reconnect.
+   A Supervisor rollback or an unknown outcome stops the sequence. Once the
+   Windows trial succeeds the old Mac must still be able to talk to it.
+3. The private channel rebuilds the native app offline from authenticated
+   source and signed static assets. The [archive policy](../../apps/lab/src-tauri/src/private.rs)
+   freezes the dependency graph, build hook, Tauri configuration, permissions
+   and pin except for the app version. The [builder](../../apps/lab/src-tauri/src/local_build.rs)
+   uses fresh build directories, a restricted environment and a prepared
+   native Rust toolchain. Only its fresh app receives an ad hoc signature.
+   The Developer ID path retains its universal bundle and same-team checks.
+4. The Mac rechecks the release and Windows health, then obtains the
+   [short restart reservation](protocol.md#supervisor-extension-1). For a
+   local build it atomically exchanges the installed and candidate bundles,
+   keeps the previous one and asks Launch Services to open the result.
+   The new process must report the target version and random handoff ID
+   after reading its archive. A definitive launch failure reverses the swap.
+   The connection receipt requires a separate successful authenticated
+   handshake from the expected device. No receipt supplies install authority.
+
+The [operating guide](private-updates.md) covers ambiguous launches, offline
+maintenance and setup. This is an ordered sequence with two independent
+commit points. The last healthy Windows version stays active after Mac failure.

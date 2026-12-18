@@ -1,14 +1,15 @@
 # Windows Test Agent updates
 
-Lab 0.4.0 adds supervised updates to **Tests**. The first managed Windows
-Agent and Supervisor are both 1.0.0 and speak Lab v1. Each has its own
-version. Existing manual agents stay manual. A Mac **Update & Restart**
-never authorizes a Windows install.
+Lab 0.5.0 adds [Update Everything](private-updates.md#routine-updates) to
+**Updates**. Agent 1.1.0 and Supervisor 1.0.0 speak Lab v1. Each has its
+own version. Existing manual agents stay manual. A Mac **Update & Restart**
+leaves Windows alone. **Tests** retains Windows-only approval.
 
 **Distribution is disabled in this development tree.** The maintainer must
 complete [Windows release setup](agent-release.md), publish an approved
 immutable release and provide the reviewed main SHA and signer fingerprint
-independently. Install the [verified Mac app](updates.md) with the supervisor
+independently. Install the [private Mac build](private-updates.md#one-time-mac-installation)
+or [Developer ID app](updates.md) with the supervisor
 extension before switching the PC. Use a disposable paired test account for
 initial acceptance. Do not run these steps from a PR checkout.
 
@@ -107,7 +108,9 @@ Set-Location -LiteralPath $controller
   stable `lab-agent-vX.Y.Z`. A malformed highest release blocks offers.
   No eligible entry means no offer. An offline or expired feed leaves the
   last good agent available. Discovery never downloads the bundle.
-- Choose **Windows agent → Tests** when the sidebar says **Update available**.
+- Use [Update Everything](private-updates.md#routine-updates) to review both
+  releases together. For Agent-only maintenance choose **Windows agent → Tests**
+  when the sidebar says **Update available**.
   Review the notes, version, signer fingerprint, SHA and minimum Mac version.
   Finish syncing. Click **Update Windows Agent**, then approve that release
   in the native Mac dialog. Cancel leaves the agent running. There is no

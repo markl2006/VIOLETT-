@@ -1,6 +1,7 @@
 # Set up the Windows RTX 5080 workstation
 
-Mac software updates never change this installation. For managed Windows
+The Mac-only button leaves Windows unchanged. For [Update Everything](private-updates.md)
+and managed Windows
 updates, complete pairing once and then use the [supervisor installation
 and recovery guide](windows-agent-updates.md). Existing paired users can go
 directly to that guide. Only one Windows launcher may run.

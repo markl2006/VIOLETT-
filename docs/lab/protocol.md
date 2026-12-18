@@ -47,7 +47,7 @@ type Supervisor = { version:string, supervisor_version:string, protocol:1,
 type Proof = { challenge:string, version:string, protocol:1, commit:string, mac:string }
 ```
 
-Both POSTs require the existing Serve identity and application bearer.
+All three POSTs require the existing Serve identity and application bearer.
 The per-process challenge is 16 random bytes encoded as lowercase hex.
 The native client keeps it outside the webview. Versions are stable X.Y.Z.
 The commit is the running agent's 40-character SHA. The offer ID and
@@ -64,6 +64,18 @@ respectively. Notes are plain text limited to 2,048 UTF-8 bytes.
   scheduler validates approval and closes admission under the same lock
   as run creation. The response `{v:1,id}` only acknowledges admission.
   Do not replay a lost POST. Poll status and compare version and SHA.
+- Agent 1.1.0 adds `POST /v1/updates/restart`. It accepts Proof plus
+  `latest` and `target` (the newer approved Mac version). After confirming
+  the same boot, authenticated Mac and idle worker under the scheduler lock,
+  it returns `{v:1,challenge,target}`. The reservation refuses new runs and
+  update approvals until the target Mac sends a valid handshake or the
+  120-second monotonic lease expires. It reserves capacity only. It cannot
+  install software, restart Windows or authorize a different agent.
+
+During a trial, a handshake counts toward Windows activation. Lab 0.5.0
+votes only on the expected new boot for the currently approved target.
+Restarting Lab mid-trial loses that in-memory approval. Allow the Supervisor
+to recover and reconnect before starting another operation.
 
 No URL, tag, branch, path, command, model change or replacement credential
 is accepted. A trial keeps the run gate closed until the
