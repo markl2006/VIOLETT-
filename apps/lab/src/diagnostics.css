@@ -1,0 +1,6 @@
+.model-record { display: grid; grid-template-columns: 76px 1fr; gap: 12px; margin-top: 13px; align-items: baseline; }
+.model-record h4 { color: var(--violet); }
+.model-record dl { margin: 5px 0 0; }
+.model-record dl > div { padding: 3px 0; font-size: 12px; }
+.tool-steps td.step-detail { padding: 3px 5px 9px; color: var(--muted); border-top: 0; text-align: left; }
+.step-detail > * { display: inline-block; margin-right: 18px; }
