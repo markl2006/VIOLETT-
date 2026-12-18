@@ -8,6 +8,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import time
 
+from link_fixtures import directory_link
+
 from violett.prime.access import TestSessions, provision
 from violett.prime.actions import ActionGateway, Grant, Operation, Tool
 from violett.prime.agenda import Goal
@@ -121,11 +123,9 @@ class SnapshotTests(unittest.IsolatedAsyncioTestCase):
 
     def test_reject_linked_or_unknown_data(self) -> None:
         link = self.roots["alpha"] / "vault" / "foreign"
-        link.symlink_to(self.roots["beta"] / "vault", target_is_directory=True)
-        with self.assertRaises(ValueError):
+        with directory_link(link, self.roots["beta"] / "vault"), self.assertRaises(ValueError):
             backup(self.roots, self.target)
         self.assertFalse(self.target.exists())
-        link.unlink()
         for name, op in (
             ("prime", lambda: SQLiteWorkStore(self.roots)),
             ("knowledge", lambda: KnowledgeMemory(self.roots)),
@@ -136,6 +136,32 @@ class SnapshotTests(unittest.IsolatedAsyncioTestCase):
                 db.execute("PRAGMA user_version=999")
             with self.assertRaises(ValueError):
                 op()
+
+    def test_snapshot_destinations_and_sources_must_be_real_directories(self) -> None:
+        redirect = self.base / "alias"
+        outside = self.base / "outside"
+        outside.mkdir()
+        with directory_link(redirect, outside), self.assertRaises(ValueError):
+            backup(self.roots, redirect / "backup")
+        self.assertFalse(list(outside.iterdir()))
+        digest = backup(self.roots, self.target)
+        with directory_link(redirect, self.target), self.assertRaises(ValueError):
+            restore(redirect, self.out, expected_digest=digest, accounts=self.accounts)
+        with directory_link(redirect, outside), self.assertRaises(ValueError):
+            restore(self.target, redirect / "new", expected_digest=digest, accounts=self.accounts)
+        self.assertFalse(list(outside.iterdir()))
+        self.assertFalse(self.out.exists())
+
+    def test_restore_rejects_redirect_even_when_contents_match_manifest(self) -> None:
+        digest = backup(self.roots, self.target)
+        prime = self.target / "accounts/alpha/vault/Prime"
+        prime.rmdir()
+        with (
+            directory_link(prime, self.roots["alpha"] / "vault/Prime"),
+            self.assertRaises(ValueError),
+        ):
+            self.restore(digest)
+        self.assertFalse(self.out.exists())
 
     async def test_version_zero_upgrade_keeps_receipts_and_rejects_foreign_data(self) -> None:
         job = await PrimeBrain(self.deps).handle(self.key, BrainRequest("hello"))

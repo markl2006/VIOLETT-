@@ -21,18 +21,45 @@ def check_directory(path: Path) -> None:
         raise ValueError("Invalid private directory")
 
 
-def check_file(path: Path) -> None:
+def private_directory(path: Path, *, create: bool = False) -> None:
+    """Check a configured boundary before using it or creating any children.
+
+    On Windows a junction can redirect an otherwise ordinary descendant, so
+    inspect each component from the volume root before descending. POSIX hosts
+    can have system-managed aliases above the configured root (e.g. /var).
+    """
+    if sys.platform == "win32":
+        path = path.absolute()
+        for parent in reversed(path.parents):
+            _prepare(parent, create)
+    _prepare(path, create)
+
+
+def _prepare(directory: Path, create: bool) -> None:
+    try:
+        check_directory(directory)
+    except FileNotFoundError:
+        if not create or directory == directory.parent:
+            raise
+        _prepare(directory.parent, True)
+        directory.mkdir(mode=0o700, exist_ok=True)
+        check_directory(directory)
+
+
+def check_file(path: Path) -> bool:
+    """True for a single private regular file, False for an absent entry."""
     try:
         info = path.lstat()
     except FileNotFoundError:
-        return
+        return False
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or _reparse(info):
         raise ValueError("Expected a private regular file")
+    return True
 
 
 def validate_path(path: Path) -> None:
-    for root in (path.parent.parent, path.parent):
-        check_directory(root)
+    private_directory(path.parent.parent)
+    check_directory(path.parent)
     check_file(path)
     for suffix in ("-journal", "-wal", "-shm"):
         check_file(Path(str(path) + suffix))
@@ -77,7 +104,7 @@ def check_identity(db: sqlite3.Connection, uid: str, kind: str) -> None:
 @contextmanager
 def exclusive(directory: Path) -> Generator[None, None, None]:
     """Hold the OS lock until the last active operation finishes or the process exits."""
-    check_directory(directory.parent)
+    private_directory(directory.parent)
     check_directory(directory)
     path = directory / ".prime.lock"
     check_file(path)

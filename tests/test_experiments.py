@@ -7,6 +7,8 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from unittest.mock import patch
 
+from link_fixtures import directory_link, file_link
+
 from benchmarks import experiments
 
 
@@ -100,9 +102,31 @@ class ExperimentTests(unittest.TestCase):
         self.assertEqual(unrelated.read_text(), "unchanged")
         key = "a" * 64
         link = self.directory / f"{key}.json"
-        try:
-            link.symlink_to(unrelated)
-        except OSError:
-            self.skipTest("Symlinks disabled on host")
-        with self.assertRaisesRegex(ValueError, "Missing experiment"):
+        with file_link(link, unrelated), self.assertRaisesRegex(ValueError, "Missing experiment"):
             experiments.read(self.directory, key)
+
+    def test_registry_cannot_read_or_append_through_a_linked_directory(self) -> None:
+        key = self.save()
+        original = self.directory.rename(self.directory.with_name("original"))
+        with directory_link(self.directory, original):
+            with self.assertRaises(ValueError):
+                experiments.read(self.directory, key)
+            with self.assertRaises(ValueError):
+                self.save(seed=8)
+        self.assertEqual([p.name for p in original.iterdir()], [f"{key}.json"])
+
+    def test_registry_rejects_hardlinked_record_with_a_valid_digest(self) -> None:
+        key = self.save()
+        (self.directory.parent / "outside").hardlink_to(self.directory / f"{key}.json")
+        with self.assertRaises(ValueError):
+            experiments.read(self.directory, key)
+        with self.assertRaises(ValueError):
+            self.save(seed=8)
+
+    def test_fingerprint_rejects_linked_source_tree(self) -> None:
+        outside = self.directory.parent / "private"
+        outside.mkdir()
+        (outside / "secret.py").write_text("not part of this checkout")
+        with directory_link(self.benchmarks / "redirect", outside), self.assertRaises(ValueError):
+            self.save()
+        self.assertFalse(self.directory.exists())

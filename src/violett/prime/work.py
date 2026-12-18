@@ -13,7 +13,7 @@ from uuid import uuid4
 from .cognition import CognitiveState
 from .dialogue import Dialogue, Metrics
 from .planning import Plan, Route
-from .storage import bind, check_identity, connect, exclusive
+from .storage import bind, check_file, check_identity, connect, exclusive, private_directory
 from .types import (
     BrainRequest,
     BrainResponse,
@@ -128,13 +128,10 @@ class SQLiteWorkStore:
         self._active: dict[str, tuple[ExitStack, set[str], sqlite3.Connection]] = {}
         for uid, root in roots.items():
             directory = root / "db"
-            directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            private_directory(root, create=True)
+            private_directory(directory, create=True)
             path = directory / "prime.sqlite3"
-            if root.is_symlink() or directory.is_symlink() or path.is_symlink():
-                raise ValueError("Invalid work store location")
-            if path.exists() and path.stat().st_nlink != 1:
-                raise ValueError("Invalid database link")
-            if any(path.samefile(other) for other in self._paths.values() if path.exists()):
+            if check_file(path) and any(path.samefile(other) for other in self._paths.values()):
                 raise ValueError("Shared database")
             self._paths[uid] = path
             with exclusive(directory), closing(connect(path)) as db, db:

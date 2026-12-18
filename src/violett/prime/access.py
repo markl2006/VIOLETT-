@@ -7,6 +7,7 @@ from secrets import token_urlsafe
 from typing import Protocol
 from uuid import uuid4
 
+from .storage import private_directory
 from .types import UserContext
 
 
@@ -46,13 +47,12 @@ class TestSessions:
 
 def provision(base: Path, sessions: TestSessions) -> Mapping[str, Path]:
     """Create separate private data roots from trusted configuration only."""
+    private_directory(base, create=True)
     base = base.resolve()
     roots = {}
     for uid in sessions.accounts:
         root = base / uid
         for path in (root, root / "db", root / "vault", root / "vault" / "Prime"):
-            path.mkdir(mode=0o700, parents=True, exist_ok=True)
-            if path.is_symlink():
-                raise ValueError("Symlink in account root")
+            private_directory(path, create=True)
         roots[uid] = root
     return roots

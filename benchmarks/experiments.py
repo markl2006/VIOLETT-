@@ -11,6 +11,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any
 
 from violett.prime.experiment_families import FAMILIES, RETRIEVAL
+from violett.prime.storage import check_directory, check_file, private_directory
 
 _ROOT = Path(__file__).resolve().parents[1]
 _DIGEST = re.compile(r"[a-f0-9]{64}")
@@ -37,11 +38,16 @@ def _source_digest() -> str:
     # Include work in progress, independent of checkout location and file timestamps.
     manifest = {}
     for root in (_ROOT / "src/violett/prime", _ROOT / "benchmarks"):
-        for path in root.rglob("*.py"):
-            if path.is_symlink() or not path.is_file():
-                continue
-            key = path.relative_to(_ROOT).as_posix()
-            manifest[key] = sha256(path.read_bytes()).hexdigest()
+        private_directory(root)
+        for parent, children, files in os.walk(root):
+            for child in children:
+                check_directory(Path(parent) / child)
+            for name in files:
+                if name.endswith(".py"):
+                    path = Path(parent) / name
+                    check_file(path)
+                    key = path.relative_to(_ROOT).as_posix()
+                    manifest[key] = sha256(path.read_bytes()).hexdigest()
     return sha256(_encode(manifest)).hexdigest()
 
 
@@ -100,9 +106,10 @@ def register(
     _validate(record)
     data = _encode(record)
     run_id = sha256(data).hexdigest()
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if directory.is_symlink() or any(
-        not re.fullmatch(r"[a-f0-9]{64}\.json|\.pending-\w+", p.name) for p in directory.iterdir()
+    private_directory(directory, create=True)
+    if any(
+        not re.fullmatch(r"[a-f0-9]{64}\.json|\.pending-\w+", p.name) or not check_file(p)
+        for p in directory.iterdir()
     ):
         raise ValueError("Use a dedicated experiment directory")
     # Publish complete bytes atomically. A collision can never replace an existing run.
@@ -121,10 +128,15 @@ def register(
 
 
 def read(directory: Path, run_id: str) -> dict[str, Any]:
-    if directory.is_symlink() or not isinstance(run_id, str) or not _DIGEST.fullmatch(run_id):
+    if not isinstance(run_id, str) or not _DIGEST.fullmatch(run_id):
         raise ValueError("Invalid experiment location")
     path = directory / f"{run_id}.json"
-    if path.is_symlink() or not path.is_file():
+    try:
+        private_directory(directory)
+        present = check_file(path)
+    except (FileNotFoundError, ValueError) as exc:
+        raise ValueError("Missing experiment") from exc
+    if not present:
         raise ValueError("Missing experiment")
     data = path.read_bytes()
     if sha256(data).hexdigest() != run_id:
