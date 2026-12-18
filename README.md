@@ -13,8 +13,9 @@ give each account durable context. Both require host-controlled review.
 
 The [correctness report and module map](docs/correctness.md) cover the current
 build, [150 held-out retrieval questions](docs/retrieval-quality.md) and
-[seven local Qwen configurations](docs/qualification.md). All published results
-use offline fixtures. Live inference and continuous service operation remain open.
+[seven local Qwen configurations](docs/qualification.md). The [V1.1 analysis](docs/cognitive-v11.md)
+separates the first operator-reported Windows block from matched offline controls.
+Repeated live comparisons and blind human evaluation remain open.
 
 ### Run an autonomous investigation
 

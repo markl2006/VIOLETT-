@@ -49,6 +49,26 @@ class CognitiveState:
         if issue not in self.uncertainties:
             self.uncertainties.append(issue)
 
+    def include_board(self, job: "Job", recent: tuple["Job", ...]) -> bool:
+        """Keep scoped work and explicit actions. For unscoped chat, look for tracking intent."""
+        if job.request.project or job.plan.route is not Route.ANSWER:
+            return True
+        if job.dialogue.initialized:
+            # Never change the menu because another turn completed during a pause.
+            return "skip_project_state" not in self.decisions
+        text = job.request.text
+        if _WORK_STATUS.search(text):
+            return True
+        if recent and _FOLLOW_UP.search(text):
+            last = recent[0]
+            if last.dialogue.revision == job.dialogue.revision and (
+                _WORK_STATUS.search(last.request.text)
+                or any(s.call.name == "project_state" and s.result for s in last.dialogue.steps)
+            ):
+                return True
+        self.decisions.append("skip_project_state")
+        return False
+
     def progress(self, job: "Job") -> None:
         """Derive progress only from durable observations, including after a restart."""
         verified = {step.call.name for step in job.dialogue.steps if step.result}
@@ -74,12 +94,20 @@ class CognitiveState:
         if self.decisions and job.status.value == "succeeded":
             self.decisions.append("stop_accepted")
 
-    def instruction(self) -> str:
+    def instruction(self, *, confirmed_source: bool = False) -> str:
         if self.mode is Mode.INSTANT:
             return "Answer briefly. No tools. Ask if essential information is missing."
         if self.mode is Mode.THOUGHTFUL:
             return "Check relevant sources and assumptions. Use only necessary tools."
-        pending = [s.criterion for s in self.stages if s.key not in self.completed]
+        # A supplied record can satisfy a lookup, but its relevance still needs checking.
+        # Keep this hint bounded by the original criterion used when packing the prompt.
+        pending = [
+            "Check the supplied evidence."
+            if s.key == "sources" and confirmed_source
+            else s.criterion
+            for s in self.stages
+            if s.key not in self.completed
+        ]
         guidance = "Check each dependency. " + " ".join(pending)
         if self.repairs:
             guidance += f" Last check failed ({self.uncertainties[-1]}). Correct it using evidence."
@@ -92,6 +120,20 @@ _SIMPLE = re.compile(
 )
 _EVIDENCE = re.compile(
     r"\b(?:notes?|ledger|records?|sources?|files?|project|find|look up|retrieve|search)\b",
+    re.IGNORECASE,
+)
+_WORK_STATUS = re.compile(
+    r"\b(?:project_state|(?:project|task|job) (?:ids?|board|list|queue|state|going)|"
+    r"(?:list|show|check|which|what|any) (?:me )?(?:(?:the|my|our|recent|active) )?"
+    r"(?:projects?|tasks?|jobs?)|agenda|backlog|to[ -]?dos?|"
+    r"status(?:es)?|progress|pending|blocked|blockers?|waiting on|awaiting|outstanding|"
+    r"overdue|unfinished|incomplete|paused|queued|approvals?|checkpoints?|"
+    r"(?:still|anything|what(?:['’]s| is)) (?:open|running|left)|what remains|leave off|"
+    r"[0-9a-f]{32})\b",
+    re.IGNORECASE,
+)
+_FOLLOW_UP = re.compile(
+    r"\b(?:again|others?|more|those|these|they|them|it|that|what about|how about)\b",
     re.IGNORECASE,
 )
 _MATH = re.compile(
@@ -122,13 +164,54 @@ _PRODUCT = re.compile(
     r"\b(?:multiply|product of)\s+(-?\d{1,18})\s+(?:by|and)\s+(-?\d{1,18})(?!\w|[.,]\d)",
     re.IGNORECASE,
 )
+_PRODUCT_LEAD = re.compile(
+    r"(?:please\s+)?(?:(?:what(?:['’]s| is)|compute|calculate|find|give me|tell me|can you|"
+    r"could you)\s+)?(?:the\s+)?",
+    re.IGNORECASE,
+)
+_PRODUCT_END = re.compile(
+    r"[\s.!?,]*(?:(?:reply|answer|respond|return|output|give|show)"
+    r"(?:\s+(?:me|with|as|only|just|the|an?|result|number|integer|digits?|value|product|answer))+"
+    r"[.!?]?)?",
+    re.IGNORECASE,
+)
 
 
-def _product_request(request: BrainRequest) -> tuple[int, int] | None:
+def _product_request(request: BrainRequest, *, direct: bool = False) -> tuple[int, int] | None:
     match = _PRODUCT.search(request.text)
     if not match or len(re.findall(r"\d+", request.text)) != 2:
         return None
+    if direct and (
+        not _PRODUCT_LEAD.fullmatch(request.text[: match.start()].lstrip())
+        or not _PRODUCT_END.fullmatch(request.text[match.end() :].rstrip())
+    ):
+        return None
     return int(match[1]), int(match[2])
+
+
+def _direct_product(job: "Job") -> tuple[int, int] | None:
+    """Narrow the menu only for a direct question with two literal operands."""
+    if job.plan.route is not Route.ANSWER:
+        return None
+    return _product_request(job.request, direct=True)
+
+
+def product_tools(job: "Job", tools: tuple[str, ...]) -> tuple[str, ...]:
+    if "add" in tools and _direct_product(job):
+        return tuple(name for name in tools if name != "add")
+    return tools
+
+
+def product_guidance(job: "Job", tools: tuple[str, ...]) -> str:
+    product = _direct_product(job)
+    if not product or "calculate" not in tools:
+        return ""
+    if _observed_product(job, *product):
+        return "Use the verified product in the requested format."
+    return (
+        "Call calculate with operation multiply, left and right in the user's order. "
+        "Wait for the verified result before answering."
+    )
 
 
 def _observed_product(job: "Job", a: int, b: int) -> bool:
@@ -140,6 +223,25 @@ def _observed_product(job: "Job", a: int, b: int) -> bool:
         and json.loads(s.result)["result"] == a * b
         for s in job.dialogue.steps
     )
+
+
+def verify_product(job: "Job", answer: str, tools: tuple[str, ...] = ()) -> None:
+    # The cognitive controller already requires receipts for a wider range of requests.
+    product = _product_request(job.request) if job.cognition or not tools else _direct_product(job)
+    if not product:
+        return
+    if (
+        not job.cognition
+        and "calculate" not in tools
+        and not re.search(r"\d", answer)
+        and (answer.strip().casefold().rstrip(".") == "unknown" or answer.rstrip().endswith("?"))
+    ):
+        return
+    a, b = product
+    if not _observed_product(job, a, b):
+        raise ActionError("missing_calculation")
+    if not re.search(rf"(?<![.\d-]){a * b}(?!\d|\.\d)", answer):
+        raise ActionError("unverified_calculation")
 
 
 def _observed_cost(job: "Job", key: str) -> bool:
@@ -234,13 +336,7 @@ class CognitiveController:
     @staticmethod
     def verify(job: "Job", answer: str) -> None:
         _verify_prices(job, answer)
-        product = _product_request(job.request)
-        if product:
-            a, b = product
-            if not _observed_product(job, a, b):
-                raise ActionError("missing_calculation")
-            if not re.search(rf"(?<![.\d-]){a * b}(?!\d|\.\d)", answer):
-                raise ActionError("unverified_calculation")
+        verify_product(job, answer)
 
     @staticmethod
     def repair(job: "Job", code: str) -> bool:

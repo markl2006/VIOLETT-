@@ -9,7 +9,14 @@ from typing import Any
 
 from violett.prime.actions import ActionError
 from violett.prime.builtins import _verify_calculation
-from violett.prime.evidence import _DECLINE, _GROWTH, _RATE, _check_percentage, _matches
+from violett.prime.evidence import (
+    _DECLINE,
+    _GROWTH,
+    _RATE,
+    _check_direction,
+    _check_percentage,
+    _matches,
+)
 from violett.prime.routing import Inference, ModelError
 from violett.prime.types import Budget, Finish, ToolCall
 from violett.prime.work import Job
@@ -85,8 +92,20 @@ def _code(code: str) -> str | None:
     return code if code in _CATEGORIES else "unrecognized" if code else None
 
 
+@dataclass(frozen=True)
+class Change:
+    earlier: int
+    current: int
+    percent: int
+    source: str
+
+
+THROUGHPUT = Change(80, 100, 25, "Prime/Projects/multistep.md")
+
+
 @dataclass
 class ToolDiagnostics(Meter):
+    change: Change | None = THROUGHPUT
     proposals: list[dict[str, Any]] = field(default_factory=list)
     candidate_checks: list[dict[str, Any]] = field(default_factory=list)
     model_errors: list[dict[str, Any]] = field(default_factory=list)
@@ -109,15 +128,23 @@ class ToolDiagnostics(Meter):
                                 "parser_validation": True,
                             }
                         )
-                    elif isinstance(part, str):
+                    elif self.change and isinstance(part, str):
                         text += part
                     yield part
-            if text and not has_calls:
+            if text and not has_calls and self.change:
+                expected = Decimal(self.change.percent)
+                direction, opposite = (_GROWTH, _DECLINE) if expected > 0 else (_DECLINE, _GROWTH)
                 try:
-                    _check_percentage(text, Decimal(25))
+                    _check_percentage(text, expected)
                     matches = True
                 except ActionError:
                     matches = False
+                try:
+                    _check_direction(text, expected)
+                    direction_valid = True
+                except ActionError:
+                    direction_valid = False
+                decline = _DECLINE.search(text)
                 rates = _RATE.findall(text)
                 self.candidate_checks.append(
                     {
@@ -125,9 +152,16 @@ class ToolDiagnostics(Meter):
                         "percent_claim_matches_expected": matches,
                         "percentage_present": bool(rates),
                         "percentage_values_match_expected": bool(rates)
-                        and all(_matches(Decimal(value), Decimal(25)) for value in rates),
-                        "expected_direction_present": bool(_GROWTH.search(text))
-                        and not bool(_DECLINE.search(text)),
+                        and all(
+                            _matches(
+                                -abs(Decimal(v)) if expected < 0 and decline else Decimal(v),
+                                expected,
+                            )
+                            for v in rates
+                        ),
+                        "direction_valid": direction_valid,
+                        "expected_direction_present": bool(direction.search(text))
+                        and not bool(opposite.search(text)),
                     }
                 )
         except ModelError as exc:
@@ -158,15 +192,15 @@ class ToolDiagnostics(Meter):
                 else None,
                 "error": _code(error),
             }
-            if step.call.name == "calculate":
+            if self.change and step.call.name == "calculate":
                 args = step.call.arguments
                 operation = args.get("operation")
                 row["operation"] = operation if operation in _OPERATIONS else "unrecognized"
                 row["expected_operands_match"] = (
                     type(args.get("left")) is int
-                    and args["left"] == 80
+                    and args["left"] == self.change.earlier
                     and type(args.get("right")) is int
-                    and args["right"] == 100
+                    and args["right"] == self.change.current
                 )
                 # Only release results from independently checked calculations on
                 # public fixture values. Unknown arguments/results stay private.
@@ -176,7 +210,9 @@ class ToolDiagnostics(Meter):
                     and args.keys() == {"operation", "left", "right"}
                     and operation in _OPERATIONS
                     and all(
-                        type(args[k]) is int and args[k] in (80, 100) for k in ("left", "right")
+                        type(args[k]) is int
+                        and args[k] in (self.change.earlier, self.change.current)
+                        for k in ("left", "right")
                     )
                 ):
                     try:
@@ -190,7 +226,9 @@ class ToolDiagnostics(Meter):
             "candidate_checks": self.candidate_checks,
             "model_errors": self.model_errors,
             "steps": rows,
-            "fixture_source_present": bool(job and "Prime/Projects/multistep.md" in job.sources),
+            "fixture_source_present": bool(job and self.change.source in job.sources)
+            if self.change
+            else None,
             "failure_code": _code(code),
             "failure_category": _CATEGORIES.get(code, "unrecognized") if code else None,
         }

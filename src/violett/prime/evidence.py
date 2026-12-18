@@ -5,6 +5,7 @@ import re
 from decimal import Decimal
 
 from .actions import ActionError, ActionGateway
+from .cognition import verify_product
 from .dialogue import Step
 from .work import Job
 
@@ -22,6 +23,17 @@ _RATE = re.compile(r"([-+]?\d+(?:\.\d+)?)\s*(?:%|percent\b)", re.IGNORECASE)
 _FROM_TO = re.compile(r"\bfrom\s+([-+]?\d+)\s+to\s+([-+]?\d+)(?!\w|[.,]\d)", re.IGNORECASE)
 _DECLINE = re.compile(r"\b(?:decreas\w*|drop\w*|declin\w*|fell|down|lower)\b", re.IGNORECASE)
 _GROWTH = re.compile(r"\b(?:increas\w*|growth|rose|up|higher)\b", re.IGNORECASE)
+_STEADY = re.compile(r"\b(?:unchanged|no change|flat|stable)\b", re.IGNORECASE)
+_DIRECTION_REQUEST = re.compile(
+    r"\bpercent(?:age)?(?:\s+change)?\s+(?:and|with|&)\s+(?:the |its )?direction\b"
+    r"|\bdirection\s+and\s+(?:the )?percent(?:age)?\b"
+    r"|(?:^|[.!?]\s+)(?:please )?(?:include|state|give|report|show) (?:the |its )?direction\b",
+    re.IGNORECASE,
+)
+_CITATION = re.compile(r"\[[^\]\n]{1,512}\]")
+_NEGATED = re.compile(
+    r"(?:\b(?:no|not|never|without)|n['’]t)\s+(?:(?:a|an|the|any)\s+)?\Z", re.IGNORECASE
+)
 
 
 def _numbers(text: str) -> list[Decimal]:
@@ -75,6 +87,46 @@ def _check_inputs(job: Job, calculation: Step) -> None:
         raise ActionError("ungrounded_inputs")
 
 
+def _last_calculation(job: Job) -> Step | None:
+    for step in reversed(job.dialogue.steps):
+        if step.result and step.call.name in {"add", "calculate"}:
+            return step
+    return None
+
+
+def percentage_guidance(job: Job) -> str:
+    """Clarify units after the calculator returns, without placing tool data in policy."""
+    if not _DIRECTION_REQUEST.search(job.request.text):
+        return ""
+    last = _last_calculation(job)
+    if not last or last.call.arguments.get("operation") != "percent_change":
+        return ""
+    return (
+        "The percent_change result is already in percentage units. Give its magnitude "
+        "and name the direction from its sign (increase, decrease or no change). "
+        "Omit unnecessary decimal zeros. Follow the requested format."
+    )
+
+
+def _check_direction(text: str, expected: Decimal) -> None:
+    # A citation can contain numbers and direction words. It cannot supply the claim.
+    prose = _CITATION.sub(" ", text)
+    rates = _RATE.findall(prose)
+    if not rates or (expected < 0 and any(rate.startswith("+") for rate in rates)):
+        raise ActionError("unverified_calculation")
+    words = _RATE.sub(" ", prose)
+    for pattern, required in (
+        (_GROWTH, expected > 0),
+        (_DECLINE, expected < 0),
+        (_STEADY, expected == 0),
+    ):
+        mentions = list(pattern.finditer(words))
+        if bool(mentions) != required or any(
+            _NEGATED.search(words, max(0, m.start() - 64), m.start()) for m in mentions
+        ):
+            raise ActionError("unverified_calculation")
+
+
 def _check_percentage(text: str, expected: Decimal) -> None:
     rates = [Decimal(n) for n in _RATE.findall(text)]
     if (expected > 0 and _DECLINE.search(text)) or (expected < 0 and _GROWTH.search(text)):
@@ -85,7 +137,9 @@ def _check_percentage(text: str, expected: Decimal) -> None:
         raise ActionError("unverified_calculation")
 
 
-def check_answer(job: Job, gateway: ActionGateway, text: str) -> None:
+def check_answer(
+    job: Job, gateway: ActionGateway, text: str, *, tools: tuple[str, ...] = ()
+) -> None:
     steps = job.dialogue.steps
     if steps and steps[-1].error:
         raise ActionError(steps[-1].error)
@@ -94,12 +148,15 @@ def check_answer(job: Job, gateway: ActionGateway, text: str) -> None:
         if claim[1].lower() not in receipts:
             raise ActionError("unverified_action")
 
-    last = next(
-        (s for s in reversed(steps) if s.result and s.call.name in {"add", "calculate"}), None
-    )
+    if not job.cognition:
+        verify_product(job, text, tools)
+    last = _last_calculation(job)
     if last and last.call.arguments.get("operation") == "percent_change":
         _check_inputs(job, last)
-        _check_percentage(text, Decimal(str(json.loads(last.result)["result"])))
+        expected = Decimal(str(json.loads(last.result)["result"]))
+        _check_percentage(text, expected)
+        if _DIRECTION_REQUEST.search(job.request.text):
+            _check_direction(text, expected)
         return
     if _PERCENT.search(job.request.text) and (
         _RATE.search(text) or (_numbers(text) and not text.rstrip().endswith("?"))

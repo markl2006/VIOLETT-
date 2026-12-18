@@ -140,7 +140,15 @@ class MetacognitionTests(unittest.IsolatedAsyncioTestCase):
         )
         for split in ("fixed", "held"):
             self.assertGreater(report["paired"][split]["wins"], 0)
-            self.assertEqual(report["paired"][split]["regressions"], 0)
+            # Synthetic case IDs and measurements explain a miss without exposing prompts.
+            regressions = [
+                row
+                for row in report["cases"]
+                if row["split"] == split
+                and row["merged"]["passed"]
+                and not row["candidate"]["passed"]
+            ]
+            self.assertEqual(report["paired"][split]["regressions"], 0, regressions)
         for row in report["cases"]:
             old, new = row["merged"], row["candidate"]
             self.assertEqual(old["budget"], new["budget"])
