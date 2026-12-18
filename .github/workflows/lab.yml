@@ -5,10 +5,14 @@ on:
     paths:
       - 'apps/lab/**'
       - 'services/lab-agent/**'
+      - 'services/lab-supervisor/**'
       - 'benchmarks/**'
       - 'src/violett/prime/**'
       - 'tests/test_lab*.py'
       - 'scripts/lab_release*'
+      - 'scripts/lab_agent_release.py'
+      - 'scripts/windows_tests.py'
+      - '.github/workflows/lab-agent-release.yml'
       - '.github/workflows/lab-release.yml'
       - '.github/workflows/lab.yml'
 
@@ -38,6 +42,12 @@ jobs:
           python -m pip install uv==0.11.32
           uv sync --frozen --python (Get-Command python).Source
           .\.venv\Scripts\python.exe -m unittest discover -s tests -p 'test_lab_agent*.py' -v
+      - name: Exercise signed slots, recovery and Windows socket handoff
+        if: matrix.python == '3.11'
+        run: |
+          uv sync --project services/lab-supervisor --locked --no-build --python (Get-Command python).Source
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\services\lab-supervisor\.venv\Scripts\python.exe -I -B -m unittest discover -s services/lab-supervisor/tests -v
 
   desktop:
     runs-on: macos-latest

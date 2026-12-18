@@ -1,5 +1,10 @@
 skills/**/SKILL.md text eol=lf
 
+# The signed Windows manifest binds the exact dependency bytes in the controller.
+/uv.lock text eol=lf
+/pyproject.toml text eol=lf
+services/lab-supervisor/public-key.hex text eol=lf
+
 # The evaluation labels and experiment source manifest use SHA-256 over file bytes.
 benchmarks/retrieval_cases.json text eol=lf
 benchmarks/**/*.py text eol=lf
