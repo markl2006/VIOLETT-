@@ -1,5 +1,13 @@
 # VIOLETT
 
+## VIOLETT Lab for macOS
+
+[Build and launch the desktop app](docs/lab/setup-macos.md) to inspect a local
+qualification JSON, compare seven configurations and revisit imported results.
+The included example uses synthetic inputs and simulated hardware. The Windows
+agent is disconnected in this release. See the [architecture](docs/lab/architecture.md),
+[security boundaries](docs/lab/security.md) and [acceptance checks](docs/lab/testing.md).
+
 ## PRIME 2.0 · Cognitive Executive
 
 [PRIME](src/violett/prime/brain.py) coordinates conversations, account-scoped memory
