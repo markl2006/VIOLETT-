@@ -7,8 +7,8 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Awaitable, Callable, Sequence
-from contextlib import aclosing
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
+from contextlib import aclosing, asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -19,7 +19,7 @@ from violett.prime.ollama import OllamaProvider
 from violett.prime.routing import ModelError
 
 from .diagnostics_prime import exercise
-from .local_models import _metadata
+from .local_models import _fingerprint, _metadata
 
 Row = dict[str, Any]
 
@@ -40,7 +40,7 @@ async def _sample() -> str:
             subprocess.run,
             [
                 str(executable),
-                "--query-gpu=name,driver_version,memory.total,memory.free",
+                "--query-gpu=name,driver_version,memory.total,memory.free,utilization.gpu",
                 "--format=csv,noheader,nounits",
             ],
             stdin=subprocess.DEVNULL,
@@ -60,7 +60,7 @@ async def _sample() -> str:
 
 def _gpu(raw: str) -> Row:
     match = re.fullmatch(
-        r"(NVIDIA GeForce RTX 5080), *([0-9]+(?:\.[0-9]+)+), *([0-9]+), *([0-9]+)",
+        r"(NVIDIA GeForce RTX 5080), *([0-9]+(?:\.[0-9]+)+), *([0-9]+), *([0-9]+)(?:, *([0-9]+))?",
         raw.strip(),
     )
     if not match:
@@ -68,7 +68,36 @@ def _gpu(raw: str) -> Row:
     total, free = int(match[3]), int(match[4])
     if not 15000 <= total <= 16384 or not 0 < free <= total:
         raise ModelError("invalid_or_unavailable_vram")
-    return {"name": match[1], "driver": match[2], "total_mib": total, "free_mib": free}
+    utilization = int(match[5]) if match[5] is not None else None
+    if utilization is not None and utilization > 100:
+        raise ModelError("invalid_gpu_utilization")
+    return {
+        "name": match[1],
+        "driver": match[2],
+        "total_mib": total,
+        "free_mib": free,
+        "utilization_pct": utilization,
+    }
+
+
+def _reconcile(placement: Row, gpu: Row, initial: Row | None = None) -> None:
+    """Ollama reports bytes. The independent, device-wide sample rounds to whole MiB."""
+    if initial is not None and any(
+        gpu[key] != initial[key] for key in ("name", "driver", "total_mib")
+    ):
+        raise ModelError("gpu_changed")
+    if initial is None and placement["residency"] == "cold":
+        return
+    if initial is not None and placement["residency"] != "warm":
+        raise ModelError("loaded_context_mismatch")
+    if placement["placement"] != "gpu":
+        raise ModelError("cpu_offload")
+    # The two integer counters can lose a MiB to rounding. A provider estimate
+    # larger than all accounted device memory cannot establish full residency.
+    total = gpu["total_mib"]
+    used = total - gpu["free_mib"]
+    if placement["size_vram"] > min(total, used + 1) * (1 << 20):
+        raise ModelError("inconsistent_vram")
 
 
 def _models(response: Row) -> list[Row]:
@@ -126,7 +155,7 @@ async def _snapshot(
 
 async def _check_model(
     client: httpx.AsyncClient, name: str, context: int, quantization: str
-) -> None:
+) -> Row:
     info = await _metadata(client, "show", model=name + ":local", options={"num_ctx": context})
     if info["details"]["quantization_level"] != quantization:
         raise ModelError("quantization_mismatch")
@@ -143,6 +172,70 @@ async def _check_model(
     limit = info["model_info"].get(f"{architecture}.context_length")
     if type(limit) is not int or limit < context:
         raise ModelError("unsupported_context")
+    return {
+        "tag": name,
+        "context": context,
+        "quantization": quantization,
+        "thinking": False,
+        "template_sha256": _fingerprint(info.get("template")),
+        "parameters_sha256": _fingerprint(info.get("parameters")),
+    }
+
+
+Probe = Callable[[], Awaitable[Row]]
+GPUReader = Callable[[], Awaitable[str]]
+
+
+@asynccontextmanager
+async def monitor(
+    provider: OllamaProvider,
+    digest: str,
+    checks: Row,
+    *,
+    live: bool,
+    quantization: str,
+    sample: GPUReader | None,
+) -> AsyncGenerator[Probe, None]:
+    """Share fail-closed inventory and hardware checks with the paired benchmark."""
+    injected = provider.transport is not None or sample is not None
+    if live is not True or injected and (provider.transport is None or sample is None):
+        raise ModelError("explicit_live_or_complete_fixture_required")
+    read_gpu = sample or _sample
+    name = provider.model.removesuffix(":local")
+    if provider.token or not provider.url.startswith("http:") or provider.allow_thinking:
+        raise ModelError("require_token_free_loopback_without_thinking")
+    if ":" not in name or provider.context not in (8192, 16384, 32768):
+        raise ModelError("invalid_model_tag_or_context")
+    if not re.fullmatch("[a-f0-9]{64}", digest) or not re.fullmatch(
+        "[A-Za-z0-9_]{1,32}", quantization
+    ):
+        raise ModelError("invalid_digest_or_quantization")
+
+    async with httpx.AsyncClient(
+        base_url=provider.url,
+        transport=provider.transport,
+        trust_env=False,
+        follow_redirects=False,
+    ) as client:
+        version = (await _metadata(client, "version"))["version"]
+        if not isinstance(version, str) or not re.fullmatch(
+            r"\d+\.\d+\.\d+(?:[-+][\w.-]+)?", version
+        ):
+            raise ModelError("invalid_version")
+        checks["version"] = version
+        checks["before"] = await _snapshot(client, name, digest, provider.context, initial=True)
+        model = await _check_model(client, name, provider.context, quantization)
+        checks["model"] = {**model, "digest": digest}
+        checks["gpu_before"] = _gpu(await read_gpu())
+        _reconcile(checks["before"], checks["gpu_before"])
+
+        async def verify() -> Row:
+            placement = await _snapshot(client, name, digest, provider.context)
+            gpu = _gpu(await read_gpu())
+            _reconcile(placement, gpu, checks["gpu_before"])
+            return {"after": placement, "gpu": gpu}
+
+        yield verify
 
 
 async def diagnose(
@@ -164,51 +257,15 @@ async def diagnose(
         "checks": checks,
     }
     try:
-        if live is not True or injected and (provider.transport is None or sample is None):
-            raise ModelError("explicit_live_or_complete_fixture_required")
-        sample = sample or _sample
-        name = provider.model.removesuffix(":local")
-        if provider.token or not provider.url.startswith("http:") or provider.allow_thinking:
-            raise ModelError("require_token_free_loopback_without_thinking")
-        if ":" not in name or provider.context not in (8192, 16384, 32768):
-            raise ModelError("invalid_model_tag_or_context")
-        if not re.fullmatch("[a-f0-9]{64}", digest) or not re.fullmatch(
-            "[A-Za-z0-9_]{1,32}", quantization
+        async with (
+            monitor(
+                provider, digest, checks, live=live, quantization=quantization, sample=sample
+            ) as verify,
+            aclosing(exercise(provider)) as probes,
         ):
-            raise ModelError("invalid_digest_or_quantization")
-
-        async with httpx.AsyncClient(
-            base_url=provider.url,
-            transport=provider.transport,
-            trust_env=False,
-            follow_redirects=False,
-        ) as client:
-            version = (await _metadata(client, "version"))["version"]
-            if not isinstance(version, str) or not re.fullmatch(
-                r"\d+\.\d+\.\d+(?:[-+][\w.-]+)?", version
-            ):
-                raise ModelError("invalid_version")
-            checks["version"] = version
-            checks["before"] = await _snapshot(client, name, digest, provider.context, initial=True)
-            await _check_model(client, name, provider.context, quantization)
-            checks["model"] = {
-                "tag": name,
-                "digest": digest,
-                "quantization": quantization,
-                "context": provider.context,
-                "thinking": False,
-            }
-            checks["gpu_before"] = _gpu(await sample())
-            async with aclosing(exercise(provider)) as probes:
-                async for label, reading in probes:
-                    checks[label] = reading
-                    placement = await _snapshot(client, name, digest, provider.context)
-                    reading["after"] = placement
-                    if placement["residency"] != "warm":
-                        raise ModelError("loaded_context_mismatch")
-                    if placement["placement"] != "gpu":
-                        raise ModelError("cpu_offload")
-                    reading["gpu"] = _gpu(await sample())
+            async for label, reading in probes:
+                checks[label] = reading
+                reading.update(await verify())
         report["ok"] = True
     except ModelError as exc:
         report["error"] = exc.code

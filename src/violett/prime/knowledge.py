@@ -43,6 +43,10 @@ CREATE TABLE IF NOT EXISTS links (
 );
 CREATE INDEX IF NOT EXISTS starts ON items(valid_from) WHERE approved IS NOT NULL;
 CREATE INDEX IF NOT EXISTS ends ON items(valid_until) WHERE approved IS NOT NULL;
+CREATE INDEX IF NOT EXISTS project_records ON items(json_extract(note, '$.project'), valid_from)
+    WHERE approved IS NOT NULL;
+CREATE INDEX IF NOT EXISTS invalid_intervals ON items(id)
+    WHERE approved IS NOT NULL AND valid_until < valid_from;
 CREATE INDEX IF NOT EXISTS link_ends ON links(valid_until);
 """
 _ACTIVE = "approved IS NOT NULL AND valid_from <= ? AND (valid_until IS NULL OR valid_until > ?)"
@@ -76,14 +80,41 @@ def _managed(db: sqlite3.Connection, now: float, user: UserContext) -> dict[str,
     )
 
 
-def _retired_id(db: sqlite3.Connection, note_id: str) -> bytes:
+def _retired_id(db: sqlite3.Connection, note_id: str, *, handoff: bool = False) -> bytes:
     salt = db.execute("SELECT salt FROM namespace").fetchone()[0]
-    return sha256(salt + note_id.encode()).digest()
+    # A NUL prefix is impossible in a record ID. Keep retired handoffs separate
+    # from retired identities so the predecessor can still be inspected and deleted.
+    prefix = b"\0" if handoff else b""
+    return sha256(salt + prefix + note_id.encode()).digest()
 
 
-def _records(db: sqlite3.Connection, now: float) -> list[Record]:
-    rows = db.execute(f"SELECT * FROM items WHERE {_ACTIVE} ORDER BY id", (now, now))
-    return [_decode(row) for row in rows]
+def _check_intervals(db: sqlite3.Connection) -> None:
+    # An earlier writer could close a scheduled correction before its start.
+    # The chain cannot be repaired by guessing which value its owner intended.
+    if db.execute(
+        "SELECT 1 FROM items WHERE approved IS NOT NULL AND valid_until < valid_from LIMIT 1"
+    ).fetchone():
+        raise ValueError("Invalid knowledge interval. Review the affected records offline.")
+
+
+def _records(db: sqlite3.Connection, now: float, project: str | None = None) -> list[Record]:
+    _check_intervals(db)
+    sql = f"SELECT * FROM items WHERE {_ACTIVE}"
+    args: tuple[float | str, ...] = (now, now)
+    if project is not None:
+        # Include complete claim groups for the source projects of explicitly
+        # reviewed transfers. Only Edge.hint may surface one of their methods.
+        sql += """
+            AND json_extract(note, '$.project') IN (
+                SELECT '' UNION SELECT ? UNION
+                SELECT json_extract(src.note, '$.project') FROM links AS e
+                JOIN items AS src ON src.id=e.origin
+                JOIN items AS dst ON dst.id=e.target
+                WHERE e.relation='transfer' AND (e.valid_until IS NULL OR e.valid_until>?)
+                  AND json_extract(dst.note, '$.project')=?
+            )"""
+        args += (project, now, project)
+    return [_decode(row) for row in db.execute(sql + " ORDER BY id", args)]
 
 
 def _active(records: Sequence[Record]) -> dict[str, Record]:
@@ -265,17 +296,30 @@ class KnowledgeMemory:
             prior = draft.note.supersedes
             if prior:
                 old = _get(db, prior, user)
+                boundary = max(draft.valid_from, now)
                 if (
                     old.approved is None
-                    or (old.valid_until is not None and old.valid_until <= now)
+                    or boundary < old.valid_from
+                    or (
+                        old.valid_until is not None
+                        and (old.valid_until <= now or boundary > old.valid_until)
+                    )
                     or old.note.project != draft.note.project
                     or (key and old.key and key != old.key)
                 ):
                     raise ValueError("Incompatible correction")
+                # BEGIN IMMEDIATE serializes approvals. An already planned handoff
+                # cannot be branched, even while its predecessor remains active.
+                if db.execute(
+                    """SELECT 1 FROM retired WHERE digest=?
+                       UNION ALL SELECT 1 FROM items WHERE approved IS NOT NULL
+                       AND json_extract(note, '$.supersedes')=? LIMIT 1""",
+                    (_retired_id(db, prior, handoff=True), prior),
+                ).fetchone():
+                    raise ValueError("Predecessor already superseded")
                 key = key or old.key
                 # Closing the old interval permanently avoids resurrection if the
                 # replacement later expires or is itself removed.
-                boundary = max(draft.valid_from, now)
                 db.execute(
                     "UPDATE items SET valid_until=? WHERE id=? AND (valid_until IS NULL OR valid_until>?)",
                     (boundary, prior, boundary),
@@ -286,9 +330,13 @@ class KnowledgeMemory:
 
     async def delete(self, user: UserContext, note_id: str) -> None:
         def remove(db: sqlite3.Connection, now: float) -> None:
-            _get(db, note_id, user)
+            record = _get(db, note_id, user)
             if not db.execute("DELETE FROM items WHERE id=?", (note_id,)).rowcount:
                 raise LookupError("Record unavailable")
+            # Deleting a scheduled link must never free up a second branch.
+            if record.approved is not None and record.note.supersedes:
+                digest = _retired_id(db, record.note.supersedes, handoff=True)
+                db.execute("INSERT OR IGNORE INTO retired VALUES(?)", (digest,))
             # The same transaction retires the identity even for an unapproved draft.
             db.execute("INSERT INTO retired VALUES(?)", (_retired_id(db, note_id),))
 
@@ -403,6 +451,8 @@ class KnowledgeMemory:
         *,
         include: bool,
     ) -> tuple[str, tuple[Note, ...]]:
+        if not include:
+            _check_intervals(db)
         # Each mutation increments revision. Between writes the latest crossed
         # start and end boundaries identify a stable interval, even if two
         # records exchange places at the same instant. No note decoding needed.
@@ -436,7 +486,7 @@ class KnowledgeMemory:
 
         def search(db: sqlite3.Connection, now: float) -> tuple[str, tuple[Note, ...]]:
             version, vault = self._view(db, now, user, request, include=True)
-            records = _records(db, now)
+            records = _records(db, now, request.project)
             active = _active(records)
             links = _links(db, active, now)
             visible = {k: r for k, r in active.items() if r.note.project in ("", request.project)}

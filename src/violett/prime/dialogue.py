@@ -65,6 +65,24 @@ class Dialogue:
     revision: str = ""
     memory_revision: str = ""
 
+    def has_confirmed_source(self) -> bool:
+        """A successful search receipt can still contain no usable source."""
+        for block in self.background:
+            if (
+                block.source
+                and not block.source.startswith("procedure:")
+                and json.loads(block.record).get("status") == "confirmed"
+            ):
+                return True
+        for step in self.steps:
+            if step.result and step.call.name in {"search_notes", "read_note"}:
+                observation = json.loads(step.result)
+                if any(
+                    n.get("status") == "confirmed" for n in observation.get("notes", [observation])
+                ):
+                    return True
+        return False
+
     def pairs(self) -> tuple[Message, ...]:
         messages = []
         for _, group in groupby(self.steps, key=lambda step: step.round):

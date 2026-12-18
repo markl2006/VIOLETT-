@@ -1,6 +1,5 @@
 """Opt-in allocation of reasoning effort from host evidence and remaining resources."""
 
-import json
 import re
 from dataclasses import dataclass, field
 from typing import ClassVar
@@ -29,22 +28,6 @@ def _room(budget: Budget, used: int = 0, elapsed: float = 0, spent: int = 0) -> 
         and budget.seconds - elapsed >= 0.5
         and (spent == 0 or spent < budget.max_cost_micros)
     )
-
-
-def _has_evidence(job: Job) -> bool:
-    for block in job.dialogue.background:
-        if (
-            block.source
-            and not block.source.startswith("procedure:")
-            and json.loads(block.record).get("status") == "confirmed"
-        ):
-            return True
-    for step in job.dialogue.steps:
-        if step.result and step.call.name in {"search_notes", "read_note"}:
-            observation = json.loads(step.result)
-            if any(n.get("status") == "confirmed" for n in observation.get("notes", [observation])):
-                return True
-    return False
 
 
 @dataclass(frozen=True)
@@ -93,7 +76,7 @@ class MetacognitivePolicy(CognitiveController):
         if not state or job.plan.route != Route.ANSWER:
             return
         requirements = {s.key for s in state.stages}
-        gap = "sources" in requirements and not _has_evidence(job)
+        gap = "sources" in requirements and not job.dialogue.has_confirmed_source()
         if "sources" in requirements:
             state.decisions.append("evidence_gap" if gap else "source_observed")
         unavailable = bool(requirements & _CALCULATION and "calculate" not in tools)

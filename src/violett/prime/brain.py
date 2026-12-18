@@ -285,7 +285,7 @@ class PrimeBrain:
 
         def record(name: str, **fields: str | float) -> None:
             job.elapsed = previous + monotonic() - start
-            if job.cognition and name in ("verified", "observation_error", "succeeded"):
+            if job.cognition and name in ("verified", "observation_error"):
                 job.cognition.progress(job)
             self.deps.store.save(job, Event(job.id, name, fields))
             if name == "verified":
@@ -363,6 +363,9 @@ class PrimeBrain:
         if job.in_flight == "forge" and not await self._stop_forge(user, job):
             job.status = Status.BLOCKED
             job.reply = "GENESIS did not confirm cancellation. Check the queue before retrying."
+        if job.status is Status.SUCCEEDED and job.cognition:
+            # Derive final progress while source status is still available.
+            job.cognition.progress(job)
         if job.status in TERMINAL or job.status is Status.BLOCKED:
             job.approval_id = job.preview = ""
             job.approval_expires = 0
@@ -450,6 +453,8 @@ class PrimeBrain:
                 if job.cognition:
                     CognitiveController.verify(job, answer)
             except ActionError as exc:
+                if not CognitiveController.can_retry(job, exc.code, current.tools):
+                    raise
                 if not (self.deps.controller or CognitiveController()).repair(job, exc.code):
                     raise
                 record("candidate_rejected", reason=exc.code)

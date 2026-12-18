@@ -73,7 +73,7 @@ def _compress(notes: tuple[Note, ...], text: str, limit: int) -> tuple[Note, ...
         seen.add(key)
         if (
             not note.supersedes
-            and note.kind not in ("conflict", "procedure", "analogy", "association")
+            and note.kind not in ("conflict", "analogy", "association")
             and len(note.text.encode()) > limit
         ):
             hit = next(
@@ -102,6 +102,11 @@ def _record(line: str, source: str = "") -> Block:
     )
 
 
+def _note_block(note: Note, limit: int) -> Block | None:
+    context = assemble((note,), (), (), limit)
+    return _record(context.text, note.source) if context.text else None
+
+
 def _priorities(
     notes: tuple[Note, ...],
     pending: tuple[str, ...],
@@ -109,15 +114,17 @@ def _priorities(
     limit: int,
     revision: str,
 ) -> list[Block]:
+    # Keep the rank order inside each tier. Prepending individual records
+    # reverses ties and can evict the best evidence at small budgets.
+    corrections = []
     blocks = [_record(json.dumps({"pending": text})) for text in pending]
     retrieved = []
     for note in notes:
-        context = assemble((note,), (), (), limit)
-        if not context.text:
+        block = _note_block(note, limit)
+        if block is None:
             continue
-        block = _record(context.text, note.source)
-        if note.supersedes or note.kind in ("conflict", "procedure"):
-            blocks.insert(0, block)
+        if note.supersedes or note.kind == "conflict":
+            corrections.append(block)
         elif memory_support(note) is Support.ASSUMED and note.kind in {
             "goal",
             "decision",
@@ -130,7 +137,7 @@ def _priorities(
             retrieved.append(block)
     # Retire pre-correction turns while retaining conversations grounded in the current revision.
     turns = [_exchange(turn) for turn in recent if turn.dialogue.revision == revision]
-    return [*blocks, *turns[:2], *retrieved, *turns[2:]]
+    return [*corrections, *blocks, *turns[:2], *retrieved, *turns[2:]]
 
 
 async def retrieve(
@@ -163,6 +170,7 @@ async def retrieve(
     for note in notes:
         previous = classifications.get(note.source, Sensitivity.P0)
         classifications[note.source] = max(previous, note.sensitivity)
+    reviewed = None
     if state and not instant:
         notes = _compress(notes, request.text, max(400, job.budget.context_tokens // 3))
         if any(memory_support(n) is Support.DISPUTED for n in notes):
@@ -170,8 +178,7 @@ async def retrieve(
         if procedures and not job.dialogue.initialized and job.plan.route is Route.ANSWER:
             hint = await procedures.suggest(user, request, actions.describe(user))
             if hint:
-                notes = (*notes, hint)
-                state.procedure = hint.source
+                reviewed = _note_block(hint, job.budget.context_tokens)
                 classifications[hint.source] = Sensitivity.P2
     corrections = sorted((n.source, n.supersedes, n.text) for n in notes if n.supersedes)
     revision = sha256(json.dumps(corrections).encode()).hexdigest() if corrections else ""
@@ -204,6 +211,10 @@ async def retrieve(
             job.budget.context_tokens,
             revision,
         )
+        # A vault note can share a procedure's kind or source. Only the library's
+        # own block gets priority and only a retained hint earns usage credit.
+        if reviewed is not None:
+            candidates.insert(0, reviewed)
         remaining = job.budget.context_tokens - input_size(_build(prompt, job))
         for block in candidates:
             size = sum(map(message_size, block.messages))
@@ -211,13 +222,13 @@ async def retrieve(
                 continue
             remaining -= size
             job.dialogue.background.append(block)
+            if state and block is reviewed:
+                state.procedure = block.source
             classification = classifications[block.source] if block.source else Sensitivity.P2
             job.sensitivity = max(job.sensitivity, classification)
         job.dialogue.initialized = True
         job.tainted |= bool(job.dialogue.background)
         job.sources = tuple(dict.fromkeys(b.source for b in job.dialogue.background if b.source))
-        if state and state.procedure and state.procedure not in job.sources:
-            state.procedure = ""
     return replace(prompt, sensitivity=job.sensitivity)
 
 

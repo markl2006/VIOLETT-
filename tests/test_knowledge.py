@@ -160,6 +160,28 @@ class KnowledgeTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(LookupError):
             await restarted.inspect(self.user, update.id)
 
+    async def test_deleting_scheduled_middle_record_cannot_fork_the_chain(self) -> None:
+        await self.add(self.delay)
+        scheduled = replace(self.delay, id="middle", supersedes="dispatch")
+        # Removing an unapproved draft must leave the first handoff available.
+        abandoned = await self.memory.propose(self.user, replace(scheduled, id="abandoned"))
+        await self.memory.delete(self.user, abandoned)
+        last = replace(scheduled, id="last", supersedes="middle", text="New shipping delay.")
+        for note, start in ((scheduled, 120), (last, 130)):
+            await self.memory.propose(self.user, note, valid_from=start)
+            await self.memory.approve(self.user, note.id)
+        await self.memory.delete(self.user, scheduled.id)
+        restarted = KnowledgeMemory(self.roots, clock=self.clock)
+        branch = await restarted.propose(self.user, replace(scheduled, id="branch"), valid_from=115)
+        with self.assertRaises(ValueError):
+            await restarted.approve(self.user, branch)
+        self.assertEqual(await restarted.retrieve(self.user, self.request), (self.delay,))
+        self.now = 120
+        self.assertEqual(await restarted.retrieve(self.user, self.request), ())
+        self.now = 130
+        self.assertEqual(await restarted.retrieve(self.user, self.request), (last,))
+        await restarted.delete(self.user, self.delay.id)
+
     async def test_conflicts_withhold_values_and_prefer_confirmed_over_inference(self) -> None:
         await self.add(self.delay, key="delivery latency")
         inferred = replace(self.delay, id="guess", inferred=True, text="One week.")

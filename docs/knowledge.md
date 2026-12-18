@@ -25,7 +25,8 @@ await memory.approve(user, draft)
 - `propose` stages an immutable record. Approval activates it within its validity interval. Times are Unix seconds, with an inclusive start and exclusive end. A persistent `goal` requires the same explicit approval and cannot be inferred. It supplies context and schedules no work.
 - `consolidate(user, store, task_id)` drafts an episode only for a successful private job whose recorded actions and results match the sequence of verification receipts. It stores a bounded objective, action names and a task reference. Detailed evidence stays on the private board. The episode remains invisible until approved. A conversational turn alone creates no proposal.
 - Supply a stable `key` for a single-valued property. Within the project, confirmed evidence takes precedence over inference. Different active values under that key yield a request for clarification with source references. The store does not infer contradictions from unrelated free text.
-- Approve a correction with a fresh ID and `supersedes="eta-1"`. It inherits the prior claim key when omitted and closes the old interval atomically. Deleting or expiring the correction cannot revive the predecessor. Expired records remain available for owner inspection.
+- Approve a correction with a fresh ID and `supersedes="eta-1"`. It inherits the prior claim key when omitted. The handoff occurs at the later of approval and the proposed start. It may coincide with the predecessor's start or scheduled end, but cannot precede that start, bridge a gap or replace an already expired record. The change closes the predecessor atomically. To amend a scheduled change, correct its successor in chronological order. Two approved successors of one ID are forbidden, even for unkeyed notes.
+- Expiry or deletion never extends the old interval. Removing a scheduled replacement can leave an interval without evidence. Its predecessor stays closed to additional successors through a separate salted digest with a NUL prefix in the retirement table. Removing an unapproved draft consumes no handoff. Expired records remain inspectable.
 - `delete(user, note_id)` removes the stored record and its incident links. In the same transaction the adapter retires the ID permanently for this account, even for a deleted draft. A delayed approval cannot activate another record under that ID. The retirement table stores only a SHA-256 digest of the ID with a random per-database salt. Use opaque random IDs because someone with database access can test guesses for predictable IDs. Lexical and vector features are transient, so subsequent searches cannot recover deleted records from a secondary index. This operation leaves independent source notes, job history and backups intact. It does not promise forensic erasure.
 
 ## Retrieval
@@ -33,6 +34,8 @@ await memory.approve(user, draft)
 Search reads approved, valid data from one account. It considers global and matching project notes, ranks by exact ID, corrections, lexical overlap, cosine similarity, confidence and recency, deduplicates repeated text and returns up to eight entries by default. It shortens long records to relevant excerpts while retaining references. Exact-ID lookup and corrections preserve the original content. The executive applies its separate context budget.
 
 Repeated text inherits the highest sensitivity among valid, approved copies in scope, including inferred duplicates that lose to confirmed records and copies omitted by exact-ID search.
+
+The local database uses a project and activation index. It also loads complete claim groups from source projects of reviewed transfers so conflicting methods cannot slip through. Ordinary search still scores only authorized global and project records. A reviewed transfer can produce only the allowed directional hint. See [retrieval accuracy and context costs](retrieval-quality.md).
 
 The default CPU encoder uses character trigrams and a small explicit English concept vocabulary. For example, “delivery latency” can match “shipping delay”. This is a deterministic feature test, with limited paraphrase coverage. Set `use_vectors=False` for a lexical comparison, or pass approved local `word_vectors` as equal-width finite number sequences for additional terms. There is no model download, remote embedding call or training. Retrieval scans the small local corpus on each request. Evaluate larger corpora before deploying this configuration.
 
@@ -59,8 +62,12 @@ from violett.prime.associations import Relation, Support
 
 # Both records are already approved by this owner in different projects.
 await memory.link(
-    user, "tested-batching-method", "queue-reduction-goal", Relation.TRANSFER,
-    source="review#12", support=Support.ANALOGY,
+    user,
+    "tested-batching-method",
+    "queue-reduction-goal",
+    Relation.TRANSFER,
+    source="review#12",
+    support=Support.ANALOGY,
 )
 ```
 

@@ -49,11 +49,18 @@ store = SQLiteWorkStore(roots)
 knowledge = KnowledgeMemory(roots, vault=VaultMemory(roots))  # POSIX vault adapter
 procedures = ProcedureLibrary(roots, store)
 slots = InferenceSlots()
-brain = PrimeBrain(BrainDependencies(
-    sessions, store, knowledge, ModelRouter([provider]),
-    project_gateway(tuple(roots), knowledge, store),
-    procedures=procedures, inference=slots, budget=Budget(seconds=90),
-))
+brain = PrimeBrain(
+    BrainDependencies(
+        sessions,
+        store,
+        knowledge,
+        ModelRouter([provider]),
+        project_gateway(tuple(roots), knowledge, store),
+        procedures=procedures,
+        inference=slots,
+        budget=Budget(seconds=90),
+    )
+)
 request = BrainRequest("Which is cheaper, 4 at 12 or 7 at 8?", project="sourcing", mode="auto")
 response = await brain.handle(credential, request)
 state = brain.inspect(credential, response.task_id).cognition
@@ -63,6 +70,8 @@ telemetry = brain.self_model(credential)
 The Windows synthetic host can construct `KnowledgeMemory(roots)` without a POSIX vault. Keep review and deletion actions in the authenticated host. The libraries accept a trusted `UserContext`, so allowing an untrusted client to construct one would break the ownership boundary. The demo session issuer, filesystem protections and unencrypted SQLite stores are development fixtures. Real personal data still needs production device authentication, account isolation at the OS layer, retention and encryption controls.
 
 ## Reasoning, working memory and verification
+
+The [current flow and checks](correctness.md) include constrained context packing. Only an actual hint supplied by the procedure library gets first priority and usage credit when retained. Corrections and conflicts preserve retrieval order within their group. An arbitrary note labelled `procedure` has no special standing.
 
 [The controller](../src/violett/prime/cognition.py) selects a profile at admission. The host persists the decision, constraints, dependencies, verified stages, uncertainties, repair count and selected procedure alongside the existing request, job, observations and budget. It stores no private reasoning text. Set `BrainRequest.mode` or the demo's `--mode` to override automatic selection.
 
