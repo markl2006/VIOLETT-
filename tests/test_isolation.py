@@ -8,6 +8,7 @@ from pathlib import Path
 
 from link_fixtures import directory_link
 
+from violett.prime.__main__ import demo
 from violett.prime.access import TestSessions, provision
 from violett.prime.actions import ActionGateway, Arguments, Grant, Operation, Tool
 from violett.prime.brain import BrainDependencies, PrimeBrain
@@ -177,6 +178,14 @@ class IsolationTests(unittest.IsolatedAsyncioTestCase):
         other.mkdir()
         with directory_link(other / "db", root / "db"), self.assertRaises(ValueError):
             SQLiteWorkStore({"a": root, "b": other})
+
+    async def test_demo_rejects_redirected_project_before_writing(self) -> None:
+        base = self.roots["a"].parent / "demo"
+        roots = provision(base, TestSessions(("fixture-a", "fixture-b")))
+        projects = roots["fixture-a"] / "vault/Prime/Projects"
+        with directory_link(projects, self.roots["b"]), self.assertRaises(ValueError):
+            await demo(base, None)
+        self.assertFalse((self.roots["b"] / "atlas.md").exists())
 
     def test_no_initialization_through_redirected_account_root(self) -> None:
         base = self.roots["a"].parent / "new"

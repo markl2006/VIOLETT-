@@ -1,6 +1,7 @@
 """Race directory enumeration against substitution using genuine filesystem aliases."""
 
 import os
+import stat
 import tempfile
 import unittest
 from contextlib import ExitStack
@@ -13,6 +14,8 @@ from violett.prime.memory import _vault_files
 
 if os.name == "nt":
     from violett.prime import windows_vault
+    from violett.prime.memory import VaultMemory
+    from violett.prime.types import BrainRequest, UserContext
 
 
 class PinnedVaultTests(unittest.TestCase):
@@ -27,7 +30,7 @@ class PinnedVaultTests(unittest.TestCase):
         (self.peer / "secret.md").write_bytes(b"private")
         (self.prime / "safe.md").write_bytes(b"public")
 
-    def after_listing(self, wanted, replace):
+    def after_listing(self, wanted, replace, extra=()):
         module, name = (windows_vault, "_names") if os.name == "nt" else (os, "listdir")
         original = getattr(module, name)
         invoked = False
@@ -41,7 +44,7 @@ class PinnedVaultTests(unittest.TestCase):
             return entries
 
         with patch.object(module, name, switch):
-            self.assertEqual(_vault_files(self.root), [("Prime/safe.md", b"public")])
+            self.assertEqual(_vault_files(self.root), [("Prime/safe.md", b"public"), *extra])
         self.assertTrue(invoked)
 
     def test_folder_redirect_between_listing_and_open(self):
@@ -80,21 +83,7 @@ class PinnedVaultTests(unittest.TestCase):
                 else:
                     stack.enter_context(directory_link(self.folder, self.peer))
 
-            module, name = (windows_vault, "_names") if os.name == "nt" else (os, "listdir")
-            listing = getattr(module, name)
-            invoked = False
-
-            def switch(directory):
-                nonlocal invoked
-                entries = listing(directory)
-                if "secret.md" in entries and not invoked:
-                    invoked = True
-                    swap()
-                return entries
-
-            with patch.object(module, name, switch):
-                self.assertIn(("Prime/Projects/secret.md", b"local"), _vault_files(self.root))
-            self.assertTrue(invoked)
+            self.after_listing("secret.md", swap, [("Prime/Projects/secret.md", b"local")])
 
     def test_oversized_nonfile_and_non_bmp_names(self):
         (self.folder / "not-a-file.md").mkdir()
@@ -106,6 +95,49 @@ class PinnedVaultTests(unittest.TestCase):
         )
 
     if os.name == "nt":
+
+        def test_windows_swapped_ordinary_account_is_never_read(self):
+            memory = VaultMemory({"owner": self.root, "peer": self.peer})
+            (self.peer / "vault/Prime").mkdir(parents=True)
+            (self.peer / "vault/Prime/leak.md").write_bytes(b"private")
+            self.root.rename(self.base / "original")
+            self.peer.rename(self.root)
+            with (
+                patch.object(windows_vault, "_names", side_effect=AssertionError),
+                self.assertRaisesRegex(PermissionError, "Account directory changed"),
+            ):
+                memory._read(UserContext("owner", "test"), BrainRequest("leak"), include=True)
+
+        def test_windows_swapped_ordinary_vault_is_never_read(self):
+            (self.peer / "vault/Prime").mkdir(parents=True)
+            (self.peer / "vault/Prime/leak.md").write_bytes(b"private")
+            memory = VaultMemory({"owner": self.root, "peer": self.peer})
+            (self.root / "vault").rename(self.root / "original")
+            (self.peer / "vault").rename(self.root / "vault")
+            with (
+                patch.object(windows_vault, "_names", side_effect=AssertionError),
+                self.assertRaisesRegex(PermissionError, "Vault directory changed"),
+            ):
+                memory._read(UserContext("owner", "test"), BrainRequest("leak"), include=True)
+
+        def test_windows_reparse_metadata_blocks_read_before_content(self):
+            original = windows_vault._info
+            touched = False
+
+            def reparse(handle):
+                nonlocal touched
+                info = original(handle)
+                if not info.attributes & stat.FILE_ATTRIBUTE_DIRECTORY:
+                    info.attributes |= stat.FILE_ATTRIBUTE_REPARSE_POINT
+                    touched = True
+                return info
+
+            with (
+                patch.object(windows_vault, "_info", reparse),
+                patch.object(windows_vault._kernel, "ReadFile", side_effect=AssertionError),
+            ):
+                self.assertEqual(_vault_files(self.root), [])
+            self.assertTrue(touched)
 
         def test_windows_rejects_redirects_at_and_above_account_and_vault(self):
             alias = self.base / "outside"

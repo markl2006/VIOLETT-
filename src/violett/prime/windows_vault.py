@@ -9,7 +9,7 @@ import re
 import stat
 import struct
 import sys
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
@@ -97,6 +97,7 @@ _kernel.GetDriveTypeW.restype = _ULONG
 _kernel.GetFileType.argtypes = (_PTR,)
 _kernel.GetFileType.restype = _ULONG
 _kernel.GetFileInformationByHandle.argtypes = (_PTR, c.POINTER(_Info))
+_kernel.GetFileInformationByHandleEx.argtypes = (_PTR, c.c_int, _PTR, _ULONG)
 _kernel.ReadFile.argtypes = (_PTR, _PTR, _ULONG, c.POINTER(_ULONG), _PTR)
 _kernel.CloseHandle.argtypes = (_PTR,)
 
@@ -107,6 +108,8 @@ _FILE_OPEN_REPARSE_POINT = 0x00200000
 _FILE_SYNCHRONOUS_IO_NONALERT = 0x20
 _OBJ_CASE_INSENSITIVE = 0x40
 _SYNCHRONIZE = 0x00100000
+_FILE_ID_INFO = 18
+_FILE_TRAVERSE = 0x20
 _FILE_READ_ATTRIBUTES = 0x80
 _FILE_READ_DATA = 1  # FILE_LIST_DIRECTORY for a directory
 _FILE_SHARE_READ = 1
@@ -129,8 +132,18 @@ def _info(handle: int) -> _Info:
     return info
 
 
+def _identity(handle: int) -> bytes:
+    # FILE_ID_INFO is a 64-bit volume serial and the full 128-bit file ID.
+    identity = c.create_string_buffer(24)
+    if not _kernel.GetFileInformationByHandleEx(handle, _FILE_ID_INFO, identity, len(identity)):
+        raise c.WinError(c.get_last_error())
+    return identity.raw
+
+
 @contextmanager
-def _open(parent: int | None, name: str, *, directory: bool) -> Generator[int | None, None, None]:
+def _open(
+    parent: int | None, name: str, *, directory: bool, traverse_only: bool = False
+) -> Generator[int | None, None, None]:
     if parent is None:
         if not re.fullmatch(r"[a-zA-Z]:\\", name) or _kernel.GetDriveTypeW(name) != 3:
             raise PermissionError("Expected a fixed local drive")
@@ -148,7 +161,9 @@ def _open(parent: int | None, name: str, *, directory: bool) -> Generator[int | 
     # For files also deny concurrent writers while validating and reading.
     status = _nt.NtCreateFile(
         c.byref(handle),
-        _SYNCHRONIZE | _FILE_READ_ATTRIBUTES | _FILE_READ_DATA,
+        _SYNCHRONIZE
+        | _FILE_READ_ATTRIBUTES
+        | (_FILE_TRAVERSE if traverse_only else _FILE_READ_DATA),
         c.byref(attrs),
         c.byref(io),
         None,
@@ -249,19 +264,64 @@ def _markdown(directory: int, names: list[str], prefix: str, limit: int) -> list
     return entries
 
 
-def vault_files(root: Path, folders: frozenset[str], limit: int) -> list[tuple[str, bytes]]:
+def _account(stack: ExitStack, root: Path) -> tuple[int, list[bytes]]:
+    """Identify all components by volume and file ID, including 8.3 aliases."""
     if not root.is_absolute() or len(root.parts) < 2:
         raise PermissionError("Expected an absolute private account directory")
+    directory = None
+    chain = []
+    for part in root.parts:
+        directory = stack.enter_context(_open(directory, part, directory=True, traverse_only=True))
+        if directory is None:
+            raise PermissionError("Missing or redirected account directory")
+        chain.append(_identity(directory))
+    if directory is None:
+        raise PermissionError("Missing account directory")
+    return directory, chain
+
+
+def _prime(stack: ExitStack, account: int, *, scan: bool) -> tuple[int | None, tuple[bytes, ...]]:
+    ids: list[bytes] = []
+    parent = account
+    for part in ("vault", "Prime"):
+        handle = stack.enter_context(
+            _open(parent, part, directory=True, traverse_only=not scan or part != "Prime")
+        )
+        if handle is None:
+            return None, tuple(ids)
+        ids.append(_identity(handle))
+        parent = handle
+    return parent, tuple(ids)
+
+
+def identify(roots: Mapping[str, Path]) -> dict[str, tuple[bytes, ...]]:
+    # Do not resolve a junction (possibly pointing off-host) to compare roots.
+    try:
+        with ExitStack() as stack:
+            opened = {uid: _account(stack, root) for uid, root in roots.items()}
+            for uid, (_, chain) in opened.items():
+                if any(chain[-1] in other for peer, (_, other) in opened.items() if peer != uid):
+                    raise ValueError("Account roots must be disjoint")
+            # Existing vault boundaries are stable. A new empty account may
+            # acquire its vault later. Note additions and edits remain visible.
+            return {
+                uid: (chain[-1], *_prime(stack, account, scan=False)[1])
+                for uid, (account, chain) in opened.items()
+            }
+    except OSError as exc:
+        raise ValueError("Invalid Windows vault root") from exc
+
+
+def vault_files(
+    root: Path, folders: frozenset[str], limit: int, expected: tuple[bytes, ...] | None
+) -> list[tuple[str, bytes]]:
     with ExitStack() as stack:
-        directory = None
-        for part in root.parts:
-            directory = stack.enter_context(_open(directory, part, directory=True))
-            if directory is None:
-                raise PermissionError("Missing or redirected account directory")
-        vault = stack.enter_context(_open(directory, "vault", directory=True))
-        if vault is None:
-            return []
-        directory = stack.enter_context(_open(vault, "Prime", directory=True))
+        account, chain = _account(stack, root)
+        if expected and chain[-1] != expected[0]:
+            raise PermissionError("Account directory changed")
+        directory, ids = _prime(stack, account, scan=True)
+        if expected and ids[: len(expected) - 1] != expected[1:]:
+            raise PermissionError("Vault directory changed")
         if directory is None:
             return []
         names = _names(directory)

@@ -36,10 +36,13 @@ def _revision() -> str | None:
 
 def _source_digest() -> str:
     # Include work in progress, independent of checkout location and file timestamps.
+    def abort(error: OSError) -> None:
+        raise error
+
     manifest = {}
     for root in (_ROOT / "src/violett/prime", _ROOT / "benchmarks"):
         private_directory(root)
-        for parent, children, files in os.walk(root):
+        for parent, children, files in os.walk(root, onerror=abort):
             for child in children:
                 check_directory(Path(parent) / child)
             for name in files:

@@ -81,12 +81,15 @@ def _parse(markdown: str, source: str) -> Note | None:
     )
 
 
-def _vault_files(root: Path) -> list[tuple[str, bytes]]:
+def _vault_files(root: Path, identity: tuple[bytes, ...] | None = None) -> list[tuple[str, bytes]]:
     if sys.platform == "win32":
         from .windows_vault import vault_files
+
+        return vault_files(root, _FOLDERS, _MAX_NOTE_BYTES, identity)
     else:
         from .posix_vault import vault_files
-    return vault_files(root, _FOLDERS, _MAX_NOTE_BYTES)
+
+        return vault_files(root, _FOLDERS, _MAX_NOTE_BYTES)
 
 
 def _parse_files(files: list[tuple[str, bytes]]) -> tuple[Note, ...]:
@@ -147,6 +150,12 @@ class VaultMemory:
         self._roots = dict(roots)
         # A single immutable pair of digests per account. No note text or paths.
         self._last: dict[str, tuple[bytes, str]] = {}
+        self._identities: dict[str, tuple[bytes, ...]] = {}
+        if sys.platform == "win32":
+            from .windows_vault import identify
+
+            self._identities = identify(self._roots)
+            return
         # A volume on macOS may ignore case and normalize Unicode in path names.
         paths = [Path(normalize("NFC", str(p.resolve())).casefold()) for p in roots.values()]
         if any(a.is_relative_to(b) or b.is_relative_to(a) for a, b in combinations(paths, 2)):
@@ -171,7 +180,7 @@ class VaultMemory:
         A matching digest lets a revision-only check skip decoding and parsing.
         A database prefix selects the combined adapter's account-wide revision.
         """
-        files = _vault_files(self._root(user, request))
+        files = _vault_files(self._root(user, request), self._identities.get(user.uid))
         raw = sha256(repr((request.project, database)).encode())
         for path, data in files:
             raw.update(os.fsencode(path))

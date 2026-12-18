@@ -12,6 +12,7 @@ from .display import display
 from .genesis import Forge, TestQueue
 from .memory import VaultMemory
 from .routing import MockProvider, ModelRouter
+from .storage import private_directory
 from .types import BrainRequest, EventKind, Status
 from .work import Event, SQLiteWorkStore
 
@@ -22,9 +23,7 @@ async def demo(base: Path, question: str | None) -> None:
     roots = provision(base, sessions)
     for account, color in zip(accounts, ("green", "blue")):
         path = roots[account] / "vault/Prime/Projects"
-        path.mkdir(mode=0o700, exist_ok=True)
-        if path.is_symlink():
-            raise ValueError("Invalid fixture directory")
+        private_directory(path, create=True)
         try:
             with (path / "atlas.md").open("x", encoding="utf-8") as note:
                 note.write(

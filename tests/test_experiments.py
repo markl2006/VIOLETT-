@@ -29,6 +29,10 @@ class ExperimentTests(unittest.TestCase):
             "cases": [{"name": "recall", "failures": ["missing_source"]}],
         }
 
+    def test_unreadable_source_tree_cannot_produce_a_partial_digest(self) -> None:
+        with patch("os.scandir", side_effect=PermissionError), self.assertRaises(PermissionError):
+            experiments._source_digest()
+
     def save(self, **changes: Any) -> str:
         args: dict[str, Any] = {
             "seed": 7,
