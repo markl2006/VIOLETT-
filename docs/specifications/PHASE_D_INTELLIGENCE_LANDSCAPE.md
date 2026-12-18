@@ -34,6 +34,12 @@ for commands, versions, counts and the precise installation sequence.
   include 1–3 repetitions, stale approval, bad settings, cancellation, invalid
   grades, privacy, byte limits and rejected tool proposals. The [native contract](../../apps/lab/src-tauri/src/agent/tests.rs)
   exercises the Python HTTP service with injected inference and temporary storage.
+- [x] D1 audit · `e4e1d7e` rejects competing loaded models and a mismatched
+  context before a smoke warmup and at subsequent residency checks. The
+  [regression test](../../tests/test_lab_landscape.py) covers a valid warm
+  start and a competing model appearing after a scored attempt. Reserve the
+  workstation for Lab because sampling cannot prevent other clients from
+  loading a model between checks.
 - [ ] D1 hardware gate · Both live smoke runs remain unverified on a reviewed
   Windows RTX 5080. No Qwen performance result is claimed.
 - [x] D2 · `d05f26b` and `bc1c3f9` add the lazy-loaded [Landscape page](../../apps/lab/src/Landscape.tsx)
@@ -100,7 +106,8 @@ adding versions so that archived runs retain a matching reader.
 2. The [runtime](../../benchmarks/landscape.py) verifies SHA-256 of assets
    before inference. Windows uses the locally approved Qwen3.5 9B Q4_K_M
    digest and local Ollama provider with thinking, shift and truncation off.
-   Check the server, tag, quantization and placement, then warm up once.
+   Check the server, tag, quantization and placement. Require an empty
+   model inventory or only the approved digest at 8,192 before warmup.
    Recheck GPU, RAM, residency and model around each trial. The paired agent
    requires `live` and `win32`. Injected use requires all provider and device
    readers together. Only the isolated loopback tests stub the wire identity.
@@ -154,7 +161,8 @@ adding versions so that archived runs retain a matching reader.
   category by arm. Each successful turn contributes one eligible duration in
   nanoseconds, rendered with units. p50 averages the central pair. Nearest-rank
   p95 needs 20 samples and p99 needs 100. Counts beside each value show
-  coverage. Missing values stay unknown. First observed text and first
+  coverage. Both higher percentiles stay empty at the maximum 12 attempts
+  per arm in these presets. Missing values stay unknown. First observed text and first
   released text are distinct. Sum server load, prompt, decode and total times
   separately within a turn. Do not add overlapping durations. Outside-adapter
   time subtracts all matched serial client generation intervals from the task
