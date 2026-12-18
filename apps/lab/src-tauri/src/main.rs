@@ -1,4 +1,6 @@
+mod agent;
 mod archive;
+mod protocol;
 mod report;
 
 use archive::{Archive, Entry, Imported, STORAGE_ERROR};
@@ -47,13 +49,81 @@ async fn remove_report(app: AppHandle, id: String) -> Result<()> {
     with_archive(app, move |archive| archive.remove(&id)).await
 }
 
+#[tauri::command]
+async fn save_metadata(app: AppHandle, id: String, metadata: archive::Metadata) -> Result<()> {
+    with_archive(app, move |archive| archive.save_metadata(&id, metadata)).await
+}
+
+#[tauri::command]
+async fn export_report(app: AppHandle, id: String) -> Result<bool> {
+    with_archive(app, move |archive| archive.export(&id)).await
+}
+
+async fn background<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|_| "Agent operation failed.")?
+}
+
+#[tauri::command]
+async fn discover_agents() -> Result<Vec<agent::Device>> {
+    background(agent::discover).await
+}
+
+#[tauri::command]
+async fn pair_agent(id: String, code: String) -> Result<()> {
+    background(move || agent::pair(id, code)).await
+}
+
+#[tauri::command]
+async fn forget_agent() -> Result<()> {
+    background(agent::forget).await
+}
+
+#[tauri::command]
+async fn agent_health(app: AppHandle) -> Result<Option<agent::Status>> {
+    with_archive(app, |archive| agent::status(&archive)).await
+}
+
+#[tauri::command]
+async fn start_run(app: AppHandle, settings: protocol::Settings) -> Result<protocol::Run> {
+    with_archive(app, move |archive| {
+        agent::Link::paired()?.start(settings, &archive)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn cancel_run(id: String) -> Result<protocol::Run> {
+    background(move || agent::Link::paired()?.cancel(&id)).await
+}
+
+#[tauri::command]
+async fn sync_run(app: AppHandle, id: String, after: u32) -> Result<agent::Progress> {
+    with_archive(app, move |mut archive| {
+        agent::Link::paired()?.sync(&mut archive, &id, after)
+    })
+    .await
+}
+
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             import_report,
             list_reports,
             load_report,
-            remove_report
+            remove_report,
+            save_metadata,
+            export_report,
+            discover_agents,
+            pair_agent,
+            forget_agent,
+            agent_health,
+            start_run,
+            cancel_run,
+            sync_run
         ])
         .run(tauri::generate_context!())
         .expect("Could not start VIOLETT Lab");

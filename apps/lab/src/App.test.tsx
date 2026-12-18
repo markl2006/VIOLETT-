@@ -29,7 +29,7 @@ const invoke = vi.fn()
 
 beforeEach(() => {
   invoke.mockReset().mockResolvedValue([])
-  mockIPC(invoke)
+  mockIPC((cmd, args) => (cmd === 'agent_health' ? null : invoke(cmd, args)))
 })
 
 afterEach(() => {

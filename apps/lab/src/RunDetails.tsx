@@ -1,12 +1,13 @@
 import { useState } from 'react'
+import type { Report } from './report'
 import type { Selection } from './library'
 import { duration, Facts, fmt, Modal, Notice, platform, RecordView } from './shared'
 
 export function RunDetails({
-  selection: { report, id },
+  selection: { report, id, remote },
   close,
 }: {
-  selection: Selection
+  selection: Selection & { report: Report }
   close: () => void
 }) {
   const [page, setPage] = useState('Metadata')
@@ -51,7 +52,7 @@ export function RunDetails({
               ['Prompt set SHA-256', <code>{report.prompts_sha256}</code>],
               ['Template SHA-256', <code>{model?.template_sha256 ?? '—'}</code>],
               ['Parameters SHA-256', <code>{model?.parameters_sha256 ?? '—'}</code>],
-              ['Commit / benchmark version', 'Not recorded'],
+              ['Agent-verified commit', remote ? <code>{remote.run.commit}</code> : 'Not recorded'],
             ]}
           />
         </>
