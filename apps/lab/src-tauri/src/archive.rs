@@ -309,6 +309,37 @@ mod tests {
     const EXAMPLE: &[u8] = include_bytes!("../../fixtures/qualification.json");
 
     #[test]
+    fn comparison_fixtures_reopen_independently_with_original_evidence() {
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("Lab");
+        let db = Archive::open(&root).unwrap();
+        let pair = [
+            (
+                "baseline",
+                include_bytes!("../../fixtures/baseline-v11.json").as_slice(),
+            ),
+            (
+                "mixed",
+                include_bytes!("../../fixtures/mixed-v11.json").as_slice(),
+            ),
+        ];
+        let ids = pair.map(|(name, bytes)| {
+            let path = dir.path().join(name);
+            fs::write(&path, bytes).unwrap();
+            db.import(&path).unwrap().id
+        });
+        assert_ne!(ids[0], ids[1]);
+        drop(db);
+        let reopened = Archive::open(&root).unwrap();
+        for (id, (name, bytes)) in ids.iter().zip(pair) {
+            let original: Value = serde_json::from_slice(bytes).unwrap();
+            assert_eq!(original["scope"], "injected");
+            assert_eq!(reopened.load(id).unwrap().report, original);
+            assert_eq!(fs::read(dir.path().join(name)).unwrap(), bytes);
+        }
+    }
+
+    #[test]
     fn retains_legacy_ids_and_indexes_new_suite_metadata() {
         let dir = tempdir().unwrap();
         let root = dir.path().join("Lab");
