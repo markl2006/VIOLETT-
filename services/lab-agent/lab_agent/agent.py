@@ -16,6 +16,7 @@ from .contracts import (
     EVENT_COUNT,
     EVENT_KINDS,
     EVENT_LIMIT,
+    LANDSCAPE,
     REPORT_LIMIT,
     SUITES,
     TRACE_LIMIT,
@@ -176,9 +177,13 @@ class Agent:
             raise Fault("unknown_run", 404)
         return json.loads(result[0])
 
-    def health(self) -> Health:
+    def health(self, *, landscape: bool = False) -> Health:
         with self.lock:
-            return Health(
+            latest = self._latest()
+            # Legacy clients reject unknown fields and unknown suite identifiers.
+            if not landscape and latest and latest["settings"]["suite"] in LANDSCAPE:
+                latest = None
+            result = Health(
                 v=1,
                 platform=platform.system() + " " + platform.release(),
                 python=platform.python_version(),
@@ -187,9 +192,13 @@ class Agent:
                 digest=self.config.digest,
                 contexts=[CONTEXT],
                 suites=list(SUITES),
-                latest=self._latest(),
+                latest=latest,
                 **self.sample,
             )
+            if landscape:
+                result["suites"].extend(LANDSCAPE)
+                result["landscape"] = {"v": 1, "ready": self._qualified()}
+            return result
 
     def _append(self, run: Run, kind: str, data: Row) -> None:
         """Caller owns the transaction. Reserve a final event even on budget errors."""
@@ -261,7 +270,7 @@ class Agent:
                 return existing
             latest = self._latest()
             require(not latest or latest["status"] not in ACTIVE, "busy", 409)
-            if settings.suite == "qualification":
+            if settings.suite == "qualification" or settings.suite in LANDSCAPE:
                 require(self._qualified(), "diagnostic_required", 409)
             run = new_run(name, settings, self.config)
             with self.db:
@@ -288,18 +297,37 @@ class Agent:
             return run
 
     def _execute(self, name: str, settings: Settings) -> None:
+        landscape = settings.suite in LANDSCAPE
+        restricted = landscape or settings.configuration == "heldout"
         evidence = set()
         trials = []
-        fields = ("arm", "task", "repeat", "status", "error", "elapsed_ns")
+        grades = []
+        fields: tuple[str, ...] = ("arm", "task", "repeat", "status", "error", "elapsed_ns")
+        if landscape:
+            fields += ("first_token_ns", "first_visible_ns")
 
         def emit(kind: str, data: Row) -> None:
             require(kind in EVENT_KINDS and type(data) is dict, "invalid_event")
-            check_artifact(data, settings.configuration == "heldout")
+            check_artifact(data, restricted)
+            if landscape:
+                if kind in ("task_started", "prompt_submitted", "response"):
+                    require(
+                        data.get("restricted") is True and "context" not in data,
+                        "restricted_artifact",
+                    )
+                require(
+                    not kind.startswith("tool_")
+                    and (kind != "prompt_submitted" or data.get("tools") == [])
+                    and (kind != "task_completed" or data.get("tool_calls") == 0),
+                    "invalid_tool_policy",
+                )
             with self.lock, self.db:
                 self._append(self._run(name), kind, data)
-                if settings.suite == "qualification":
+                if settings.suite == "qualification" or landscape:
                     if kind == "task_completed" and data.get("scored") is True:
                         trials.append(tuple(data.get(k) for k in fields))
+                    elif landscape and kind == "evaluation" and data.get("scored") is True:
+                        grades.append(data.get("scores"))
                     elif kind in ("generation_completed", "environment_validated") or (
                         kind == "model_identity"
                         and data.get("digest") == self.config.digest
@@ -312,7 +340,7 @@ class Agent:
         status: Status = "failed"
         try:
             result = self.runner(self.config, settings, emit, self.stop)
-            check_artifact(result, settings.configuration == "heldout")
+            check_artifact(result, restricted)
             payload = encode(result)
             require(len(payload.encode("utf-8")) <= REPORT_LIMIT, "report_limit")
             require(result["platform"] == "win32", "invalid_runtime")
@@ -324,6 +352,11 @@ class Agent:
                 require(result["scope"] == "live", "invalid_runtime")
                 if settings.suite == "diagnostic":
                     good = result["ok"] is True
+                elif landscape:
+                    from .landscape import completed_outcomes
+
+                    outcomes = completed_outcomes(result, settings, self.config.commit)
+                    good = True
                 else:
                     good = result["complete"] is True
                     if good:
@@ -340,13 +373,25 @@ class Agent:
                         and model["quantization"] == "Q4_K_M",
                         "invalid_model",
                     )
-            report = payload
+            if not landscape:
+                # A legacy qualification may archive a partial result for inspection.
+                report = payload
             if outcomes is not None:
                 require(
                     {"model_identity", "environment_validated", "generation_completed"} <= evidence
                     and trials == [tuple(row[k] for k in fields) for row in result["rows"]],
                     "invalid_trace",
                 )
+            if landscape:
+                require(
+                    grades
+                    == [
+                        {k: v for k, v in row["scores"].items() if v is not None}
+                        for row in result["rows"]
+                    ],
+                    "invalid_trace",
+                )
+                report = payload
             if good:
                 status = "succeeded"
             else:

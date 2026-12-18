@@ -44,7 +44,13 @@ class Handler(BaseHTTPRequestHandler):
         agent = self.server.agent
         # Tailscale Serve attaches identity on requests from untagged tailnet
         # devices. This is a deployment guard, NOT the authentication mechanism.
-        for name in ("Tailscale-User-Login", "Authorization", "Content-Length", "Content-Type"):
+        for name in (
+            "Tailscale-User-Login",
+            "Authorization",
+            "Content-Length",
+            "Content-Type",
+            "X-Violett-Landscape",
+        ):
             require(len(self.headers.get_all(name, [])) <= 1)
         require(
             bool(self.headers.get("Tailscale-User-Login", "").strip())
@@ -75,7 +81,7 @@ class Handler(BaseHTTPRequestHandler):
         else:
             require(int(length) == 0)
             if self.path == "/v1/health":
-                return dict(agent.health())
+                return dict(agent.health(landscape=self.headers.get("X-Violett-Landscape") == "1"))
             if match := re.fullmatch(r"/v1/runs/([0-9a-f]{32})/result", self.path):
                 return agent.result(match[1])
             if match := re.fullmatch(

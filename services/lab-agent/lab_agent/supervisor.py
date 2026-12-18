@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .contracts import (
     EVENT_LIMIT,
+    LANDSCAPE,
     REPORT_LIMIT,
     Config,
     Fault,
@@ -24,7 +25,12 @@ from .contracts import (
 from .windows import Job
 
 ROOT = Path(__file__).resolve().parents[3]
-LIMIT_SECONDS = {"diagnostic": 900, "compatibility": 1800, "qualification": 14400}
+LIMIT_SECONDS = {
+    "diagnostic": 900,
+    "compatibility": 1800,
+    "qualification": 14400,
+    **dict.fromkeys(LANDSCAPE, 5400),  # 24 × 180 s maximum plus warmup and resource checks
+}
 
 
 def verify_checkout(config: Config) -> None:

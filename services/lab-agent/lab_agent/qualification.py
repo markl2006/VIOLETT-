@@ -22,7 +22,7 @@ POSITIVE = (
 NEGATIVE = ("unsupported_answer", "incorrect_claim")
 
 
-def _environment(report: Row, settings: Settings) -> None:
+def validate_environment(report: Row, settings: Settings) -> None:
     checks = report["checks"]
     initial = checks["gpu_before"]
     total = checks["system_before"]["total_bytes"]
@@ -53,8 +53,9 @@ def _environment(report: Row, settings: Settings) -> None:
         _reconcile(placement, gpu, initial)
 
     check(checks["resident"])
-    probes = report["interruption"]
-    require(len(probes) == settings.repeats, "invalid_interruption")
+    probes = report["interruption"] if settings.suite == "qualification" else []
+    if settings.suite == "qualification":
+        require(len(probes) == settings.repeats, "invalid_interruption")
     for index, probe in enumerate(probes, 1):
         require(
             probe["repeat"] == index
@@ -86,7 +87,7 @@ def completed_outcomes(report: Row, settings: Settings) -> Row:
         # Shared with the comparison and blind review tools. Checks prompt hash,
         # repeat bounds, distinct coordinates and every expected arm/task combination.
         trials = validate(report)
-        _environment(report, settings)
+        validate_environment(report, settings)
         groups = defaultdict(list)
         by_task = defaultdict(lambda: defaultdict(list))
         runtime_failures = misses = 0

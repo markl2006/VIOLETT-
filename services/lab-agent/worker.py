@@ -69,7 +69,7 @@ def main() -> None:
     # If the agent dies or cancels before startup, there is no job to join.
     job, approved, options = json.loads(sys.stdin.buffer.readline(4096))
     sys.path[:0] = [str(HERE), str(ROOT / "src"), str(ROOT)]
-    from lab_agent.contracts import Config, Settings, encode
+    from lab_agent.contracts import LANDSCAPE, Config, Settings, encode
     from lab_agent.windows import join_job
 
     join_job(job)
@@ -97,6 +97,19 @@ def main() -> None:
             if settings.suite == "diagnostic":
                 report = asyncio.run(
                     diagnose(provider, config.digest, live=True, tool_diagnostics=True)
+                )
+            elif settings.suite in LANDSCAPE:
+                from benchmarks.landscape import evaluate
+
+                report = asyncio.run(
+                    evaluate(
+                        provider,
+                        config.digest,
+                        commit=config.commit,
+                        suite=settings.suite,
+                        repeats=settings.repeats,
+                        live=True,
+                    )
                 )
             else:
                 report = asyncio.run(
