@@ -272,11 +272,11 @@ fn digest(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn timestamp(text: &str) -> bool {
+pub(crate) fn timestamp(text: &str) -> bool {
     OffsetDateTime::parse(text, &Rfc3339).is_ok_and(|t| t.offset().is_utc())
 }
 
-fn code(text: &str) -> bool {
+pub(crate) fn code(text: &str) -> bool {
     (1..=128).contains(&text.len())
         && text
             .bytes()
@@ -291,7 +291,7 @@ fn measurement(value: &Option<Number>, max: f64) -> bool {
 
 // Check the bounded, typed projection before IPC so large counters cannot
 // silently change value when the webview converts JSON numbers to doubles.
-fn safe_numbers(value: &Value) -> bool {
+pub(crate) fn safe_numbers(value: &Value) -> bool {
     match value {
         Value::Object(fields) => fields.values().all(safe_numbers),
         Value::Array(items) => items.iter().all(safe_numbers),
@@ -303,7 +303,7 @@ fn safe_numbers(value: &Value) -> bool {
 }
 
 // Match the adapter's inline thinking-tag guard, including split whitespace.
-fn visible(text: &str) -> bool {
+pub(crate) fn visible(text: &str) -> bool {
     text.len() <= 64 * 1024
         && !text.to_ascii_lowercase().split('<').skip(1).any(|tag| {
             let name = tag.trim_start().trim_start_matches('/').trim_start();

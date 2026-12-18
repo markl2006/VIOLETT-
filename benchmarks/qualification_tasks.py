@@ -9,7 +9,6 @@ from time import perf_counter_ns
 
 from violett.prime.access import TestSessions, provision
 from violett.prime.brain import BrainDependencies, PrimeBrain
-from violett.prime.builtins import project_gateway
 from violett.prime.cognition import CognitiveController
 from violett.prime.demo import FixtureNotes
 from violett.prime.knowledge import KnowledgeMemory
@@ -30,6 +29,7 @@ from violett.prime.types import (
 )
 from violett.prime.work import Job, SQLiteWorkStore
 
+from . import lab_tools, lab_trace
 from .cases import calculate
 from .cognitive import Arm, _memory, _review
 from .local_models import Meter, Row, _record, _score
@@ -116,9 +116,10 @@ async def prepare(
             store,
             memory,
             ModelRouter(()),
-            project_gateway(_ACCOUNTS, records, store),
+            lab_tools.gateway(_ACCOUNTS, records, store),
             budget=budget,
             controller=controller,
+            observe_stage=lab_trace.stage if lab_trace.active() else None,
         )
         if arm in ("procedures", "full"):
             library = await _review(base, roots, deps, key)
@@ -263,6 +264,7 @@ async def measure(provider: OllamaProvider, host: Host, arm: str, task: Task) ->
                 raise ModelError("unexpected_provider_or_owner")
         finally:
             await brain.shutdown()
+    lab_trace.response(reply, timing)
     state = job.cognition if job else None
     hint = bool(state and state.procedure and state.procedure in reply.sources)
     if (
@@ -279,10 +281,11 @@ async def measure(provider: OllamaProvider, host: Host, arm: str, task: Task) ->
         for r in meter.rounds
         if r.input_tokens is not None and r.output_tokens is not None
     ]
-    scores = _grade(arm, task, reply, job)
-    if arm == "bare":
-        scores.pop("tool_selection", None)
-    diagnostics = meter.outcome(reply, job, scores)
+    with lab_trace.grading():
+        scores = _grade(arm, task, reply, job)
+        if arm == "bare":
+            scores.pop("tool_selection", None)
+        diagnostics = meter.outcome(reply, job, scores)
     if "recall" in scores:
         scores["source_grounded"] = (
             diagnostics["confirmed_correction_in_prompt"]

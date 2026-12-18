@@ -1,0 +1,55 @@
+# Lab protocol v1
+
+Private Tailscale Serve HTTPS port 8844 forwards to 127.0.0.1:48731. UTF-8 JSON,
+snake_case, strict requests. All responses include v=1. Errors are non-2xx
+{v,error:string}. All routes except pairing require Authorization Bearer.
+No supplied paths, commands, environment, model URLs or Git refs.
+
+```ts
+type Settings = { suite: 'compatibility'|'diagnostic'|'qualification',
+  model: string, context: number, configuration: 'baseline'|'heldout',
+  repeats: number, seed: number }
+type Run = { id: string, status: 'running'|'cancelling'|'succeeded'|'failed'|'cancelled'|'interrupted',
+  settings: Settings, utc: string, commit: string, last_seq: number, error: string|null }
+type Event = { seq:number, utc:string, kind:string, data: Record<string,unknown> }
+type Health = { v:1, platform:string, python:string, cpu_pct:number|null,
+  system:{total_bytes:number,available_bytes:number}|null,
+  gpu:{name:string,driver:string,total_mib:number,free_mib:number,utilization_pct:number|null}|null,
+  ollama:{version:string,residency:string,placement:string|null,context_length:number|null,size_vram:number|null}|null,
+  error:string|null, commit:string, model:string, digest:string, contexts:number[],
+  suites: Settings['suite'][], latest:Run|null }
+```
+
+- POST /v1/pair {code} → {v,token} (64 lowercase hex bearer)
+- GET /v1/health → Health
+- POST /v1/runs {id,settings} → {v,run:Run}
+- GET /v1/runs/{id}/events?after=0 → {v,run:Run,events:Event[]} (ordered contiguous page of up to 128 starting after cursor, seq starts 1)
+- POST /v1/runs/{id}/cancel {} → {v,run:Run}
+- GET /v1/runs/{id}/result → {v,run:Run,report:object|null} (terminal only, existing benchmark JSON, sanitized counts for compatibility, null when aborted)
+
+IDs are 32 lowercase random hex, generated once by Mac. Settings use health model and
+context 8192, default configuration baseline, repeats 1, seed 313. Only qualification
+allows other values for configuration, repeats (1..5) and seed (0..2147483647).
+
+## State and bounds
+
+The one-time pairing form is the sole unauthenticated action. The origin also
+requires a nonempty Serve identity header. Owner checks apply to every run lookup.
+The Mac sends a random ID with each deliberate start. Reuse with exactly the same
+settings retrieves that run, including after a restart. Conflicting reuse fails.
+Only one job can run. A qualification without a matching successful diagnostic
+returns HTTP 409 with `diagnostic_required`. Cancellation is idempotent.
+A final state and its `run_completed` observation are committed together.
+
+POST bodies are limited to 4096 bytes. Event pages carry up to 512 KiB of events.
+An event is limited to 64 KiB. A run allows 16,000 events, 16 MiB total event data
+and 8 MiB of report JSON. The final observation has reserved space. The client
+checks contiguous sequence, timestamps, versions and run IDs and will not skip
+a malformed page. Requests use a bounded timeout. A lost response triggers a
+fresh health check and cursor recovery without automatically retrying a launch.
+
+[Telemetry fields and measurement conventions](telemetry.md) describe task
+observations. [Python contracts](../../services/lab-agent/lab_agent/contracts.py)
+and [Rust validation](../../apps/lab/src-tauri/src/protocol.rs) share these v1 limits.
+Only remote envelopes supplied by the paired agent carry verified checkout metadata.
+No import, annotation or event can authorize a new operation.

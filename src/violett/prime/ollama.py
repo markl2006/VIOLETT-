@@ -122,8 +122,21 @@ def _finish(frame: dict[str, Any], budget: Budget, context: int) -> Finish:
         raise ModelError("context_limit")
     if outputs is not None and outputs > budget.output_tokens:
         raise ModelError("output_limit")
+
+    # Optional timings are observational only. Missing or malformed extras
+    # cannot alter the generation's acceptance or budget.
+    def duration(key: str) -> int | None:
+        value = frame.get(key)
+        return value if type(value) is int and 0 <= value < 2**53 else None
+
     return Finish(
-        "stop", inputs, outputs, _metric(frame, "total_duration"), _metric(frame, "eval_duration")
+        "stop",
+        inputs,
+        outputs,
+        _metric(frame, "total_duration"),
+        _metric(frame, "eval_duration"),
+        load_ns=duration("load_duration"),
+        prompt_eval_ns=duration("prompt_eval_duration"),
     )
 
 

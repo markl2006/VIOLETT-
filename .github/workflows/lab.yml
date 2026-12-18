@@ -1,0 +1,65 @@
+name: VIOLETT Lab
+
+on:
+  pull_request:
+    paths:
+      - 'apps/lab/**'
+      - 'services/lab-agent/**'
+      - 'benchmarks/**'
+      - 'src/violett/prime/**'
+      - 'tests/test_lab*.py'
+      - '.github/workflows/lab.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-agent:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.15']
+    env:
+      PYTHONPATH: src
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Check the Windows agent, job limits and cancellation
+        run: |
+          python -m pip install uv==0.11.32
+          uv sync --frozen --python (Get-Command python).Source
+          .\.venv\Scripts\python.exe -m unittest discover -s tests -p 'test_lab_agent*.py' -v
+
+  desktop:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - name: Prepare offline fixtures
+        run: |
+          python -m pip install uv==0.11.32
+          uv sync --frozen --python "$(command -v python)"
+      - name: Check the desktop and Python agent contract
+        working-directory: apps/lab
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          cargo fmt --manifest-path src-tauri/Cargo.toml --check
+          cargo test --manifest-path src-tauri/Cargo.toml --locked -- --include-ignored
+          npm run tauri -- build --debug --bundles app

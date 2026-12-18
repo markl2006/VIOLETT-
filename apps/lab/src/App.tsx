@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ArrowUpRight,
+  Activity,
   ChartNoAxesCombined,
-  ChevronRight,
+  Download,
   CircleHelp,
   FileJson,
   FileUp,
@@ -11,24 +11,35 @@ import {
   LayoutDashboard,
   Monitor,
   ScanSearch,
-  Trash2,
+  TestTubes,
   X,
 } from 'lucide-react'
 import { Dashboard } from './Dashboard'
 import { Experiments } from './Experiments'
 import { Inspector } from './Inspector'
 import { RunDetails } from './RunDetails'
-import { date, Modal, Status } from './shared'
+import { Modal } from './shared'
 import { example, library, type Entry, type Selection } from './library'
+
+import { running, useAgent } from './agent'
+import { ConnectionNotice, QuickStart, RunBar, Tests } from './Tests'
+import { EditExperiment, entryName, HistoryView, suiteName } from './HistoryView'
+import { RemoteDetails, RemoteResults } from './RemoteResults'
+import { TraceInspector } from './Trace'
+import './remote.css'
 
 const views = {
   Dashboard: LayoutDashboard,
+  Tests: TestTubes,
+  'Live inspector': Activity,
   'Task inspector': ScanSearch,
   Experiments: ChartNoAxesCombined,
   History,
 }
 type View = keyof typeof views
 const pages = Object.keys(views) as View[]
+// Retain the original reader's four navigation shortcuts.
+const shortcuts: View[] = ['Dashboard', 'Task inspector', 'Experiments', 'History', 'Tests', 'Live inspector']
 
 function Logo() {
   return (
@@ -49,10 +60,32 @@ export function App() {
   const [page, setPage] = useState<View>('Dashboard')
   const [task, setTask] = useState(0)
   const [modal, setModal] = useState<'details' | 'help' | Entry | null>(null)
+  const [editing, edit] = useState<Entry | null>(null)
+  const [trace, setTrace] = useState<string>()
+  const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(true)
   const main = useRef<HTMLElement>(null)
-  const { id, report } = selection
+  const { id, report, remote } = selection
+  const selected = entries.find((e) => e.id === id)
+  const agent = useAgent(ready, async (localId) => {
+    try {
+      setEntries(await library.list())
+      if (!busy && (page === 'Tests' || page === 'Live inspector')) {
+        setSelection(await library.load(localId))
+        setTask(0)
+        setTrace(undefined)
+      }
+    } catch (e) {
+      setError(typeof e === 'string' ? e : 'Could not reopen the saved run.')
+    }
+  })
+  const { health, progress } = agent
+  const latest = progress?.run ?? health?.latest
+  const archived = latest ? entries.find((e) => e.remoteId === latest.id)?.id : undefined
+  const active = running(latest)
+  const monitor = () => navigate('Live inspector')
+  const displayReport = page !== 'Live inspector' && page !== 'Tests'
   const isExample = id === example.id
 
   function navigate(view: View) {
@@ -63,6 +96,7 @@ export function App() {
   function show(item: Selection) {
     setSelection(item)
     setTask(0)
+    setTrace(undefined)
     navigate('Dashboard')
   }
 
@@ -83,11 +117,17 @@ export function App() {
       const list = await library.list()
       setEntries(list)
       if (list.length) show(await library.load(list[0].id))
-    })
+    }).finally(() => setReady(true))
   }, [])
 
-  function open(item: Entry) {
-    return perform(async () => show(await library.load(item.id)))
+  function open(reportId: string) {
+    return perform(async () => show(await library.load(reportId)))
+  }
+
+  function exportReport(reportId: string) {
+    return perform(async () => {
+      await library.export(reportId)
+    })
   }
 
   function pick() {
@@ -103,10 +143,12 @@ export function App() {
     setModal(null)
     return perform(async () => {
       await library.remove(item.id)
-      const next = entries.filter((e) => e.id !== item.id)
+      agent.discard(item.id)
+      const next = await library.list()
       setEntries(next)
       if (item.id === id) {
         setTask(0)
+        setTrace(undefined)
         setSelection(example)
         if (next.length) setSelection(await library.load(next[0].id))
       }
@@ -115,19 +157,20 @@ export function App() {
 
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (!e.metaKey || modal || busy || e.repeat) return
+      if (!e.metaKey || modal || editing || busy || e.repeat) return
       if (e.key === 'o') void pick()
-      else if (pages[Number(e.key) - 1]) navigate(pages[Number(e.key) - 1])
+      else if (shortcuts[Number(e.key) - 1]) navigate(shortcuts[Number(e.key) - 1])
       else if (e.key === '/') setModal('help')
       else return
       e.preventDefault()
     }
     document.addEventListener('keydown', key)
     return () => document.removeEventListener('keydown', key)
-  }, [busy, modal])
+  }, [busy, modal, editing])
 
   const details = () => setModal('details')
   const inspect = (index: number) => {
+    setTrace(undefined)
     setTask(index)
     navigate('Task inspector')
   }
@@ -148,7 +191,8 @@ export function App() {
               >
                 <Icon size={17} />
                 {view}
-                {view === 'Task inspector' && <small>{report.rows.length}</small>}
+                {view === 'Live inspector' && active && <small>Live</small>}
+                {view === 'Task inspector' && <small>{report?.rows.length ?? selected?.attempts}</small>}
               </button>
             )
           })}
@@ -158,16 +202,16 @@ export function App() {
           {entries.slice(0, 4).map((item) => (
             <button
               key={item.id}
-              onClick={() => open(item)}
+              onClick={() => open(item.id)}
               disabled={busy}
               aria-current={id === item.id}
               title={item.id}
             >
               <FileJson size={16} />
               <span>
-                {item.model || 'Qualification'}
+                {entryName(item)}
                 <small>
-                  {item.suite === 'heldout' ? 'Held-out' : 'Baseline'} · {item.id.slice(0, 8)}
+                  {suiteName(item)} · {item.id.slice(0, 8)}
                 </small>
               </span>
             </button>
@@ -184,35 +228,64 @@ export function App() {
             <CircleHelp size={16} />
             Help & shortcuts<kbd>⌘/</kbd>
           </button>
-          <div className="connection">
+          <button className="connection" onClick={() => navigate('Tests')}>
             <Monitor size={19} />
             <span>
               Windows agent
-              <small>
+              <small className={health ? 'good' : agent.warning ? 'warn' : ''}>
                 <i className="dot" />
-                Disconnected
+                {health
+                  ? active
+                    ? 'Running'
+                    : 'Connected'
+                  : agent.warning
+                    ? 'Reconnecting'
+                    : 'Disconnected'}
               </small>
             </span>
-          </div>
+          </button>
         </div>
       </aside>
       <div className="workspace">
         <header data-tauri-drag-region="">
           <strong>{page}</strong>
           <div className="spacer" data-tauri-drag-region="" />
-          <button className="source" onClick={details} title="View run details">
-            {report.scope === 'injected' ? <FlaskConical size={15} /> : <FileJson size={15} />}
-            {isExample
-              ? 'Example report'
-              : (report.scope === 'injected' ? 'Injected' : 'Recorded') + ' · ' + id.slice(0, 8)}
-          </button>
-          <span className="divider" />
+          {page === 'Dashboard' && (
+            <QuickStart agent={agent} show={(live) => navigate(live ? 'Live inspector' : 'Tests')} />
+          )}
+          {displayReport && (
+            <>
+              {!isExample && !(page === 'Dashboard' && !report) && (
+                <button
+                  className="icon"
+                  aria-label="Export report"
+                  title="Export report"
+                  onClick={() => exportReport(id)}
+                  disabled={busy}
+                >
+                  <Download size={15} />
+                </button>
+              )}
+              <button className="source" onClick={details} title="View run details">
+                {report?.scope === 'injected' ? <FlaskConical size={15} /> : <FileJson size={15} />}
+                {isExample ? (
+                  'Example report'
+                ) : (
+                  <span>
+                    {selected?.metadata?.name ||
+                      (report?.scope === 'injected' ? 'Injected' : 'Recorded') + ' · ' + id.slice(0, 8)}
+                  </span>
+                )}
+              </button>
+              <span className="divider" />
+            </>
+          )}
           <button className="primary" onClick={pick} disabled={busy}>
             <FileUp size={15} />
             Import JSON<kbd>⌘O</kbd>
           </button>
         </header>
-        {error && (
+        {error && !editing && (
           <div className="error" role="alert">
             {error}
             <button className="icon" onClick={() => setError('')} aria-label="Dismiss">
@@ -220,63 +293,125 @@ export function App() {
             </button>
           </div>
         )}
-        <main ref={main} key={id + page} className={page === 'Task inspector' ? 'inspecting' : ''}>
-          {page === 'Dashboard' && <Dashboard report={report} inspect={inspect} details={details} />}
-          {page === 'Task inspector' && <Inspector report={report} initial={task} onSelect={setTask} />}
-          {page === 'Experiments' && <Experiments report={report} inspect={inspect} />}
-          {page === 'History' && (
-            <div className="page">
-              <h1>Local history</h1>
-              <p>
-                {entries.length} imported {entries.length === 1 ? 'report' : 'reports'} · Stored on this Mac
-              </p>
-              <div className="panel">
-                {!entries.length ? (
-                  <div className="empty">
-                    <FileJson />
-                    <h2>No reports imported</h2>
-                    <p>Choose a qualification JSON to add it to your history.</p>
-                    <button disabled={busy} className="secondary" onClick={pick}>
-                      <FileUp size={15} />
-                      Choose file
-                    </button>
-                  </div>
-                ) : (
-                  entries.map((item) => (
-                    <div className="history-item" key={item.id}>
-                      <button className="history-open" onClick={() => open(item)} disabled={busy}>
-                        <FileJson size={18} />
-                        <span>
-                          {item.model || 'Qualification'}
-                          <small>
-                            {date(item.utc)} · {item.suite === 'heldout' ? 'Held-out' : 'Baseline'} ·{' '}
-                            {item.scope} · {item.attempts} tasks
-                          </small>
-                        </span>
-                        <code>{item.id.slice(0, 10)}</code>
-                        <Status complete={item.complete} />
-                        <ChevronRight size={16} />
-                      </button>
-                      <button
-                        className="icon danger"
-                        aria-label={'Remove ' + item.id.slice(0, 10)}
-                        disabled={busy}
-                        onClick={() => setModal(item)}
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-              <button className="link" disabled={busy} onClick={() => show(example)}>
-                Open example report <ArrowUpRight size={15} />
-              </button>
+        <main
+          ref={main}
+          key={displayReport ? id + page : page}
+          className={page === 'Task inspector' || page === 'Live inspector' ? 'inspecting' : ''}
+        >
+          {page === 'Dashboard' &&
+            (report ? (
+              <Dashboard report={report} inspect={inspect} details={details} />
+            ) : (
+              remote && (
+                <RemoteResults
+                  remote={remote}
+                  name={selected?.metadata?.name}
+                  inspect={(key) => {
+                    setTrace(key)
+                    navigate('Task inspector')
+                  }}
+                  details={details}
+                  exportReport={() => exportReport(id)}
+                />
+              )
+            ))}
+          {page === 'Tests' && <Tests agent={agent} monitor={monitor} archived={archived} open={open} />}
+          {page === 'Live inspector' && (
+            <div className="inspector live">
+              <ConnectionNotice agent={agent} />
+              <RunBar agent={agent} open={open} archived={archived} />
+              {progress && !progress.removed ? (
+                <TraceInspector
+                  key={progress.run.id}
+                  run={progress.run}
+                  events={progress.events}
+                  connected={!!health}
+                />
+              ) : (
+                <div className="empty">
+                  <Activity size={20} />
+                  <h2>No active test</h2>
+                  <p>Choose an approved test or reopen an archived timeline in History.</p>
+                  <button className="secondary" onClick={() => navigate('Tests')}>
+                    Open Tests
+                  </button>
+                </div>
+              )}
             </div>
+          )}
+          {page === 'Task inspector' && (
+            <div className="inspector task-view">
+              {report && remote && (
+                <div className="tabs">
+                  <button aria-pressed={!trace} onClick={() => setTrace(undefined)}>
+                    Qualification tasks
+                  </button>
+                  <button aria-pressed={!!trace} onClick={() => setTrace('run')}>
+                    Full event log
+                  </button>
+                </div>
+              )}
+              {report && !trace ? (
+                <Inspector report={report} initial={task} onSelect={setTask} events={remote?.events} />
+              ) : (
+                remote && <TraceInspector run={remote.run} events={remote.events} initial={trace} />
+              )}
+            </div>
+          )}
+          {page === 'Experiments' &&
+            (report ? (
+              <Experiments report={report} inspect={inspect} events={remote?.events} />
+            ) : (
+              <div className="empty">
+                <ChartNoAxesCombined />
+                <h2>Compare cognitive configurations</h2>
+                <p>Open a qualification report in History or run a seven-configuration test.</p>
+                <button className="secondary" onClick={() => navigate('History')}>
+                  Open History
+                </button>
+              </div>
+            ))}
+          {page === 'History' && (
+            <HistoryView
+              entries={entries}
+              busy={busy}
+              open={open}
+              pick={pick}
+              remove={setModal}
+              edit={(entry) => {
+                setError('')
+                edit(entry)
+              }}
+              exportReport={exportReport}
+              example={() => show(example)}
+            />
           )}
         </main>
       </div>
-      {modal === 'details' && <RunDetails selection={selection} close={() => setModal(null)} />}
+      {editing && (
+        <EditExperiment
+          entry={editing}
+          busy={busy}
+          error={error}
+          close={() => {
+            setError('')
+            edit(null)
+          }}
+          save={(metadata) =>
+            perform(async () => {
+              await library.save(editing.id, metadata)
+              setEntries(await library.list())
+              edit(null)
+            })
+          }
+        />
+      )}
+      {modal === 'details' &&
+        (report ? (
+          <RunDetails selection={{ ...selection, report }} close={() => setModal(null)} />
+        ) : (
+          remote && <RemoteDetails remote={remote} close={() => setModal(null)} />
+        ))}
       {modal === 'help' && (
         <Modal title="Using VIOLETT Lab" close={() => setModal(null)}>
           <p>
@@ -288,11 +423,11 @@ export function App() {
             schedule may include failed turns. A successful turn can still miss a scoring condition.
           </p>
           <p>
-            Reports stay in this Mac’s application data. The Windows agent is disconnected in this version.
-            All hardware values are recorded snapshots.
+            Open Tests to pair with your private Windows agent and run an approved benchmark. The Live
+            inspector resumes after a disconnect. History keeps reports and your experiment notes on this Mac.
           </p>
           {[
-            ...pages.map((p, i) => ['⌘' + (i + 1), p]),
+            ...shortcuts.map((p, i) => ['⌘' + (i + 1), p]),
             ['⌘O', 'Import JSON'],
             ['⌘/', 'Help and shortcuts'],
           ].map(([key, text]) => (
@@ -306,8 +441,8 @@ export function App() {
       {modal && typeof modal === 'object' && (
         <Modal title="Remove local report?" close={() => setModal(null)}>
           <p>
-            This removes the archived copy of {modal.model || 'Qualification'} ({modal.id.slice(0, 10)}) from
-            this Mac. Your original file stays in place.
+            This removes the archived copy of {entryName(modal)} ({modal.id.slice(0, 10)}) from this Mac.
+            Source files and Windows records stay in place.
           </p>
           <div className="actions">
             <button className="secondary" onClick={() => setModal(null)}>

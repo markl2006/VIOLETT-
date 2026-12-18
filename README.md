@@ -2,11 +2,13 @@
 
 ## VIOLETT Lab for macOS
 
-[Build and launch the desktop app](docs/lab/setup-macos.md) to inspect a local
-qualification JSON, compare seven configurations and revisit imported results.
-The included example uses synthetic inputs and simulated hardware. The Windows
-agent is disconnected in this release. See the [architecture](docs/lab/architecture.md),
-[security boundaries](docs/lab/security.md) and [acceptance checks](docs/lab/testing.md).
+[Open the standalone desktop app](docs/lab/setup-macos.md) to compare seven
+configurations and inspect qualification reports. The optional [Windows agent](docs/lab/setup-windows.md)
+runs compatibility, hardware diagnostics and qualification against a reviewed checkout.
+Lab can follow events and save results on the Mac. The example uses injected data.
+**End-to-end validation on the owner's RTX 5080 is pending.** See the
+[architecture](docs/lab/architecture.md), [security boundaries](docs/lab/security.md)
+and [acceptance checks](docs/lab/testing.md).
 
 ## PRIME 2.0 · Cognitive Executive
 

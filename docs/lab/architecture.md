@@ -1,21 +1,41 @@
 # VIOLETT Lab architecture
 
-## Phase A plan
+## Desktop and agent
 
-Build the offline qualification reader first. A Tauri 2 host on macOS owns a native JSON
-picker and a private SQLite archive. The React and TypeScript frontend ships as local
-Vite assets. It can request a pick, list reports, reopen a report by content ID and remove
-an archived copy. There is no path-based read API, model client, test launcher or network
-service. The connection indicator represents a disconnected workstation.
+The standalone macOS Tauri 2 app packages a React and TypeScript interface. The Rust
+host owns the private SQLite archive, native file dialogs, Keychain and HTTPS client.
+Offline import, inspection and comparisons work without a workstation.
 
-1. Validate the existing qualification shape in Rust. Index a versioned, allowlisted
-   JSON artifact in the same database transaction as its metadata. Support incomplete
-   runs, UTF-8 with a PowerShell BOM, and duplicate imports.
-2. Render the dashboard, experiment comparison across configurations, chronological
-   task inspector and history from the same selected report. Keep the synthetic example
-   separate from imported reports.
-3. Test with the offline provider, malformed input and restarts. Build and launch the
-   macOS bundle and inspect a newly generated report through the native picker.
+1. [Tests](../../apps/lab/src/Tests.tsx) discovers Windows peers via a fixed local
+   Tailscale status call. [Rust](../../apps/lab/src-tauri/src/agent.rs) resolves the
+   chosen peer again, authenticates the agent over private HTTPS and keeps the
+   session secret outside the webview. [Pairing instructions](setup-macos.md)
+   and [trust boundaries](security.md) describe the operator's responsibilities.
+2. The [Windows agent](../../services/lab-agent/agent.py) validates a locally
+   approved source tree, model digest and tag. A single-owner scheduler records
+   idempotent requests, handles cancellation and owns the event journal. A separate
+   sampler records system observations. The bounded worker calls the existing
+   benchmark entry points with fixed local inputs. The Mac never runs inference.
+3. [Protocol v1](protocol.md) separates live status, incremental events and
+   immutable results. The desktop polls status every four seconds and follows the
+   live event cursor roughly once a second. It drains a backlog immediately.
+   Sequence numbers order events even if wall clocks shift. The agent keeps working
+   if the Mac closes. Reopening recovers the owner's latest unsaved run, including
+   one whose initial HTTP acknowledgement was lost. The client checks that the
+   last experiment is archived before starting another. Interrupted agent runs
+   stay interrupted. Recovery never starts inference.
+4. [Lab observations](telemetry.md) run inside the synthetic diagnostic and
+   qualification harnesses. The CLI stays independent of pairing. The live inspector
+   groups observations by arm, trial and task. Historical imports have no synthetic
+   timeline. The app reuses the original qualification reader for remote comparisons.
+5. [History](../../apps/lab/src-tauri/src/archive/experiments.rs) stages validated
+   events in SQLite. Replayed sequence numbers must have identical content. In
+   one transaction it stores a version 2 artifact containing the v1 run, ordered
+   event list and final report, indexes it, and removes staged events. Version 1
+   imports retain their IDs. Annotations use a separate table and cannot rewrite
+   evidence. The remote receipt retains only the run ID on local removal to prevent
+   automatic reimport. Export writes the benchmark report or the available run
+   envelope if the worker stopped before producing one.
 
 ## Existing contracts
 
@@ -37,7 +57,7 @@ service. The connection indicator represents a disconnected workstation.
 - [Local model measurements](../../benchmarks/local_models.py) separate byte bounds
   from per-round server tokens. [Diagnostics](../../benchmarks/diagnostics.py) supply
   model identity, placement and GPU samples. Task snapshots are observations, never
-  real-time health or peak memory. Only recorded review text is available.
+  peak process memory. Historical files expose only recorded review text.
 - [Offline fixtures](../../tests/test_diagnostics.py) exercise the real benchmark
   with injected HTTP, GPU and memory readers on Python 3.11 and httpx. The desktop
   runs without Python. The [Windows test launcher](../../scripts/windows_tests.py)
@@ -46,10 +66,30 @@ service. The connection indicator represents a disconnected workstation.
   and [telemetry](../../src/violett/prime/telemetry.py) belong to its account boundary.
   Lab does not open those stores or treat synthetic credentials as agent authentication.
 
-## Later milestones
+## Future comparisons
 
-Review the Windows agent and event schema separately. Preserve benchmark output and
-evaluation while adding versioned, ordered observations and cancellation. Require an
-actual RTX 5080 diagnostic before accepting remote execution. Follow with immutable
-GitHub revision selection, then matched experiments and review workflows. No benchmark
-operation should deploy code or merge changes.
+Keep the run and observation envelope separate from each adapter's versioned
+report. A new suite requires a reviewed agent entry point, a bounded settings
+schema, a privacy projection, a result validator and its own inspector. Unknown
+versions fail closed. A PR or uploaded file cannot register a new adapter.
+
+Phase C can add isolated checkout selection using an immutable revision. Running
+a test confers no authority to merge, deploy or install a model.
+
+For Phase D, extend the envelope with a methodology record and a source record.
+The **Intelligence Landscape** design groups measurements by explicit model version,
+digest, engine revision, licensed dataset and split, prompt hash, scorer version,
+task family, information access, permitted tools, inference budget, contamination
+assessment and sampling conditions. A local reproduction must retain its run ID.
+Published reference observations must carry a source URL and measurement date.
+Show comparable conditions by default. Flag unmatched system and bare-model results
+as *Not directly comparable* and absent values as *Not measured*.
+
+Adapters for reasoning, mathematics, coding, instruction following, retrieval,
+tool use and longitudinal cognition should preserve their native units and
+eligible denominators. Historical and per-capability plots can then relate verified
+outcomes to latency, tokens, measured device time and cost. Record advertised,
+requested, loaded and qualified context separately. Store dated API input, output
+and cache rates separately from local electricity, depreciation, utilization and
+ownership assumptions. Derived estimates need units, inputs and uncertainty.
+Neither the new adapters nor an external leaderboard ship in Phase B.

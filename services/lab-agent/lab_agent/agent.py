@@ -1,0 +1,358 @@
+"""Single-owner scheduler and durable ordered event journal."""
+
+import json
+import platform
+import secrets
+import sqlite3
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import asdict
+from hashlib import sha256
+from pathlib import Path
+
+from .contracts import (
+    CONTEXT,
+    EVENT_COUNT,
+    EVENT_KINDS,
+    EVENT_LIMIT,
+    REPORT_LIMIT,
+    SUITES,
+    TRACE_LIMIT,
+    Config,
+    Event,
+    Fault,
+    Health,
+    Row,
+    Run,
+    Sample,
+    Settings,
+    Status,
+    check_artifact,
+    encode,
+    hex_id,
+    new_run,
+    require,
+    utc,
+)
+from .supervisor import execute
+
+Emitter = Callable[[str, Row], None]
+Runner = Callable[[Config, Settings, Emitter, threading.Event], Row]
+ACTIVE = ("running", "cancelling")
+
+
+class Agent:
+    """All database reads and writes are serialized, including event cursor snapshots."""
+
+    def __init__(self, path: Path | str, config: Config, runner: Runner = execute):
+        self.config = config
+        self.runner = runner
+        self.lock = threading.RLock()
+        self.worker: threading.Thread | None = None
+        self.stop = threading.Event()
+        self.closing = False
+        self.sample = Sample(
+            gpu=None, system=None, ollama=None, cpu_pct=None, error="awaiting_sample"
+        )
+        self.code: str | None = None
+        self.expires = 0.0
+        self.remaining = 0
+        self.db = sqlite3.connect(path, check_same_thread=False)
+        if self.db.execute("PRAGMA user_version").fetchone()[0] not in (0, 1):
+            self.db.close()
+            raise Fault("journal_version_mismatch")
+        self.db.executescript("""
+            PRAGMA trusted_schema=OFF;
+            PRAGMA secure_delete=ON;
+            PRAGMA user_version=1;
+            CREATE TABLE IF NOT EXISTS pairing (
+                slot INTEGER PRIMARY KEY CHECK(slot=1), owner TEXT, verifier BLOB
+            );
+            CREATE TABLE IF NOT EXISTS runs (
+                id TEXT PRIMARY KEY, owner TEXT NOT NULL, metadata TEXT NOT NULL,
+                size INTEGER NOT NULL DEFAULT 0, report TEXT
+            );
+            CREATE TABLE IF NOT EXISTS events (
+                run TEXT NOT NULL, seq INTEGER NOT NULL, payload TEXT NOT NULL,
+                PRIMARY KEY(run,seq)
+            );
+        """)
+        pair = self.db.execute("SELECT owner, verifier FROM pairing").fetchone()
+        self.owner, self.verifier = pair or (None, None)
+        # The process lock is held before opening this journal. The old job's
+        # kernel handle died with it. Never silently rerun an interrupted request.
+        latest = self._latest()
+        if latest and latest["status"] in ACTIVE:
+            self._finish(latest, "interrupted", "agent_restarted")
+
+    def close(self) -> None:
+        with self.lock:
+            self.closing = True
+            self.stop.set()
+        if self.worker:
+            self.worker.join()
+        with self.lock:
+            self.db.close()
+
+    def begin_pair(self) -> str:
+        with self.lock:
+            require(self.owner is None, "already_paired", 409)
+            self.code = secrets.token_hex(6)
+            self.expires = time.monotonic() + 300
+            self.remaining = 5
+            return self.code
+
+    def pair(self, body: Row) -> str:
+        require(body.keys() == {"code"})
+        with self.lock:
+            self.remaining -= 1
+            require(
+                self.code is not None
+                and self.remaining >= 0
+                and time.monotonic() < self.expires
+                and hex_id(body["code"], 12)
+                and secrets.compare_digest(body["code"], self.code),
+                "pairing_denied",
+                401,
+            )
+            token = secrets.token_hex(32)
+            verifier = sha256(token.encode()).digest()
+            owner = secrets.token_hex(16)
+            with self.db:
+                self.db.execute("INSERT INTO pairing VALUES(1,?,?)", (owner, verifier))
+            self.owner, self.verifier = owner, verifier
+            self.code = None
+            return token
+
+    def revoke(self) -> None:
+        # Called by the local CLI only with exclusive access to stopped service state.
+        with self.lock, self.db:
+            require(self.worker is None, "agent_busy", 409)
+            self.db.execute("DELETE FROM pairing")
+            self.owner = self.verifier = self.code = None
+
+    def authenticate(self, header: str) -> None:
+        token = header.removeprefix("Bearer ")
+        with self.lock:
+            require(
+                self.verifier is not None
+                and token != header
+                and hex_id(token, 64)
+                and secrets.compare_digest(sha256(token.encode()).digest(), self.verifier),
+                "unauthorized",
+                401,
+            )
+
+    def _latest(self) -> Run | None:
+        result = self.db.execute(
+            "SELECT metadata FROM runs WHERE owner=? ORDER BY rowid DESC LIMIT 1", (self.owner,)
+        ).fetchone()
+        return json.loads(result[0]) if result else None
+
+    def _qualified(self) -> bool:
+        """Only the owner's latest diagnostic attests this specific approval."""
+        for metadata, first in self.db.execute(
+            """SELECT metadata, payload FROM runs JOIN events ON events.run = runs.id
+               WHERE runs.owner=? AND events.seq=1 ORDER BY runs.rowid DESC""",
+            (self.owner,),
+        ):
+            run = json.loads(metadata)
+            if run["settings"]["suite"] == "diagnostic":
+                return (
+                    run["status"] == "succeeded"
+                    and run["commit"] == self.config.commit
+                    and run["settings"]["model"] == self.config.model
+                    and run["settings"]["context"] == CONTEXT
+                    and json.loads(first)["data"]["digest"] == self.config.digest
+                )
+        return False
+
+    def _run(self, name: str) -> Run:
+        result = self.db.execute(
+            "SELECT metadata FROM runs WHERE owner=? AND id=?", (self.owner, name)
+        ).fetchone()
+        if not result:
+            raise Fault("unknown_run", 404)
+        return json.loads(result[0])
+
+    def health(self) -> Health:
+        with self.lock:
+            return Health(
+                v=1,
+                platform=platform.system() + " " + platform.release(),
+                python=platform.python_version(),
+                commit=self.config.commit,
+                model=self.config.model,
+                digest=self.config.digest,
+                contexts=[CONTEXT],
+                suites=list(SUITES),
+                latest=self._latest(),
+                **self.sample,
+            )
+
+    def _append(self, run: Run, kind: str, data: Row) -> None:
+        """Caller owns the transaction. Reserve a final event even on budget errors."""
+        run["last_seq"] += 1
+        seq = run["last_seq"]
+        event = Event(seq=seq, utc=utc(), kind=kind, data=data)
+        payload = encode(event)
+        length = len(payload.encode("utf-8"))
+        name = run["id"]
+        if kind != "run_completed":
+            size = self.db.execute("SELECT size FROM runs WHERE id=?", (name,)).fetchone()[0]
+            require(
+                seq < EVENT_COUNT and length <= EVENT_LIMIT and size + length <= TRACE_LIMIT - 1024,
+                "trace_limit",
+            )
+        self.db.execute("INSERT INTO events VALUES(?,?,?)", (name, seq, payload))
+        self.db.execute(
+            "UPDATE runs SET metadata=?,size=size+? WHERE id=?", (encode(run), length, name)
+        )
+
+    def _finish(
+        self, run: Run, status: Status, error: str | None, report: str | None = None
+    ) -> None:
+        with self.db:
+            run.update(status=status, error=error)
+            self._append(run, "run_completed", {"status": status, "error": error})
+            self.db.execute("UPDATE runs SET report=? WHERE id=?", (report, run["id"]))
+
+    def sample_ready(self, sample: Sample) -> None:
+        with self.lock, self.db:
+            self.sample = sample
+            run = self._latest()
+            if run and run["status"] in ACTIVE:
+                try:
+                    self._append(run, "system_sample", dict(sample))
+                except Fault:
+                    # Do not consume the remaining task event budget with hardware samples.
+                    pass
+
+    def start(self, body: Row) -> Run:
+        require(body.keys() == {"id", "settings"} and hex_id(body["id"], 32))
+        name = body["id"]
+        settings = Settings.parse(body["settings"], self.config)
+        with self.lock:
+            require(not self.closing, "shutting_down", 503)
+            prior = self.db.execute(
+                "SELECT metadata,owner FROM runs WHERE id=?", (name,)
+            ).fetchone()
+            if prior:
+                existing = json.loads(prior[0])
+                require(
+                    prior[1] == self.owner and existing["settings"] == asdict(settings),
+                    "request_conflict",
+                    409,
+                )
+                return existing
+            latest = self._latest()
+            require(not latest or latest["status"] not in ACTIVE, "busy", 409)
+            if settings.suite == "qualification":
+                require(self._qualified(), "diagnostic_required", 409)
+            run = new_run(name, settings, self.config)
+            with self.db:
+                self.db.execute(
+                    "INSERT INTO runs(id,owner,metadata) VALUES(?,?,?)",
+                    (name, self.owner, encode(run)),
+                )
+                self._append(
+                    run,
+                    "run_started",
+                    {
+                        "suite": settings.suite,
+                        "commit": self.config.commit,
+                        "digest": self.config.digest if settings.suite != "compatibility" else None,
+                    },
+                )
+            self.stop = threading.Event()
+            self.worker = threading.Thread(target=self._execute, args=(name, settings), daemon=True)
+            try:
+                self.worker.start()
+            except RuntimeError:
+                self.worker = None
+                self._finish(run, "failed", "worker_unavailable")
+            return run
+
+    def _execute(self, name: str, settings: Settings) -> None:
+        def emit(kind: str, data: Row) -> None:
+            require(kind in EVENT_KINDS and type(data) is dict, "invalid_event")
+            check_artifact(data, settings.configuration == "heldout")
+            with self.lock, self.db:
+                self._append(self._run(name), kind, data)
+
+        report = error = None
+        status: Status = "failed"
+        try:
+            result = self.runner(self.config, settings, emit, self.stop)
+            check_artifact(result, settings.configuration == "heldout")
+            payload = encode(result)
+            require(len(payload.encode("utf-8")) <= REPORT_LIMIT, "report_limit")
+            require(result["platform"] == "win32", "invalid_runtime")
+            if settings.suite == "compatibility":
+                good = (
+                    result["exit_code"] == 0 and result["outcome"] == "OK" and result["tests"] > 0
+                )
+            else:
+                require(result["scope"] == "live", "invalid_runtime")
+                if settings.suite == "diagnostic":
+                    good = result["ok"] is True
+                else:
+                    good = result["complete"] is True and all(
+                        row["status"] == "succeeded" for row in result["rows"]
+                    )
+                if good:
+                    model = result["checks"]["model"]
+                    require(
+                        model["digest"] == self.config.digest
+                        and model["tag"] == settings.model
+                        and model["context"] == settings.context
+                        and model["thinking"] is False
+                        and model["quantization"] == "Q4_K_M",
+                        "invalid_model",
+                    )
+            report = payload
+            if good:
+                status = "succeeded"
+            else:
+                error = result.get("error") or "benchmark_failed"
+        except Fault as exc:
+            error = exc.code
+        except Exception:  # noqa: BLE001 - exception text can contain local paths or model output
+            error = "worker_failed"
+        with self.lock:
+            if self.stop.is_set():
+                status, report, error = "cancelled", None, None
+            self._finish(self._run(name), status, error, report)
+
+    def cancel(self, name: str) -> Run:
+        with self.lock, self.db:
+            run = self._run(name)
+            if run["status"] == "running":
+                run["status"] = "cancelling"
+                self.db.execute("UPDATE runs SET metadata=? WHERE id=?", (encode(run), name))
+                self.stop.set()
+            return run
+
+    def events(self, name: str, after: int) -> Row:
+        with self.lock:
+            run = self._run(name)
+            require(0 <= after <= run["last_seq"], "invalid_cursor")
+            page: list[Event] = []
+            length = 0
+            for (payload,) in self.db.execute(
+                "SELECT payload FROM events WHERE run=? AND seq>? ORDER BY seq LIMIT 128",
+                (name, after),
+            ):
+                length += len(payload.encode("utf-8"))
+                if length > 512 * 1024:
+                    break
+                page.append(json.loads(payload))
+            return {"run": run, "events": page}
+
+    def result(self, name: str) -> Row:
+        with self.lock:
+            run = self._run(name)
+            require(run["status"] not in ACTIVE, "not_finished", 409)
+            data = self.db.execute("SELECT report FROM runs WHERE id=?", (name,)).fetchone()[0]
+            return {"run": run, "report": json.loads(data) if data else None}

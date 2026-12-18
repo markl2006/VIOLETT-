@@ -5,6 +5,7 @@
 From the repository root on macOS, run the following.
 
 ```sh
+uv sync --frozen --python 3.11
 PYTHONPATH=src uv run --frozen --python 3.11 python -m unittest discover -s tests -v
 cd apps/lab
 npm ci
@@ -12,7 +13,7 @@ npm run typecheck
 npm test
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo check --manifest-path src-tauri/Cargo.toml --locked
-cargo test --manifest-path src-tauri/Cargo.toml --locked
+cargo test --manifest-path src-tauri/Cargo.toml --locked -- --include-ignored
 npm run tauri -- build --bundles app
 open "src-tauri/target/release/bundle/macos/VIOLETT Lab.app"
 ```
@@ -87,5 +88,58 @@ a personal run. Review every field before updating the bundled file.
    mismatch. Open an older report in **History**, then remove only the test copies.
    Check that the original files are unchanged.
 
-Remote execution, live streaming, network authentication and RTX 5080 performance
-are outside this offline acceptance test. A separate Windows diagnostic is pending.
+## Remote contract tests
+
+The [integration test](../../apps/lab/src-tauri/src/agent/tests.rs) requires the
+repository's Python 3.11 virtual environment. It starts the real agent HTTP
+handler and journal on ephemeral loopback. Only the test client permits plain
+HTTP and supplies a fixture identity header. An injected runner exercises real
+diagnostic, baseline and held-out harnesses with scripted provider and device
+data. The [test worker](../../apps/lab/src-tauri/tests/contract.py) stubs the
+wire platform and scope in memory for client validation. It cannot run through
+the Windows service CLI. Results go to a temporary test database.
+
+The test exercises authentication rejection, single-use pairing, duplicate starts,
+cursor replay after losing the client session, multi-page delivery, cancellation,
+archive reopen and removal. Unit tests also cover malformed telemetry, source
+and label separation, resource budgets, owner isolation and interrupted agent
+recovery. The desktop component tests mock IPC. They do not qualify a workstation.
+
+## Real Mac and RTX 5080 acceptance
+
+**Pending until observed on the owner's hardware.** Follow the
+[Windows installation](setup-windows.md) and [Mac pairing](setup-macos.md).
+Record the app version, reviewed SHA, approved model tag and digest, driver,
+Ollama version, UTC, context, run ID and any interruptions privately. Never
+record bearer tokens, pairing codes, tailnet logins or Windows paths in a PR.
+
+1. Launch the installed Mac bundle without Vite. Verify the selected device and
+   live Windows, RTX 5080 and Ollama readings against the PC. Check an incorrect
+   pairing code is rejected before using the real one.
+2. With a quiet PC, press **Run Diagnostic**. Follow live events, then choose
+   **View results**. Require a Windows live report with `ok=true`, matching
+   digest, successful generations and full GPU placement at 8,192 after all
+   six probes. Check NVIDIA device samples alongside Ollama's model VRAM.
+   Inspect memory, follow-up, verified lookup and calculation, evaluation,
+   cancellation and foreground recovery. An idle screenshot is insufficient.
+3. Quit the Mac app and reopen with the PC disconnected. Retrieve the same run
+   from History, inspect the same timeline and compare the exported report.
+   Edit local metadata and confirm the evidence and revision stay unchanged.
+4. Reconnect. Run compatibility and check summary counts against the private
+   Windows log. Run one baseline qualification block after the diagnostic.
+   Check for 49 attempts across seven configurations. Separate unsuccessful
+   turns from incorrect answers, human review and missing measurements.
+5. In a separate trial, close or temporarily disconnect the Mac while Windows
+   works. Reconnect and verify one run ID and a continuous event sequence.
+   Cancel an active run and check for a terminal cancellation and subsequent
+   healthy readings. Observe the device until it settles. The external server
+   can still be finishing work after the client disconnects.
+6. Restart the agent and check that pairing persists. After an unexpected agent
+   exit during work, require an interrupted run with retained evidence and no
+   automatic rerun. A clean stop can record cancellation. Verify a new diagnostic
+   still runs. Test revocation last, after syncing all results. The former token
+   must be rejected. Use a new code for further work.
+
+Keep malformed messages, conflicting IDs, over-budget work and unsupported
+parameters in the automated negative tests. Never intentionally overload the PC.
+A passing offline or hosted CI job cannot close the live acceptance gate.

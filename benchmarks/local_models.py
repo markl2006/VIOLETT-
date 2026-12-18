@@ -38,6 +38,7 @@ from violett.prime.types import (
 )
 from violett.prime.work import Job, SQLiteWorkStore
 
+from . import lab_trace
 from .cases import calculate
 
 _PROBES = {
@@ -94,8 +95,12 @@ class Meter:
         self, prompt: Inference, budget: Budget
     ) -> AsyncGenerator[str | ToolCall | Finish, None]:
         self.inputs.append(input_size(prompt))
+        lab_trace.submitted(prompt, budget, self.inputs[-1], len(self.inputs))
+        started = perf_counter_ns()
         async with aclosing(self.provider.stream(prompt, budget)) as stream:
             async for part in stream:
+                if isinstance(part, (Finish, ToolCall)):
+                    lab_trace.generated(part, len(self.inputs), perf_counter_ns() - started)
                 if isinstance(part, Finish):
                     self.rounds.append(part)
                 elif isinstance(part, str) and part and self.first is None:
@@ -114,7 +119,12 @@ class Meter:
             "first_visible_ns": self.visible,
             "decode_tokens_per_second": rate,
             "input_bounds": self.inputs,
-            "rounds": [asdict(r) for r in self.rounds],
+            # The two extra durations travel in Lab events. Keep the CLI
+            # report identical to the established qualification contract.
+            "rounds": [
+                {k: v for k, v in asdict(r).items() if k not in ("load_ns", "prompt_eval_ns")}
+                for r in self.rounds
+            ],
         }
 
 

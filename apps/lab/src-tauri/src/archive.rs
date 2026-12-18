@@ -1,4 +1,9 @@
-use crate::{report, Result};
+mod experiments;
+use crate::{
+    protocol::{Remote, Suite},
+    report, Result,
+};
+pub use experiments::Metadata;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde::Serialize;
 use serde_json::Value;
@@ -21,8 +26,10 @@ const DAMAGED: &str = "The archived report is damaged. Import the original JSON 
 
 #[derive(Serialize, Debug)]
 pub struct Imported {
-    id: String,
+    pub id: String,
     report: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    remote: Option<Remote>,
 }
 
 #[derive(Serialize, Debug)]
@@ -36,6 +43,12 @@ pub struct Entry {
     complete: bool,
     attempts: i64,
     imported_at: i64,
+    metadata: Metadata,
+    remote_id: Option<String>,
+    commit: Option<String>,
+    digest: Option<String>,
+    status: String,
+    repeats: Option<i64>,
 }
 
 fn read_report(path: &Path) -> Result<Value> {
@@ -119,6 +132,7 @@ impl Archive {
             db.execute("ALTER TABLE reports ADD COLUMN suite TEXT", [])
                 .map_err(|_| STORAGE_ERROR)?;
         }
+        experiments::initialize(&db)?;
         Ok(Self(db))
     }
 
@@ -146,14 +160,25 @@ impl Archive {
                 ],
             )
             .map_err(|_| STORAGE_ERROR)?;
-        Ok(Imported { id, report })
+        Ok(Imported {
+            id,
+            report,
+            remote: None,
+        })
     }
 
     pub fn list(&self) -> Result<Vec<Entry>> {
         self.0
             .prepare(
-                "SELECT id, utc, model, scope, complete, attempts, imported_at, suite
-                 FROM reports ORDER BY imported_at DESC, rowid DESC",
+                "SELECT r.id, utc, model, scope, complete, attempts, imported_at, suite,
+                        a.fields, x.remote_id, x.revision, x.status,
+                        CASE WHEN r.version=1 THEN json_extract(artifact, '$.checks.model.digest')
+                             ELSE x.digest END,
+                        CASE WHEN r.version=1 THEN json_extract(artifact, '$.repeats')
+                             ELSE x.repeats END
+                 FROM reports r LEFT JOIN annotations a ON a.id=r.id
+                      LEFT JOIN remote_index x ON x.local_id=r.id
+                 ORDER BY imported_at DESC, r.rowid DESC",
             )
             .and_then(|mut statement| {
                 statement
@@ -167,6 +192,23 @@ impl Archive {
                             attempts: row.get(5)?,
                             imported_at: row.get(6)?,
                             suite: row.get(7)?,
+                            metadata: match row.get::<_, Option<String>>(8)? {
+                                None => Metadata::default(),
+                                Some(json) => serde_json::from_str(&json)
+                                    .map_err(|_| rusqlite::Error::InvalidQuery)?,
+                            },
+                            remote_id: row.get(9)?,
+                            commit: row.get(10)?,
+                            status: row.get::<_, Option<String>>(11)?.unwrap_or(
+                                if row.get(4)? {
+                                    "complete"
+                                } else {
+                                    "incomplete"
+                                }
+                                .into(),
+                            ),
+                            digest: row.get(12)?,
+                            repeats: row.get(13)?,
                         })
                     })?
                     .collect()
@@ -185,24 +227,51 @@ impl Archive {
             .optional()
             .map_err(|_| STORAGE_ERROR)?
             .ok_or(MISSING)?;
-        if version != VERSION {
+        if version != VERSION && version != experiments::REMOTE_VERSION {
             return Err("This report requires a different version of VIOLETT Lab.");
         }
         if hex::encode(Sha256::digest(json.as_bytes())) != id {
             return Err(DAMAGED);
         }
+        if version == experiments::REMOTE_VERSION {
+            let remote: Remote = serde_json::from_str(&json).map_err(|_| DAMAGED)?;
+            remote.validate().map_err(|_| DAMAGED)?;
+            return Ok(Imported {
+                id: id.to_owned(),
+                report: if remote.run.settings.suite == Suite::Qualification {
+                    remote.report.clone()
+                } else {
+                    Value::Null
+                },
+                remote: Some(remote),
+            });
+        }
         Ok(Imported {
             id: id.to_owned(),
             report: report::normalize(json.as_bytes()).map_err(|_| DAMAGED)?,
+            remote: None,
         })
     }
 
     pub fn remove(&self, id: &str) -> Result<()> {
-        match self.0.execute("DELETE FROM reports WHERE id = ?1", [id]) {
-            Ok(1) => Ok(()),
-            Ok(_) => Err(MISSING),
-            Err(_) => Err(STORAGE_ERROR),
+        let tx = self.0.unchecked_transaction().map_err(|_| STORAGE_ERROR)?;
+        if tx
+            .execute("DELETE FROM reports WHERE id = ?1", [id])
+            .map_err(|_| STORAGE_ERROR)?
+            != 1
+        {
+            return Err(MISSING);
         }
+        tx.execute("DELETE FROM annotations WHERE id=?1", [id])
+            .map_err(|_| STORAGE_ERROR)?;
+        // Retain just the remote identifier so reconnect never resurrects deleted data.
+        tx.execute(
+            "UPDATE remote_index SET local_id=NULL, revision=NULL, digest=NULL,
+            status=NULL, repeats=NULL WHERE local_id=?1",
+            [id],
+        )
+        .map_err(|_| STORAGE_ERROR)?;
+        tx.commit().map_err(|_| STORAGE_ERROR)
     }
 }
 

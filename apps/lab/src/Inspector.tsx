@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, CheckCheck, ChevronLeft, ChevronRight, Info, Search, X } from 'lucide-react'
+import type { Observation } from './agent'
+import { Timeline, text } from './Trace'
 import { example } from './library'
 import { DiagnosticsView } from './Diagnostics'
 import {
@@ -18,18 +20,22 @@ import {
 } from './report'
 import { duration, Facts, fmt, Mark, Notice, outcomeLabels, pct, RecordView, Select } from './shared'
 
-const sections = ['Evaluation', 'Diagnostics', 'Performance', 'Resources', 'Task JSON']
+const sections = ['Evaluation', 'Timeline', 'Diagnostics', 'Performance', 'Resources', 'Task JSON']
 const scores = Object.keys(scoreLabels) as ScoreKey[]
 
 function Evaluation({
   row,
   report,
   inspect,
+  events,
 }: {
+  events?: Observation[]
   row: Row
   report: Report
   inspect: (index: number) => void
 }) {
+  const response = text(events?.find((e) => e.kind === 'response')?.data.response) || row.review_text
+  const prompt = text(events?.find((e) => e.kind === 'task_started')?.data.prompt)
   const thread = conversationThreads.find((group) => group.includes(row.task))
   const related = report.rows.flatMap((r, i) =>
     r !== row && r.arm === row.arm && r.repeat === row.repeat && thread?.includes(r.task) ? [i] : [],
@@ -41,9 +47,17 @@ function Evaluation({
     <>
       <div className="notice neutral">
         <Info size={15} />
-        This report has no prompt trace, retrieved text or raw tool arguments.
+        {!events
+          ? 'This report has no prompt trace, retrieved text or raw tool arguments.'
+          : 'See Timeline for released prompts, context, checks and timing. Restricted text is withheld.'}
       </div>
       <div className="evidence">
+        {prompt && (
+          <>
+            <h3>Input prompt</h3>
+            <blockquote>{prompt}</blockquote>
+          </>
+        )}
         <h3>Scoring condition</h3>
         <p>
           {knownRubric
@@ -61,10 +75,10 @@ function Evaluation({
             ))}
           </div>
         </div>
-        {row.review_text != null ? (
-          <blockquote>{row.review_text}</blockquote>
+        {response != null ? (
+          <blockquote>{response}</blockquote>
         ) : (
-          <p>No response text recorded.</p>
+          <p>{events ? 'Response unavailable or withheld.' : 'No response text recorded.'}</p>
         )}
       </div>
       <div className="evidence">
@@ -239,7 +253,9 @@ export function Inspector({
   report,
   initial,
   onSelect,
+  events,
 }: {
+  events?: Observation[]
   report: Report
   initial: number
   onSelect: (index: number) => void
@@ -273,6 +289,9 @@ export function Inspector({
   })
   const index = filtered.includes(initial) ? initial : filtered[0]
   const row = rows[index]
+  const trace = events?.filter(
+    (e) => row && e.data.arm === row.arm && e.data.repeat === row.repeat && e.data.task === row.task,
+  )
   const position = filtered.indexOf(index)
   const clear = () => {
     search('')
@@ -397,6 +416,7 @@ export function Inspector({
               <div className="tabs">
                 {sections
                   .filter((s) => s !== 'Diagnostics' || row.diagnostics)
+                  .filter((s) => s !== 'Timeline' || trace)
                   .map((s) => (
                     <button key={s} aria-pressed={s === section} onClick={() => setSection(s)}>
                       {s}
@@ -408,6 +428,7 @@ export function Inspector({
               {section === 'Evaluation' && (
                 <Evaluation
                   row={row}
+                  events={trace}
                   report={report}
                   inspect={(i) => {
                     if (!filtered.includes(i)) clear()
@@ -416,6 +437,7 @@ export function Inspector({
                 />
               )}
               {section === 'Diagnostics' && row.diagnostics && <DiagnosticsView trace={row.diagnostics} />}
+              {section === 'Timeline' && trace && <Timeline events={trace} />}
               {section === 'Performance' && <Performance row={row} />}
               {section === 'Resources' && <Resources row={row} />}
               {section === 'Task JSON' && <RecordView data={row} />}
