@@ -1,0 +1,50 @@
+.updates-link small {
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11.5px;
+}
+.updates .update-summary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 6px 0 18px;
+  padding: 15px;
+  border-radius: 10px;
+  background: #25232f;
+}
+.update-summary svg { color: var(--violet); flex: none; }
+.update-summary strong { font-size: 14px; overflow-wrap: anywhere; }
+.updates .update-summary p { margin: 3px 0 0; }
+.updates .bar h3 { display: flex; align-items: center; gap: 7px; margin: 0; }
+.updates pre {
+  max-height: min(20vh, 185px);
+  overflow: auto;
+  margin-top: 9px;
+  font: inherit;
+  line-height: 1.6;
+  color: var(--body);
+  unicode-bidi: plaintext;
+}
+.update-agent {
+  padding-block: 14px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--edge);
+}
+.updates .update-agent p { margin: 5px 0 2px; }
+.updates p.warn { color: var(--orange); }
+.updates p.good { color: var(--green); }
+.update-guard { color: var(--body); font-size: 12px; }
+.updates .actions { flex-wrap: wrap; }
+@media (prefers-reduced-motion: no-preference) {
+  .updates .checking { animation: update-spin 1.2s linear infinite; }
+  @keyframes update-spin { to { transform: rotate(360deg); } }
+}
+@media (max-height: 780px) {
+  aside .logo { padding-bottom: 16px; }
+  aside nav button { height: 34px; }
+  aside .recent { margin-top: 12px; padding-top: 12px; }
+  aside .side-bottom { padding-top: 5px; }
+  aside .help { height: 32px; }
+  aside .connection { padding-block: 13px; margin-top: 6px; }
+}

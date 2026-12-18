@@ -69,6 +69,8 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
   const [warning, setWarning] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  // A null health value also occurs before the first check has finished.
+  const [checked, setChecked] = useState(false)
   const [revision, refresh] = useState(0)
   const epoch = useRef(0)
   const cursor = useRef<Progress | null>(null)
@@ -91,6 +93,7 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
         if (Date.now() >= nextHealth) {
           const status = await invoke<Health | null>('agent_health')
           if (stale()) return
+          setChecked(true)
           if (!status) {
             setHealth(null)
             setWarning('')
@@ -128,6 +131,7 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
         }
       } catch (e) {
         if (stale()) return
+        setChecked(true)
         setWarning(message(e))
         setHealth(null)
         nextHealth = 0
@@ -144,6 +148,7 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
   async function act(operation: () => Promise<void>) {
     if (busy) return false
     epoch.current++
+    setChecked(false)
     setBusy(true)
     setError('')
     try {
@@ -161,6 +166,7 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
   }
   return {
     health,
+    checked,
     progress,
     busy,
     warning,

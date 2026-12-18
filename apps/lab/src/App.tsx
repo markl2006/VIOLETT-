@@ -13,6 +13,7 @@ import {
   LayoutDashboard,
   Monitor,
   Orbit,
+  RefreshCw,
   ScanSearch,
   TestTubes,
   X,
@@ -24,6 +25,7 @@ import { Experiments } from './Experiments'
 import { Inspector } from './Inspector'
 import { RunDetails } from './RunDetails'
 import { Modal } from './shared'
+import { SoftwareUpdates, useUpdateStatus } from './Updates'
 import { example, library, type Entry, type Selection } from './library'
 
 import { running, useAgent } from './agent'
@@ -79,12 +81,14 @@ export function App() {
   const [entries, setEntries] = useState<Entry[]>([])
   const [page, setPage] = useState<View>('Dashboard')
   const [task, setTask] = useState(0)
-  const [modal, setModal] = useState<'details' | 'help' | Entry | null>(null)
+  const [modal, setModal] = useState<'details' | 'help' | 'updates' | Entry | null>(null)
   const [editing, edit] = useState<Entry | null>(null)
   const [trace, setTrace] = useState<string>()
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(true)
+  const [writingReference, setWritingReference] = useState(false)
+  const updates = useUpdateStatus(ready)
   const main = useRef<HTMLElement>(null)
   const { id, report, remote } = selection
   const selected = entries.find((e) => e.id === id)
@@ -250,6 +254,21 @@ export function App() {
           </button>
         </div>
         <div className="side-bottom">
+          <button
+            className="help updates-link"
+            aria-haspopup="dialog"
+            aria-label="Updates"
+            aria-describedby={updates.info ? 'installed-version' : undefined}
+            onClick={() => setModal('updates')}
+          >
+            <RefreshCw size={16} />
+            Updates
+            {updates.info && (
+              <small id="installed-version" title={updates.info.version}>
+                {'v' + updates.info.version}
+              </small>
+            )}
+          </button>
           <button className="help" onClick={() => setModal('help')}>
             <CircleHelp size={16} />
             Help & shortcuts<kbd>⌘/</kbd>
@@ -359,6 +378,7 @@ export function App() {
               >
                 <Landscape
                   entries={entries}
+                  writingReference={setWritingReference}
                   selected={selected}
                   agent={agent}
                   monitor={monitor}
@@ -478,6 +498,14 @@ export function App() {
         ) : (
           remote && <RemoteDetails remote={remote} close={() => setModal(null)} />
         ))}
+      {modal === 'updates' && (
+        <SoftwareUpdates
+          local={updates}
+          agent={agent}
+          busy={!ready || busy || writingReference}
+          close={() => setModal(null)}
+        />
+      )}
       {modal === 'help' && (
         <Modal title="Using VIOLETT Lab" close={() => setModal(null)}>
           <p>
