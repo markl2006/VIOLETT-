@@ -165,16 +165,30 @@ function conditions(a: Report, b: Report, right: Map<string, Row>, blockers: str
   return { warnings, notes, comparable: !warnings.length }
 }
 
-function classify(a: Row | undefined, b: Row | undefined, comparable: boolean): Finding {
+// Standardized and qualification schedules use the same runtime gate. Independent
+// scorers can compare answers only when both matched attempts succeeded.
+export function runtimeFinding(
+  a: boolean | undefined,
+  b: boolean | undefined,
+  comparable: boolean,
+): Finding | null {
   const unknown = (reason: string): Finding => ({ verdict: 'inconclusive', reason })
-  if (!a || !b) return unknown(a ? 'Missing candidate turn.' : 'Missing baseline turn.')
+  if (a === undefined || b === undefined)
+    return unknown(a !== undefined ? 'Missing candidate turn.' : 'Missing baseline turn.')
   if (!comparable) return unknown('The run conditions prevent a matched comparison.')
-  if (passedRuntime(a) !== passedRuntime(b)) {
-    return passedRuntime(b)
+  if (a !== b) {
+    return b
       ? { verdict: 'improved', reason: 'Runtime recovered. Answer quality is unpaired.' }
       : { verdict: 'regressed', reason: 'Runtime failed. Answer quality is unpaired.' }
   }
-  if (!passedRuntime(a)) return unknown('Neither turn succeeded.')
+  return a ? null : unknown('Neither turn succeeded.')
+}
+
+function classify(a: Row | undefined, b: Row | undefined, comparable: boolean): Finding {
+  const runtime = runtimeFinding(a && passedRuntime(a), b && passedRuntime(b), comparable)
+  if (runtime) return runtime
+  const unknown = (reason: string): Finding => ({ verdict: 'inconclusive', reason })
+  if (!a || !b) return unknown('Missing observation.')
   if (isConversation(a)) return unknown('Conversation quality requires human review.')
   if (!sameChecks(a, b) || !hasRequiredScores(a) || !hasRequiredScores(b)) {
     return unknown('Missing or unequal scoring evidence.')

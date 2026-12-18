@@ -2,12 +2,12 @@ import { useState } from 'react'
 import { ArrowUpRight, ChevronRight, Download, FileJson, FileUp, Pencil, Search, Trash2 } from 'lucide-react'
 import { emptyMetadata, type Entry, type Metadata } from './library'
 import { date, ExecutionStatus, Facts, Modal, Select, Status } from './shared'
-import { suites } from './agent'
+import { standardized, suites } from './agent'
 
 export function suiteName(item: Entry) {
   return item.suite === 'heldout'
     ? 'Held-out'
-    : item.suite === 'diagnostic' || item.suite === 'compatibility'
+    : item.suite === 'diagnostic' || item.suite === 'compatibility' || standardized(item.suite)
       ? suites[item.suite]
       : 'Baseline'
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   Activity,
   ChartNoAxesCombined,
@@ -12,6 +12,7 @@ import {
   History,
   LayoutDashboard,
   Monitor,
+  Orbit,
   ScanSearch,
   TestTubes,
   X,
@@ -32,8 +33,11 @@ import { RemoteDetails, RemoteResults } from './RemoteResults'
 import { TraceInspector } from './Trace'
 import './remote.css'
 
+const Landscape = lazy(async () => ({ default: (await import('./Landscape')).Landscape }))
+
 const views = {
   Dashboard: LayoutDashboard,
+  'Intelligence Landscape': Orbit,
   Tests: TestTubes,
   'Live inspector': Activity,
   'Task inspector': ScanSearch,
@@ -54,6 +58,7 @@ const shortcuts: View[] = [
   'Live inspector',
   'Development',
   'Compare',
+  'Intelligence Landscape',
 ]
 
 function Logo() {
@@ -100,7 +105,13 @@ export function App() {
   const archived = latest ? entries.find((e) => e.remoteId === latest.id) : undefined
   const active = running(latest)
   const monitor = () => navigate('Live inspector')
-  const displayReport = !['Live inspector', 'Tests', 'Development', 'Compare'].includes(page)
+  const displayReport = ![
+    'Live inspector',
+    'Tests',
+    'Development',
+    'Compare',
+    'Intelligence Landscape',
+  ].includes(page)
   const isExample = id === example.id
 
   function navigate(view: View) {
@@ -332,10 +343,35 @@ export function App() {
                   }}
                   details={details}
                   exportReport={() => exportReport(id)}
+                  explore={() => navigate('Intelligence Landscape')}
                 />
               )
             ))}
           {page === 'Development' && <Development entries={entries} />}
+          {page === 'Intelligence Landscape' &&
+            (ready ? (
+              <Suspense
+                fallback={
+                  <div className="empty" role="status">
+                    Opening Landscape…
+                  </div>
+                }
+              >
+                <Landscape
+                  entries={entries}
+                  selected={selected}
+                  agent={agent}
+                  monitor={monitor}
+                  open={open}
+                  tests={() => navigate('Tests')}
+                  compare={() => navigate('Compare')}
+                />
+              </Suspense>
+            ) : (
+              <div className="empty" role="status">
+                Reading history…
+              </div>
+            ))}
           {page === 'Compare' && ready && <Compare entries={entries} />}
           {page === 'Tests' && <Tests agent={agent} monitor={monitor} archived={archived} open={open} />}
           {page === 'Live inspector' && (

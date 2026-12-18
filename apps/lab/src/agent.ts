@@ -7,7 +7,12 @@ export const suites = {
   diagnostic: 'Hardware diagnostic',
   qualification: 'Cognitive qualification',
   compatibility: 'Windows compatibility',
+  ifeval: 'IFEval',
+  mmlu_pro: 'MMLU-Pro',
 }
+export type Benchmark = 'ifeval' | 'mmlu_pro'
+export const standardized = (suite?: string | null): suite is Benchmark =>
+  suite === 'ifeval' || suite === 'mmlu_pro'
 export type Settings = {
   suite: keyof typeof suites
   model: string
@@ -49,6 +54,7 @@ export type Health = {
   digest: string
   contexts: number[]
   suites: Settings['suite'][]
+  landscape?: { v: 1; ready: boolean } | null
   latest: Run | null
 }
 type Progress = { run: Run; events: Observation[]; archived: string | null; removed?: boolean }

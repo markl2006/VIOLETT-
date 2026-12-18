@@ -1,5 +1,5 @@
 import { ArrowRight, CalendarDays, Download, FileJson, GitCommitHorizontal, Monitor } from 'lucide-react'
-import { suites, type Remote } from './agent'
+import { standardized, suites, type Remote } from './agent'
 import { date, duration, Facts, fmt, Modal, RecordView } from './shared'
 import { number, object, taskKey, taskName, text } from './Trace'
 
@@ -37,12 +37,14 @@ export function RemoteResults({
   inspect,
   details,
   exportReport,
+  explore,
 }: {
   remote: Remote
   name?: string
   inspect: (key?: string) => void
   details: () => void
   exportReport: () => void
+  explore: () => void
 }) {
   const { run, events, report } = remote
   const suite = run.settings.suite
@@ -56,7 +58,9 @@ export function RemoteResults({
       <div className="bar">
         <div className="title">
           <h1>{name || suites[suite]}</h1>
-          <span className={'chip ' + (run.status === 'succeeded' ? 'good' : 'warn')}>{run.status}</span>
+          <span className={'chip ' + (run.status === 'succeeded' ? 'good' : 'warn')}>
+            {standardized(suite) && run.status === 'succeeded' ? 'Completed' : run.status}
+          </span>
         </div>
         <button className="secondary" onClick={exportReport}>
           <Download size={15} />
@@ -82,6 +86,22 @@ export function RemoteResults({
         </button>
       </div>
       {run.error && <div className="notice">Run stopped · {run.error.replaceAll('_', ' ')}</div>}
+      {standardized(suite) && report && (
+        <section className="panel result-info">
+          <div className="bar">
+            <h2>Matched smoke run</h2>
+            <button className="secondary" onClick={explore}>
+              Open in Intelligence Landscape <ArrowRight size={14} />
+            </button>
+          </div>
+          <p>
+            Closed book · Bare and Full ·{' '}
+            {suite === 'ifeval'
+              ? 'Strict scores below. Loose scores available in Landscape.'
+              : 'Exact answer accuracy.'}
+          </p>
+        </section>
+      )}
       {!report && (
         <div className="notice neutral">
           No final benchmark report. The timeline shows captured events only.
@@ -161,7 +181,8 @@ export function RemoteResults({
                     <th>
                       <button className="link" onClick={() => inspect(key)}>
                         {taskName(text(d.task))}{' '}
-                        {suite === 'qualification' && ' · ' + text(d.arm) + ' · ' + fmt(number(d.repeat))}{' '}
+                        {(suite === 'qualification' || standardized(suite)) &&
+                          ' · ' + text(d.arm) + ' · ' + fmt(number(d.repeat))}{' '}
                         <ArrowRight size={12} />
                       </button>
                     </th>

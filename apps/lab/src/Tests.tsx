@@ -4,6 +4,7 @@ import {
   discover,
   message,
   running,
+  standardized,
   suites,
   type Agent,
   type Device,
@@ -197,12 +198,14 @@ function Hardware({ health: h }: { health: Health }) {
   )
 }
 
-function canStart(agent: Agent, suite: Settings['suite']) {
+export function canStart(agent: Agent, suite: Settings['suite']) {
   const h = agent.health
   return (
     !!h &&
     !agent.busy &&
     h.suites.includes(suite) &&
+    (!standardized(suite) || (h.landscape?.v === 1 && h.landscape.ready === true)) &&
+    (!standardized(suite) || h.synced || !h.latest) &&
     !running(h.latest) &&
     (!agent.progress || !!agent.progress.archived || !!agent.progress.removed) &&
     h.contexts.includes(8192) &&
@@ -242,7 +245,8 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
   const [seed, setSeed] = useState('313')
   const [repeats, repeat] = useState('1')
   const [context, setContext] = useState('8192')
-  const selected = health.suites.includes(suite) ? suite : health.suites[0]
+  const options = health.suites.filter((s) => !standardized(s))
+  const selected = !standardized(suite) && options.includes(suite) ? suite : options[0]
   if (!selected) return <div className="notice">No approved tests are currently available.</div>
   const qualify = selected === 'qualification'
   const compatibility = selected === 'compatibility'
@@ -279,7 +283,7 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
         <div className="field">
           Test suite
           <Select label="Test suite" value={selected} onChange={(v) => change(v as Settings['suite'])}>
-            {health.suites.map((s) => (
+            {options.map((s) => (
               <option key={s} value={s}>
                 {suites[s]}
               </option>
@@ -372,7 +376,7 @@ export function RunBar({
   const run = p?.run ?? agent.health?.latest
   if (!run || p?.removed || (!p && !archived)) return null
   const last = p?.events.at(-1)
-  const qualification = run.settings.suite === 'qualification'
+  const qualification = run.settings.suite === 'qualification' || standardized(run.settings.suite)
   const active = running(run)
   const syncing = qualification && !active && !archived && !p?.archived
   const status = syncing ? 'syncing' : (archived?.status ?? run.status)
