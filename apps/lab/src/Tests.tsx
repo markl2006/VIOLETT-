@@ -10,7 +10,8 @@ import {
   type Health,
   type Settings,
 } from './agent'
-import { date, fmt, Modal, Select } from './shared'
+import { date, ExecutionStatus, fmt, Modal, Select } from './shared'
+import type { Entry } from './library'
 import { eventName } from './Trace'
 
 function Pair({ agent }: { agent: Agent }) {
@@ -365,26 +366,27 @@ export function RunBar({
   agent: Agent
   monitor?: () => void
   open: (id: string) => void
-  archived?: string
+  archived?: Entry
 }) {
   const p = agent.progress
   const run = p?.run ?? agent.health?.latest
   if (!run || p?.removed || (!p && !archived)) return null
   const last = p?.events.at(-1)
+  const qualification = run.settings.suite === 'qualification'
   const active = running(run)
+  const syncing = qualification && !active && !archived && !p?.archived
+  const status = syncing ? 'syncing' : (archived?.status ?? run.status)
   return (
     <section className="panel run-bar">
       <div>
         <div className="title">
           <Activity size={16} />
           <strong>{suites[run.settings.suite]}</strong>
-          <span className={'chip ' + (active ? 'review' : run.status === 'succeeded' ? 'good' : 'warn')}>
-            {run.status}
-          </span>
+          <ExecutionStatus status={status} />
         </div>
         <small>
           {date(run.utc)} · {last ? eventName(last) : run.id.slice(0, 10)}
-          {run.error && ' · ' + run.error}
+          {!syncing && status !== 'completed' && run.error && ' · ' + run.error}
         </small>
         {active && agent.health?.gpu && !monitor && (
           <small>
@@ -413,7 +415,7 @@ export function RunBar({
         {archived && (
           <>
             {!monitor && <small>Saved to History</small>}
-            <button className="secondary" onClick={() => open(archived)}>
+            <button className="secondary" onClick={() => open(archived.id)}>
               View results
               <ArrowRight size={14} />
             </button>
@@ -458,7 +460,7 @@ export function Tests({
   agent: Agent
   monitor: () => void
   open: (id: string) => void
-  archived?: string
+  archived?: Entry
 }) {
   const [confirm, setConfirm] = useState(false)
   const h = agent.health

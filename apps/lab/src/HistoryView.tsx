@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ArrowUpRight, ChevronRight, Download, FileJson, FileUp, Pencil, Search, Trash2 } from 'lucide-react'
 import { emptyMetadata, type Entry, type Metadata } from './library'
-import { date, Facts, Modal, Select, Status } from './shared'
+import { date, ExecutionStatus, Facts, Modal, Select, Status } from './shared'
 import { suites } from './agent'
 
 export function suiteName(item: Entry) {
@@ -239,9 +239,7 @@ export function HistoryView({
                     {item.commit ? 'Git ' + item.commit.slice(0, 8) : short}
                   </code>
                   {item.remoteId ? (
-                    <span className={'chip ' + (state(item) === 'succeeded' ? 'good' : 'warn')}>
-                      {state(item)}
-                    </span>
+                    <ExecutionStatus status={state(item)} />
                   ) : (
                     <Status complete={item.complete} />
                   )}

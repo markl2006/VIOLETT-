@@ -31,6 +31,42 @@ IDs are 32 lowercase random hex, generated once by Mac. Settings use health mode
 context 8192, default configuration baseline, repeats 1, seed 313. Only qualification
 allows other values for configuration, repeats (1..5) and seed (0..2147483647).
 
+## Terminal events since Lab 0.2.1
+
+The v1 `Run.status` and `run_completed.data.status` retain `succeeded` for a
+successful execution. This keeps existing paired clients compatible. New events
+add `data.execution_status` with `completed`, `failed`, `cancelled` or `interrupted`.
+A completed qualification also carries `data.outcomes`. For example, the
+following counts describe a fully captured experiment with mixed outcomes.
+
+```json
+{
+  "status": "succeeded",
+  "error": null,
+  "execution_status": "completed",
+  "outcomes": {
+    "scheduled": 49,
+    "captured": 49,
+    "runtime_successes": 45,
+    "runtime_failures": 4,
+    "evaluation_misses": 4
+  }
+}
+```
+
+Each main turn contributes to exactly one runtime count. Evaluation misses
+count successful turns with at least one negative grade, including unsupported
+answers or incorrect claims. Missing grades add no misses. Probes are separate.
+All original rows, codes and independent scores remain in the benchmark report.
+
+An incomplete run retains the benchmark error or `incomplete_schedule`.
+An inconsistent schedule, model, environment, summary or trace cannot produce
+a completed experiment. The agent keeps committed observations and can return
+a partial report. If a report fails validation it may be null. An explicit
+cancellation or interrupted worker has no outcome counters. Older events omit
+the added fields. The [archive projection](architecture.md#execution-and-performance)
+handles the earlier mixed-result status without editing the journal.
+
 ## State and bounds
 
 The one-time pairing form is the sole unauthenticated action. The origin also

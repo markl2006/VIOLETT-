@@ -6,6 +6,19 @@ If the app is already installed, open **VIOLETT Lab** in your Applications folde
 open "$HOME/Applications/VIOLETT Lab.app"
 ```
 
+## Updating an existing Phase B installation
+
+Build version 0.2.1 from the reviewed revision using [Build from source](#build-from-source).
+Quit the older copy before opening the new bundle. Keep the same macOS account,
+application identifier, private history and Keychain entry. Check any Keychain
+prompt against the trusted build. Rebuilding enables corrected History labels
+and the new event summary. [Update the Windows agent](setup-windows.md#updating-a-paired-phase-b-agent)
+to record the corrected result for future runs. A routine upgrade needs no new pairing.
+
+**Completed** means the qualification finished and produced a validated result.
+Review the runtime and evaluation counts separately. For older mixed runs, the
+original agent label remains available in **Run details** and **Full event log**.
+
 ## Connect once
 
 1. Complete the [Windows setup](setup-windows.md) on the reviewed workstation.

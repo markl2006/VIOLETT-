@@ -150,6 +150,22 @@ Confirm a tailnet-only HTTPS address ending in `.ts.net:8844` points at
    unlocks **Cognitive qualification**. Start with one baseline block. Follow the
    [methodology](../qualification.md) for repeats and held-out evaluation.
 
+## Updating a paired Phase B agent
+
+1. Wait for the Mac to save the last result. Stop the idle agent with Ctrl+C.
+   Keep the same standard Windows account and private LabAgent directory.
+2. Prepare a clean checkout at the independently reviewed B.1 SHA. Use the
+   [existing checkout checks](#existing-reviewed-checkout-including-before-merge)
+   and [configure](#2-approve-the-local-model) with that SHA and the previously
+   approved model tag and digest. The previous revision's diagnostic cannot
+   qualify this revision.
+3. Check `tailscale serve status` and keep the existing private proxy. Start
+   with the ordinary `serve` command below. Leave the pairing and journal intact.
+4. Verify the revision and model on the rebuilt Mac app. Run a fresh diagnostic,
+   then the [B.1 acceptance checks](testing.md#real-mac-and-rtx-5080-acceptance).
+   The new agent records completed schedules even when individual turns fail.
+   Older journal records keep their original terminal event.
+
 ## Restart, recover or revoke
 
 After pairing, use the following for ordinary startup. To run it at login, optionally

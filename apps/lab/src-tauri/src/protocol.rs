@@ -268,7 +268,19 @@ impl Event {
                 run.terminal()
                     && self.seq == run.last_seq
                     && d["status"] == run.status
-                    && d["error"].as_str() == run.error.as_deref()
+                    && d["error"] == serde_json::json!(run.error)
+                    && d.get("execution_status").is_none_or(|status| {
+                        status
+                            == if run.status == "succeeded" {
+                                "completed"
+                            } else {
+                                &run.status
+                            }
+                    })
+                    && (d.get("outcomes").is_none()
+                        || (run.settings.suite == Suite::Qualification
+                            && run.status == "succeeded"
+                            && d["execution_status"] == "completed"))
             }
             "environment_validated" => {
                 d["version"].is_string() && d["gpu"].is_object() && d["before"].is_object()
@@ -331,6 +343,77 @@ pub struct Remote {
 }
 
 impl Remote {
+    // Only called on a validated envelope. Phase B returned benchmark_failed for
+    // mixed schedules. Never replace the archived report or its original events.
+    pub fn legacy_completion(&self) -> bool {
+        self.run.settings.suite == Suite::Qualification
+            && self.run.status == "failed"
+            && self.run.error.as_deref() == Some("benchmark_failed")
+            && self
+                .events
+                .last()
+                .is_some_and(|e| e.data.get("execution_status").is_none())
+            && self.report["complete"] == true
+            && self.report["rows"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| row["status"] != "succeeded"))
+            && self.live_evidence()
+            && self.qualification_evidence()
+    }
+
+    fn live_evidence(&self) -> bool {
+        let model = &self.report["checks"]["model"];
+        !model.is_null()
+            && self
+                .events
+                .iter()
+                .any(|e| e.kind == "model_identity" && e.data["digest"] == model["digest"])
+            && self
+                .events
+                .iter()
+                .any(|e| e.kind == "environment_validated")
+            && self.events.iter().any(|e| e.kind == "generation_completed")
+    }
+
+    fn qualification_evidence(&self) -> bool {
+        let r = &self.report;
+        let checks = &r["checks"];
+        let initial = &checks["gpu_before"];
+        let resident = |snapshot: &Value| {
+            let p = &snapshot["provider"];
+            let gpu = &snapshot["gpu"];
+            p["placement"] == "gpu"
+                && p["context_length"] == self.run.settings.context
+                && p["size_vram"] == p["size"]
+                && p["size"].as_u64().is_some_and(|n| n > 0)
+                && gpu["driver"] == initial["driver"]
+                && gpu["total_mib"] == initial["total_mib"]
+        };
+        let paired = |row: &Value| resident(&row["before"]) && resident(&row["after"]);
+        let Some(rows) = r["rows"].as_array() else {
+            return false;
+        };
+        checks["version"].is_string()
+            && checks["before"].is_object()
+            && checks["warmup"]["mode"] == "instant"
+            && resident(&checks["resident"])
+            && r["interruption"]
+                .as_array()
+                .is_some_and(|probes| probes.iter().all(|p| p["cancelled"] == true && paired(p)))
+            && rows.iter().all(paired)
+            && {
+                let identity = |row: &Value| {
+                    ["arm", "task", "repeat", "status", "error", "elapsed_ns"]
+                        .map(|k| row[k].clone())
+                };
+                self.events
+                    .iter()
+                    .filter(|e| e.kind == "task_completed" && e.data["scored"] == true)
+                    .map(|e| identity(&e.data))
+                    .eq(rows.iter().map(identity))
+            }
+    }
+
     pub fn validate(&self) -> Result<()> {
         let run = &self.run;
         let r = &self.report;
@@ -379,16 +462,7 @@ impl Remote {
                     || model["thinking"] != false
                     || model["quantization"] != "Q4_K_M"
                     || !model["digest"].as_str().is_some_and(|d| hex_id(d, 64))))
-            || (succeeded
-                && (model.is_null()
-                    || !self.events.iter().any(|e| {
-                        e.kind == "model_identity" && e.data["digest"] == model["digest"]
-                    })
-                    || !self
-                        .events
-                        .iter()
-                        .any(|e| e.kind == "environment_validated")
-                    || !self.events.iter().any(|e| e.kind == "generation_completed")))
+            || (succeeded && !self.live_evidence())
         {
             return Err(INVALID);
         }
@@ -404,6 +478,13 @@ impl Remote {
             if normalized != *r {
                 return Err(INVALID);
             }
+            let terminal = &self.events.last().ok_or(INVALID)?.data;
+            if succeeded
+                && terminal.get("execution_status").is_some()
+                && (!self.qualification_evidence() || !matches_outcomes(r, &terminal["outcomes"]))
+            {
+                return Err(INVALID);
+            }
         } else if r["ok"] != succeeded
             || (succeeded && !diagnostic_evidence(&r["checks"], s.context))
         {
@@ -411,6 +492,38 @@ impl Remote {
         }
         Ok(())
     }
+}
+
+// The terminal counters must describe the preserved rows. A turn with multiple
+// failed checks contributes one evaluation miss, and runtime failures stay separate.
+fn matches_outcomes(report: &Value, outcomes: &Value) -> bool {
+    let Some(rows) = report["rows"].as_array() else {
+        return false;
+    };
+    let succeeded = rows.iter().filter(|row| row["status"] == "succeeded");
+    let successes = succeeded.clone().count();
+    let misses = succeeded
+        .filter(|row| {
+            [
+                "answer_correct",
+                "instruction_following",
+                "recall",
+                "tool_selection",
+                "multistep",
+                "source_grounded",
+                "abstention",
+            ]
+            .iter()
+            .any(|&k| row[k] == false)
+                || row["unsupported_answer"] == true
+                || row["incorrect_claim"] == true
+        })
+        .count();
+    outcomes["scheduled"] == report["scheduled"]
+        && outcomes["captured"] == rows.len()
+        && outcomes["runtime_successes"] == successes
+        && outcomes["runtime_failures"] == rows.len() - successes
+        && outcomes["evaluation_misses"] == misses
 }
 
 // A successful diagnostic must carry the benchmark's independent placement

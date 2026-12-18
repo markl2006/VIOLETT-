@@ -82,7 +82,7 @@ export function App() {
   })
   const { health, progress } = agent
   const latest = progress?.run ?? health?.latest
-  const archived = latest ? entries.find((e) => e.remoteId === latest.id)?.id : undefined
+  const archived = latest ? entries.find((e) => e.remoteId === latest.id) : undefined
   const active = running(latest)
   const monitor = () => navigate('Live inspector')
   const displayReport = page !== 'Live inspector' && page !== 'Tests'
@@ -300,7 +300,12 @@ export function App() {
         >
           {page === 'Dashboard' &&
             (report ? (
-              <Dashboard report={report} inspect={inspect} details={details} />
+              <Dashboard
+                execution={selected?.remoteId ? selected.status : undefined}
+                report={report}
+                inspect={inspect}
+                details={details}
+              />
             ) : (
               remote && (
                 <RemoteResults
@@ -325,6 +330,7 @@ export function App() {
                   key={progress.run.id}
                   run={progress.run}
                   events={progress.events}
+                  execution={archived?.status}
                   connected={!!health}
                 />
               ) : (
@@ -354,7 +360,14 @@ export function App() {
               {report && !trace ? (
                 <Inspector report={report} initial={task} onSelect={setTask} events={remote?.events} />
               ) : (
-                remote && <TraceInspector run={remote.run} events={remote.events} initial={trace} />
+                remote && (
+                  <TraceInspector
+                    execution={selected?.status}
+                    run={remote.run}
+                    events={remote.events}
+                    initial={trace}
+                  />
+                )
               )}
             </div>
           )}
@@ -408,7 +421,7 @@ export function App() {
       )}
       {modal === 'details' &&
         (report ? (
-          <RunDetails selection={{ ...selection, report }} close={() => setModal(null)} />
+          <RunDetails entry={selected} selection={{ ...selection, report }} close={() => setModal(null)} />
         ) : (
           remote && <RemoteDetails remote={remote} close={() => setModal(null)} />
         ))}

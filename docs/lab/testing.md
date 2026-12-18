@@ -105,40 +105,59 @@ archive reopen and removal. Unit tests also cover malformed telemetry, source
 and label separation, resource budgets, owner isolation and interrupted agent
 recovery. The desktop component tests mock IPC. They do not qualify a workstation.
 
+The mixed baseline fixture exercises 49 tasks with four output limits and four
+unsupported answers. Require a completed execution, 45 runtime successes and
+four evaluation misses. The HTTP test reopens SQLite, checks the original report
+and retries the same ID without restarting a worker. The Rust test verifies the
+terminal counts, checks archive annotations and immutable provenance after reopen,
+and replays the original Phase B failure spelling. Separate negative tests cover
+missing trials, duplicates, wrong settings, summaries, identity, placement,
+interruption checks and trace mismatches. Trace tests reconcile task timings,
+round usage, context, tool checks and resource snapshots including missing counters.
+
 ## Real Mac and RTX 5080 acceptance
 
-**Pending until observed on the owner's hardware.** Follow the
-[Windows installation](setup-windows.md) and [Mac pairing](setup-macos.md).
-Record the app version, reviewed SHA, approved model tag and digest, driver,
-Ollama version, UTC, context, run ID and any interruptions privately. Never
-record bearer tokens, pairing codes, tailnet logins or Windows paths in a PR.
+The owner confirmed Phase B pairing, monitoring, a live diagnostic and a full
+49-task qualification on the RTX 5080. The older agent misclassified the mixed
+result. **Live B.1 acceptance remains pending.** Local replay can check preserved
+evidence but cannot confirm current device readings, Windows process containment
+on this PC, Keychain access after a rebuild or actual tailnet recovery.
 
-1. Launch the installed Mac bundle without Vite. Verify the selected device and
-   live Windows, RTX 5080 and Ollama readings against the PC. Check an incorrect
-   pairing code is rejected before using the real one.
-2. With a quiet PC, press **Run Diagnostic**. Follow live events, then choose
-   **View results**. Require a Windows live report with `ok=true`, matching
-   digest, successful generations and full GPU placement at 8,192 after all
-   six probes. Check NVIDIA device samples alongside Ollama's model VRAM.
-   Inspect memory, follow-up, verified lookup and calculation, evaluation,
-   cancellation and foreground recovery. An idle screenshot is insufficient.
-3. Quit the Mac app and reopen with the PC disconnected. Retrieve the same run
-   from History, inspect the same timeline and compare the exported report.
-   Edit local metadata and confirm the evidence and revision stay unchanged.
-4. Reconnect. Run compatibility and check summary counts against the private
-   Windows log. Run one baseline qualification block after the diagnostic.
-   Check for 49 attempts across seven configurations. Separate unsuccessful
-   turns from incorrect answers, human review and missing measurements.
-5. In a separate trial, close or temporarily disconnect the Mac while Windows
-   works. Reconnect and verify one run ID and a continuous event sequence.
-   Cancel an active run and check for a terminal cancellation and subsequent
-   healthy readings. Observe the device until it settles. The external server
-   can still be finishing work after the client disconnects.
-6. Restart the agent and check that pairing persists. After an unexpected agent
-   exit during work, require an interrupted run with retained evidence and no
-   automatic rerun. A clean stop can record cancellation. Verify a new diagnostic
-   still runs. Test revocation last, after syncing all results. The former token
-   must be rejected. Use a new code for further work.
+1. Sync any remaining work. Follow the [paired Windows upgrade](setup-windows.md#updating-a-paired-phase-b-agent)
+   and [Mac rebuild](setup-macos.md#updating-an-existing-phase-b-installation).
+   Keep the existing pairing. Record versions, reviewed SHA, approved tag and digest,
+   driver, context, UTC and run IDs privately. Keep tokens, logins, machine names,
+   paths and report text out of shared logs.
+2. Open the previous experiment offline. Expect **Completed**, 49 / 49 captured,
+   45 / 49 runtime successes, four runtime failures and four evaluation misses.
+   Check the original status in the event log. Confirm the same local ID. The
+   historical counts apply only to that recording.
+3. Start the agent with `serve`. In **Tests**, verify Tailscale connectivity,
+   approved revision and model. Compare GPU, driver, VRAM and utilization with
+   `nvidia-smi` and loaded context and placement with `ollama ps` at similar times.
+   Run **Windows compatibility** and compare the summary with the private PC log.
+4. Press **Run Diagnostic**. Require a live Windows report with `ok=true`, the
+   approved digest and full GPU placement at 8,192 tokens across all six probes.
+   Inspect the verified tool workflow, cancellation and foreground recovery.
+5. Run **Cognitive qualification** with baseline, one repetition and seed 313.
+   Close the Mac app during execution, reopen and follow the same ID. Check for
+   contiguous sequence numbers, one terminal event and one History entry. Expect
+   **Completed**, no run error and 49 distinct turns across seven configurations.
+   Check runtime successes plus failures equal 49. Compare misses, tool receipts,
+   latency, usage and checkpoints with the [telemetry checks](telemetry.md#checking-one-qualification).
+   Preserve every failure. A different score is valid. Do not induce failures
+   by altering the model, prompts or restrictions.
+6. Add a name, engine version and notes. Export the report to a private file.
+   Quit Lab, stop the idle agent and reopen Lab. Compare annotations, tag, digest,
+   verified SHA, IDs, timeline and a second export. The report content must match.
+   Restart the agent. Confirm pairing persists and no run starts or duplicates.
+7. Cancel a separate active compatibility run. Expect one cancellation, retained
+   events and no completion scores. In a disposable test session, interrupt the
+   agent unexpectedly during another compatibility run, then restart it. Require
+   `interrupted`, `agent_restarted`, retained events and no automatic retry.
+   Ctrl+C is a graceful shutdown and may record cancellation. Verify the next
+   diagnostic succeeds. Leave revocation tests to isolated pairings because
+   revoking disconnects the existing owner from its Windows records.
 
 Keep malformed messages, conflicting IDs, over-budget work and unsupported
 parameters in the automated negative tests. Never intentionally overload the PC.

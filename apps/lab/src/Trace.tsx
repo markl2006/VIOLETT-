@@ -120,7 +120,7 @@ function EventBody({ event: { kind, data: d } }: { event: Observation }) {
     'advertised_context',
     'quantization',
     'residency',
-    'status',
+    kind === 'run_completed' && d.execution_status ? 'execution_status' : 'status',
     'failure_source',
     'failure_category',
     'error',
@@ -161,6 +161,17 @@ function EventBody({ event: { kind, data: d } }: { event: Observation }) {
     'retrieval_ns',
     'verification_ns',
   ]).filter(([, v]) => v !== '—')
+  if (kind === 'run_completed') {
+    values.push(
+      ...fields(object(d.outcomes), [
+        'scheduled',
+        'captured',
+        'runtime_successes',
+        'runtime_failures',
+        'evaluation_misses',
+      ]),
+    )
+  }
   if (d.background_first_token_ns != null) {
     for (const field of values) if (field[0] === 'Elapsed') field[0] = 'Foreground elapsed'
   } else if (d.workflow_ns === d.elapsed_ns) {
@@ -295,11 +306,13 @@ export function TraceInspector({
   events,
   initial,
   connected = false,
+  execution,
 }: {
   run: Run
   events: Observation[]
   initial?: string
   connected?: boolean
+  execution?: string
 }) {
   const groups = useMemo(() => grouped(events), [events])
   const [choice, choose] = useState(initial ?? '')
@@ -398,6 +411,12 @@ export function TraceInspector({
           </div>
         </div>
         <div className="detail-body" key={key + filter}>
+          {key === 'run' && execution === 'completed' && run.status === 'failed' && (
+            <p>
+              Execution completed. The original Phase B event below counted unsuccessful turns as a benchmark
+              failure.
+            </p>
+          )}
           {running(run) && !current ? (
             <div className="empty">
               <Clock size={18} />

@@ -113,6 +113,92 @@ fn annotations_survive_duplicate_import_and_never_create_provenance() {
     );
 }
 
+fn verify_qualification_history(db: Archive, root: &Path, id: &str, loaded: &Value) {
+    use crate::protocol::Remote;
+    let remote = &loaded["remote"];
+    let mut envelope: Remote = serde_json::from_value(remote.clone()).unwrap();
+    let final_event = &mut envelope.events.last_mut().unwrap().data;
+    assert_eq!(final_event["execution_status"], "completed");
+    assert_eq!(
+        final_event["outcomes"],
+        json!({
+            "scheduled":49, "captured":49, "runtime_successes":45,
+            "runtime_failures":4, "evaluation_misses":4
+        })
+    );
+    final_event["outcomes"]["runtime_successes"] = json!(49);
+    assert!(envelope.validate().is_err());
+
+    let metadata = json!({"name":"Baseline 49","label":"manual","engine":"V1.1",
+        "category":"qualification","hypothesis":"","notes":"Review failures.\nKeep all 49.","summary":""});
+    db.save_metadata(id, serde_json::from_value(metadata.clone()).unwrap())
+        .unwrap();
+    drop(db);
+    let reopened = Archive::open(root).unwrap();
+    let list = serde_json::to_value(reopened.list().unwrap()).unwrap();
+    let entry = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == id)
+        .unwrap();
+    assert_eq!(entry["status"], "completed");
+    assert_eq!(entry["metadata"], metadata);
+    assert_eq!(entry["model"], remote["report"]["checks"]["model"]["tag"]);
+    assert_eq!(
+        entry["digest"],
+        remote["report"]["checks"]["model"]["digest"]
+    );
+    assert_eq!(entry["commit"], remote["run"]["commit"]);
+    assert_eq!(
+        serde_json::to_value(reopened.load(id).unwrap()).unwrap(),
+        *loaded
+    );
+
+    // Replay the original Phase B spelling into a separate empty archive.
+    envelope.run.status = "failed".into();
+    envelope.run.error = Some("benchmark_failed".into());
+    envelope.events.last_mut().unwrap().data =
+        json!({"status":"failed","error":"benchmark_failed"});
+    envelope.validate().unwrap();
+    assert!(envelope.legacy_completion());
+    let original = serde_json::to_value(&envelope).unwrap();
+    let old_dir = workdir();
+    let mut old = Archive::open(old_dir.path()).unwrap();
+    for chunk in envelope.events.chunks(128) {
+        old.record_page(&envelope.run, chunk[0].seq - 1, chunk)
+            .unwrap();
+    }
+    let local = old
+        .finish(envelope.run.clone(), envelope.report.clone())
+        .unwrap()
+        .unwrap();
+    drop(old);
+    let old = Archive::open(old_dir.path()).unwrap();
+    assert_eq!(
+        serde_json::to_value(old.list().unwrap()).unwrap()[0]["status"],
+        "completed"
+    );
+    assert_eq!(
+        serde_json::to_value(old.load(&local).unwrap()).unwrap()["remote"],
+        original
+    );
+
+    envelope.run.error = Some("worker_failed".into());
+    assert!(!envelope.legacy_completion());
+    envelope.run.error = Some("benchmark_failed".into());
+    envelope.report["interruption"][0]["cancelled"] = json!(false);
+    assert!(!envelope.legacy_completion());
+    envelope.report["interruption"][0]["cancelled"] = json!(true);
+    let event = envelope
+        .events
+        .iter_mut()
+        .find(|e| e.kind == "task_completed" && e.data["scored"] == true)
+        .unwrap();
+    event.data["elapsed_ns"] = json!(1);
+    assert!(!envelope.legacy_completion());
+}
+
 struct Fixture(Child);
 impl Drop for Fixture {
     fn drop(&mut self) {
@@ -201,6 +287,9 @@ fn private_agent_contract() {
         assert_eq!(loaded["report"].is_object(), suite == Suite::Qualification);
         count += 1;
         assert_eq!(db.list().unwrap().len(), count);
+        if suite == Suite::Qualification && conf == "baseline" {
+            verify_qualification_history(db, dir.path(), &id, &loaded);
+        }
     }
     let mut db = Archive::open(dir.path()).unwrap();
     let start = link.start(settings(Suite::Compatibility), &db).unwrap();
