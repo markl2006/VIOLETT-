@@ -6,11 +6,15 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import httpx
+from test_diagnostics import Comparison
+
 from benchmarks.cognitive_cases import ProbeModel
 from benchmarks.qualification_tasks import TASKS, _grade, prepare
 from violett.prime.access import TestSessions, provision
 from violett.prime.actions import ActionGateway
 from violett.prime.brain import BrainDependencies, PrimeBrain
+from violett.prime.builtins import project_gateway
 from violett.prime.knowledge import KnowledgeMemory
 from violett.prime.memory import Note
 from violett.prime.routing import ModelRouter
@@ -35,6 +39,15 @@ class RecallReliability(unittest.IsolatedAsyncioTestCase):
                         await brain.shutdown()
                     self.assertEqual(reply.status, Status.SUCCEEDED, reply.error)
                     (prompt,) = reader.prompts
+                    self.assertEqual((prompt.tools, prompt.definitions), ((), ()))
+                    self.assertEqual(prompt.messages[-1].content, task.prompt)
+                    self.assertFalse(prompt.messages[-1].background)
+                    self.assertEqual(prompt.messages[0].role, "system")
+                    self.assertEqual(prompt.messages[0].content, prompt.system)
+                    self.assertIn("confirmed", prompt.system)
+                    self.assertIn("supersedes", prompt.system)
+                    self.assertNotIn("Pier eight", prompt.system)
+                    self.assertNotIn("Prime/current.md", prompt.system)
                     record = prompt.messages[-2]
                     self.assertEqual((record.role, record.background), ("user", True))
                     self.assertEqual(
@@ -84,6 +97,44 @@ class RecallReliability(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(brain.shutdown)
         return brain
 
+    async def test_controllerless_no_tools_rejects_an_unadvertised_but_granted_lookup(self):
+        class IgnoresRestriction(Comparison):
+            def handle(self, request):
+                response = super().handle(request)
+                if request.url.path != "/api/chat":
+                    return response
+                data = response.json()
+                call = {"name": "search_notes", "arguments": {"query": "fabric"}}
+                data["message"] = {"role": "assistant", "tool_calls": [{"function": call}]}
+                return httpx.Response(200, json=data)
+
+        model = IgnoresRestriction()
+        store = SQLiteWorkStore(self.roots)
+        gateway = project_gateway(("a",), self.memory, store)
+        self.assertIn("search_notes", gateway.describe(self.user))
+        brain = PrimeBrain(
+            BrainDependencies(
+                self.sessions,
+                store,
+                self.memory,
+                ModelRouter((model.provider,)),
+                gateway,
+                controller=None,
+            )
+        )
+        self.addAsyncCleanup(brain.shutdown)
+        request = BrainRequest("Tell me about the decision. Do not use tools.", "studio")
+        reply = await brain.handle(self.token, request)
+        self.assertEqual(reply.error, "not_allowed")
+        (chat,) = model.chats
+        self.assertEqual(chat["tools"], [])
+        self.assertEqual(chat["messages"][-1], {"role": "user", "content": request.text})
+        self.assertNotIn(self.token, repr(chat))
+        self.assertNotIn(self.user.session_id, repr(chat))
+        job = brain.inspect(self.token, reply.task_id)
+        self.assertFalse(job.dialogue.steps)
+        self.assertFalse(job.results)
+
     async def test_only_confirmed_visible_records_change_the_source_instruction(self):
         model = ProbeModel()
         await self.memory.propose(self.user, self.record, key="fabric")
@@ -101,6 +152,26 @@ class RecallReliability(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((after.text, after.sources), ("Fabric is linen.", ("choices.md",)))
         self.assertNotIn("silk", repr(model.prompts[-1]))
         self.assertIn("Check the supplied evidence", model.prompts[-1].system)
+
+    async def test_no_tools_instruction_does_not_turn_a_guess_into_a_confirmed_record(self):
+        await self.memory.propose(self.user, self.record)
+        guess = replace(
+            self.record, id="guess", text="Fabric is silk.", source="guess.md", inferred=True
+        )
+        await self.memory.propose(self.user, guess)
+        await self.memory.approve(self.user, guess.id)
+        request = replace(self.request, text="Which fabric is in our records? Do not use tools.")
+        model = ProbeModel()
+        brain = self.host(model)
+        reply = await brain.handle(self.token, request)
+        self.assertEqual((reply.text, reply.sources), ("Unknown.", ("guess.md",)))
+        (prompt,) = model.prompts
+        self.assertEqual(json.loads(prompt.context)["status"], "inferred")
+        self.assertNotIn("linen", repr(prompt))
+        self.assertNotIn("silk", prompt.system)
+        self.assertNotIn("Check the supplied evidence", prompt.system)
+        job = brain.inspect(self.token, reply.task_id)
+        self.assertNotIn("sources", job.cognition.completed)
 
     async def test_retraction_during_generation_suppresses_stale_text(self):
         await self.memory.propose(self.user, self.record)

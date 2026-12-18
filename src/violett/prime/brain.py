@@ -449,7 +449,7 @@ class PrimeBrain:
             if job.cognition:
                 job.cognition.candidates += 1
             try:
-                check_answer(job, self.deps.actions, answer)
+                check_answer(job, self.deps.actions, answer, tools=current.tools)
                 if job.cognition:
                     CognitiveController.verify(job, answer)
             except ActionError as exc:

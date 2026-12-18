@@ -16,6 +16,24 @@ The operator reported one 49-request block with Qwen3.5 9B Q4_K_M, 8,192 context
 
 The missing Memory turn could be the recall turn or a different task. Previously, unsuccessful rows had no correctness scores. Do not turn an unscored attempt into an observed wrong answer. The [Windows protocol](qualification.md) describes the matched rerun and separate human review.
 
+## Instrumented live replay
+
+The operator completed another 49-request block at `9e780d5` on Windows, with seed 313, one repeat and the same approved weights. The operator supplied redacted results from the live report. The full original file is still unavailable for fingerprint and order matching. Treat the two single blocks as observations. They cannot establish a stable improvement.
+
+| Arm | Original completed | Instrumented completed | Instrumented finding |
+| --- | ---: | ---: | --- |
+| Bare | 6/7 | 6/7 | The conversation hit the output limit |
+| PRIME | 7/7 | 7/7 | All seven tool choices passed |
+| Memory | 6/7 | 7/7 | Recall missed. Correct product without a calculation receipt |
+| Adaptive | 7/7 | 6/7 | A verified addition failed product answer verification |
+| Planning | 7/7 | 6/7 | No product calculation was proposed |
+| Procedures | 7/7 | 7/7 | Verified multistep passed |
+| Full | 7/7 | 7/7 | Recall missed. Verified multistep passed |
+
+**46/49 requests completed.** All six host arms passed the strict multistep check. All seven arms recorded zero conversational project-state calls. Memory and Full both received the confirmed correction, with the superseded record absent, and retained the correct source. Neither proposed tools on that turn. Neither returned the expected phrase. This localizes both misses to use of evidence or expression of the final answer. An abstention and a digit in place of a number word produced the same diagnostic signature in offline replay.
+
+These findings prompted a second revision. Explicit no-tool answer requests now omit both tool names and schemas and receive instructions on using already retrieved evidence without following embedded commands. The recall diagnostics distinguish exact abstention, digit form, number-only and obsolete answers. For direct products, [protocol tests](../tests/test_product_protocol.py) require multiplication receipts even without a controller. PRIME withholds the incompatible addition tool and explains the operation before the call. The calculator remains subject to its grants. Bare Qwen stays unchanged, including its output limit. The instrumented run predates these follow-up changes.
+
 ## Where a turn can fail
 
 ### Reviewed knowledge
@@ -38,7 +56,7 @@ In a four-arm scripted replay a compliant answer passed 4/4 on both versions. Wh
 
 ### Attention
 
-Previously every non-Instant conversational turn could receive pending work and a project-state tool. For unscoped controller-backed answers, PRIME now checks the request and recent same-revision thread for evidence that work status would help. It omits the pending-work read and the project-state tool otherwise. The tool menu and definitions agree, and the decision persists across a pause. Explicit tools, named projects, grants, approval and the legacy arms retain their existing behavior. An attempted unavailable call is denied. English intent and direction cues can miss unusual wording or overselect ambiguous language.
+Previously every non-Instant conversational turn could receive pending work and a project-state tool. For unscoped controller-backed answers, PRIME now checks the request and recent same-revision thread for evidence that work status would help. It omits the pending-work read and the project-state tool otherwise. The tool menu and definitions agree, and the decision persists across a pause. The board filter preserves explicit tool routes, named projects, grants, approval and the legacy arms. The separate no-tool answer rule applies across host arms. An attempted unavailable call is denied. English intent and direction cues can miss unusual wording or overselect ambiguous language.
 
 ## Matched offline evidence
 

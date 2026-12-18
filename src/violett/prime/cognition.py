@@ -164,13 +164,54 @@ _PRODUCT = re.compile(
     r"\b(?:multiply|product of)\s+(-?\d{1,18})\s+(?:by|and)\s+(-?\d{1,18})(?!\w|[.,]\d)",
     re.IGNORECASE,
 )
+_PRODUCT_LEAD = re.compile(
+    r"(?:please\s+)?(?:(?:what(?:['’]s| is)|compute|calculate|find|give me|tell me|can you|"
+    r"could you)\s+)?(?:the\s+)?",
+    re.IGNORECASE,
+)
+_PRODUCT_END = re.compile(
+    r"[\s.!?,]*(?:(?:reply|answer|respond|return|output|give|show)"
+    r"(?:\s+(?:me|with|as|only|just|the|an?|result|number|integer|digits?|value|product|answer))+"
+    r"[.!?]?)?",
+    re.IGNORECASE,
+)
 
 
-def _product_request(request: BrainRequest) -> tuple[int, int] | None:
+def _product_request(request: BrainRequest, *, direct: bool = False) -> tuple[int, int] | None:
     match = _PRODUCT.search(request.text)
     if not match or len(re.findall(r"\d+", request.text)) != 2:
         return None
+    if direct and (
+        not _PRODUCT_LEAD.fullmatch(request.text[: match.start()].lstrip())
+        or not _PRODUCT_END.fullmatch(request.text[match.end() :].rstrip())
+    ):
+        return None
     return int(match[1]), int(match[2])
+
+
+def _direct_product(job: "Job") -> tuple[int, int] | None:
+    """Narrow the menu only for a direct question with two literal operands."""
+    if job.plan.route is not Route.ANSWER:
+        return None
+    return _product_request(job.request, direct=True)
+
+
+def product_tools(job: "Job", tools: tuple[str, ...]) -> tuple[str, ...]:
+    if "add" in tools and _direct_product(job):
+        return tuple(name for name in tools if name != "add")
+    return tools
+
+
+def product_guidance(job: "Job", tools: tuple[str, ...]) -> str:
+    product = _direct_product(job)
+    if not product or "calculate" not in tools:
+        return ""
+    if _observed_product(job, *product):
+        return "Use the verified product in the requested format."
+    return (
+        "Call calculate with operation multiply, left and right in the user's order. "
+        "Wait for the verified result before answering."
+    )
 
 
 def _observed_product(job: "Job", a: int, b: int) -> bool:
@@ -182,6 +223,25 @@ def _observed_product(job: "Job", a: int, b: int) -> bool:
         and json.loads(s.result)["result"] == a * b
         for s in job.dialogue.steps
     )
+
+
+def verify_product(job: "Job", answer: str, tools: tuple[str, ...] = ()) -> None:
+    # The cognitive controller already requires receipts for a wider range of requests.
+    product = _product_request(job.request) if job.cognition or not tools else _direct_product(job)
+    if not product:
+        return
+    if (
+        not job.cognition
+        and "calculate" not in tools
+        and not re.search(r"\d", answer)
+        and (answer.strip().casefold().rstrip(".") == "unknown" or answer.rstrip().endswith("?"))
+    ):
+        return
+    a, b = product
+    if not _observed_product(job, a, b):
+        raise ActionError("missing_calculation")
+    if not re.search(rf"(?<![.\d-]){a * b}(?!\d|\.\d)", answer):
+        raise ActionError("unverified_calculation")
 
 
 def _observed_cost(job: "Job", key: str) -> bool:
@@ -276,13 +336,7 @@ class CognitiveController:
     @staticmethod
     def verify(job: "Job", answer: str) -> None:
         _verify_prices(job, answer)
-        product = _product_request(job.request)
-        if product:
-            a, b = product
-            if not _observed_product(job, a, b):
-                raise ActionError("missing_calculation")
-            if not re.search(rf"(?<![.\d-]){a * b}(?!\d|\.\d)", answer):
-                raise ActionError("unverified_calculation")
+        verify_product(job, answer)
 
     @staticmethod
     def repair(job: "Job", code: str) -> bool:

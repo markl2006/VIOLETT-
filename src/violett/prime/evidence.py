@@ -5,6 +5,7 @@ import re
 from decimal import Decimal
 
 from .actions import ActionError, ActionGateway
+from .cognition import verify_product
 from .dialogue import Step
 from .work import Job
 
@@ -136,7 +137,9 @@ def _check_percentage(text: str, expected: Decimal) -> None:
         raise ActionError("unverified_calculation")
 
 
-def check_answer(job: Job, gateway: ActionGateway, text: str) -> None:
+def check_answer(
+    job: Job, gateway: ActionGateway, text: str, *, tools: tuple[str, ...] = ()
+) -> None:
     steps = job.dialogue.steps
     if steps and steps[-1].error:
         raise ActionError(steps[-1].error)
@@ -145,6 +148,8 @@ def check_answer(job: Job, gateway: ActionGateway, text: str) -> None:
         if claim[1].lower() not in receipts:
             raise ActionError("unverified_action")
 
+    if not job.cognition:
+        verify_product(job, text, tools)
     last = _last_calculation(job)
     if last and last.call.arguments.get("operation") == "percent_change":
         _check_inputs(job, last)

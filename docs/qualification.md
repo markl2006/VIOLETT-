@@ -59,7 +59,7 @@ The [injected comparison](../tests/test_diagnostics.py) completed 49/49 turns ac
 
 The default `--suite baseline` retains the seven historical questions, arm names, grading thresholds, 49 turns per block and prompt hash `15834e96b196506950ecd0b36ba8a7787d80a195e983485e58f574f51c1c618d`. The schedule seed controls arm order. Ollama sampling and cache state may vary. The reports do not imply repeatable model draws. For a code comparison, keep the same approved server, digest, hardware, settings, sampler and a quiet host. Save the Git commit alongside each private file. Never mix a one-block run with a three-block run.
 
-In PowerShell, use the validated PC and approved digest from the [Windows runbook](windows-ollama.md). The commands below select the review branch before merge. After merge, use `git switch main` followed by `git pull --ff-only origin main` instead of the detached checkout. Preserve local work before switching. Do not use a digest inferred from a model tag.
+In PowerShell, use the validated PC and approved digest from the [Windows runbook](windows-ollama.md). The commands below select the review branch before merge. Enter the approved digest separately before pasting the run block. An empty prompt gives the CLI no digest argument. If copying from rich text, use the code block copy control to preserve underscores and avoid URL markup. After merge, use `git switch main` followed by `git pull --ff-only origin main` instead of the detached checkout. Preserve local work before switching. Do not use a digest inferred from a model tag.
 
 ```powershell
 Set-Location -LiteralPath (Join-Path $HOME 'VIOLETT')
@@ -69,7 +69,7 @@ git switch --detach origin/codex/cognitive-v11
 if ($LASTEXITCODE -ne 0) { throw 'Checkout failed' }
 git log -1 --oneline
 $env:PYTHONPATH = 'src'
-$env:VIOLETT_OLLAMA_URL = 'http://127.0.0.1:11434'
+$env:VIOLETT_OLLAMA_URL = ('http' + '://' + '127.0.0.1' + ':11434')
 $env:VIOLETT_OLLAMA_MODEL = 'qwen3.5:9b'
 $env:VIOLETT_OLLAMA_CONTEXT = '8192'
 if (-not $approved) { $approved = Read-Host 'Previously approved full SHA-256 digest' }
@@ -85,9 +85,10 @@ function Invoke-ViolettTrial([string]$Suite, [int]$Blocks, [int]$Seed = 313) {
     $out = Join-Path $env:TEMP ("violett-$revision-$Suite-" + [guid]::NewGuid() + '.json')
     $raw = uv run --offline --frozen --python 3.11 python -m benchmarks.qualification --live --digest $approved --quantization Q4_K_M --suite $Suite --seed $Seed --repeats $Blocks
     $exitCode = $LASTEXITCODE
-    $raw | Set-Content -LiteralPath $out -Encoding utf8
+    if (-not $raw) { throw "No benchmark output. Exit $exitCode" }
+    $r = $raw | ConvertFrom-Json -ErrorAction Stop
+    $raw | Set-Content -LiteralPath $out -Encoding utf8 -ErrorAction Stop
     Write-Host $out
-    $r = $raw | ConvertFrom-Json
     if ($r.scope -ne 'live' -or $r.platform -ne 'win32' -or $r.complete -ne $true) {
         throw "Incomplete trial $($r.error)"
     }

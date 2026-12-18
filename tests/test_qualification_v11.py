@@ -11,7 +11,7 @@ from benchmarks.qualification_compare import compare
 from benchmarks.qualification_review import blind
 from benchmarks.qualification_trace import Trace
 from violett.prime.routing import Inference, ModelError
-from violett.prime.types import Budget, Intent, Message, Sensitivity
+from violett.prime.types import BrainResponse, Budget, Intent, Message, Sensitivity, Status
 
 
 class Eager(Comparison):
@@ -180,6 +180,25 @@ class Trials(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sample["sampled_resources"]["min_available_ram_bytes"], 19 << 30)
         self.assertNotIn("Pepper", json.dumps(result))
 
+    def test_recall_failure_signatures_do_not_disclose_or_regrade_the_answer(self):
+        lab = Heldout()
+        trace = Trace(lab.provider, task="recall", change=None, confirmed=True)
+        for text, flag in (
+            ("UNKNOWN", "abstained"),
+            ("Pier 8", "number_as_digit"),
+            ("Eight", "number_only"),
+            ("Pier three", "obsolete_answer"),
+        ):
+            reply = BrainResponse("", Status.SUCCEEDED, text, ("Prime/current.md",))
+            row = trace.outcome(
+                reply, None, {"recall": False, "incorrect_claim": text == "Pier three"}
+            )
+            self.assertTrue(row[flag])
+            self.assertFalse(row["expected_phrase_present"])
+            self.assertEqual(row["failure_category"], "recall_mismatch")
+            self.assertNotIn(text, json.dumps(row))
+        self.assertFalse(lab.calls)
+
     async def test_historical_format_miss_is_distinct_from_missing_retrieval(self):
         lab = Heldout()
         result = await qualify(lab.provider, DIGEST, live=True, sample=lab.sample, memory=ram)
@@ -207,6 +226,8 @@ class Trials(unittest.IsolatedAsyncioTestCase):
                 compare(original, {**result, **change})
         for r in result["rows"]:
             trace = r["diagnostics"]
+            if r["task"] == "product" and r["arm"] != "bare":
+                self.assertTrue(trace["verified_product"])
             if r["task"] == "multistep" and r["arm"] != "bare":
                 self.assertTrue(r["tool_selection"])
                 self.assertTrue(r["source_grounded"])

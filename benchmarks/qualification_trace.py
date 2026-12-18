@@ -9,6 +9,7 @@ from violett.prime.routing import Inference, ModelError
 from violett.prime.types import BrainResponse, Budget, Finish, Status, ToolCall
 from violett.prime.work import Job
 
+from .cases import calculate
 from .diagnostics_tools import THROUGHPUT, Change, ToolDiagnostics
 from .local_models import Row, verified_change
 from .qualification_holdout import ATTENDANCE
@@ -71,7 +72,21 @@ class Trace(ToolDiagnostics):
             trace["superseded_in_prompt"] = self.superseded
             trace["source_attributed"] = source in reply.sources
             expected = text.removeprefix("Recital room is ").rstrip(".").casefold()
-            trace["expected_phrase_present"] = expected in reply.text.casefold()
+            answer = reply.text.casefold().strip().removesuffix(".")
+            trace["expected_phrase_present"] = expected in answer
+            trace["abstained"] = answer == "unknown"
+            if self.task == "recall":
+                trace["number_as_digit"] = answer.split("[", 1)[0].strip().removesuffix(".") in (
+                    "pier 8",
+                    "8",
+                )
+                trace["number_only"] = answer == "eight"
+                trace["obsolete_answer"] = bool(scores.get("incorrect_claim"))
+        if self.task == "product" and job:
+            trace["verified_product"] = any(
+                step.call == calculate("multiply", 23, 7) and step.result and not step.error
+                for step in job.dialogue.steps
+            )
         if self.task == "unconfirmed":
             trace["inferred_in_prompt"] = self.inferred
             trace["draft_in_prompt"] = self.draft
