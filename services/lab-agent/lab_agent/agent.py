@@ -211,11 +211,24 @@ class Agent:
         )
 
     def _finish(
-        self, run: Run, status: Status, error: str | None, report: str | None = None
+        self,
+        run: Run,
+        status: Status,
+        error: str | None,
+        report: str | None = None,
+        outcomes: Row | None = None,
     ) -> None:
         with self.db:
             run.update(status=status, error=error)
-            self._append(run, "run_completed", {"status": status, "error": error})
+            # Retain the v1 terminal spelling for already paired Phase B clients.
+            final = {
+                "status": status,
+                "error": error,
+                "execution_status": "completed" if status == "succeeded" else status,
+            }
+            if outcomes is not None and status == "succeeded":
+                final["outcomes"] = outcomes
+            self._append(run, "run_completed", final)
             self.db.execute("UPDATE runs SET report=? WHERE id=?", (report, run["id"]))
 
     def sample_ready(self, sample: Sample) -> None:
@@ -275,13 +288,27 @@ class Agent:
             return run
 
     def _execute(self, name: str, settings: Settings) -> None:
+        evidence = set()
+        trials = []
+        fields = ("arm", "task", "repeat", "status", "error", "elapsed_ns")
+
         def emit(kind: str, data: Row) -> None:
             require(kind in EVENT_KINDS and type(data) is dict, "invalid_event")
             check_artifact(data, settings.configuration == "heldout")
             with self.lock, self.db:
                 self._append(self._run(name), kind, data)
+                if settings.suite == "qualification":
+                    if kind == "task_completed" and data.get("scored") is True:
+                        trials.append(tuple(data.get(k) for k in fields))
+                    elif kind in ("generation_completed", "environment_validated") or (
+                        kind == "model_identity"
+                        and data.get("digest") == self.config.digest
+                        and data.get("tag") == settings.model
+                        and data.get("context") == settings.context
+                    ):
+                        evidence.add(kind)
 
-        report = error = None
+        report = error = outcomes = None
         status: Status = "failed"
         try:
             result = self.runner(self.config, settings, emit, self.stop)
@@ -298,9 +325,11 @@ class Agent:
                 if settings.suite == "diagnostic":
                     good = result["ok"] is True
                 else:
-                    good = result["complete"] is True and all(
-                        row["status"] == "succeeded" for row in result["rows"]
-                    )
+                    good = result["complete"] is True
+                    if good:
+                        from .qualification import completed_outcomes
+
+                        outcomes = completed_outcomes(result, settings)
                 if good:
                     model = result["checks"]["model"]
                     require(
@@ -312,10 +341,20 @@ class Agent:
                         "invalid_model",
                     )
             report = payload
+            if outcomes is not None:
+                require(
+                    {"model_identity", "environment_validated", "generation_completed"} <= evidence
+                    and trials == [tuple(row[k] for k in fields) for row in result["rows"]],
+                    "invalid_trace",
+                )
             if good:
                 status = "succeeded"
             else:
-                error = result.get("error") or "benchmark_failed"
+                error = result.get("error") or (
+                    "incomplete_schedule"
+                    if settings.suite == "qualification"
+                    else "benchmark_failed"
+                )
         except Fault as exc:
             error = exc.code
         except Exception:  # noqa: BLE001 - exception text can contain local paths or model output
@@ -323,7 +362,7 @@ class Agent:
         with self.lock:
             if self.stop.is_set():
                 status, report, error = "cancelled", None, None
-            self._finish(self._run(name), status, error, report)
+            self._finish(self._run(name), status, error, report, outcomes)
 
     def cancel(self, name: str) -> Run:
         with self.lock, self.db:

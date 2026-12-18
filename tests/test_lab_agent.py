@@ -1,5 +1,6 @@
 """Loopback contract and journal tests. No actual machine, model or tailnet traffic."""
 
+import asyncio
 import concurrent.futures
 import http.client
 import json
@@ -10,6 +11,11 @@ import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+from test_diagnostics import DIGEST, Comparison, ram
+
+from benchmarks.lab_trace import capture
+from benchmarks.qualification import qualify
 
 SERVICE = Path(__file__).resolve().parents[1] / "services/lab-agent"
 with patch.object(sys, "path", [str(SERVICE), *sys.path]):
@@ -45,6 +51,24 @@ def request(name=ID, **changes):
         "repeats": 1,
     }
     return {"id": name, "settings": {**settings, **changes}}
+
+
+class MixedPerformance(Comparison):
+    """Four output limits and four unsupported answers across seven arms."""
+
+    def __init__(self):
+        super().__init__()
+        self.remaining = {"AZURE": 4, "flight": 4}
+
+    def handle(self, request):
+        self.fault = ""
+        if request.url.path == "/api/chat":
+            question = json.loads(request.content)["messages"][-1]["content"]
+            for marker in self.remaining:
+                if self.remaining[marker] and marker in question:
+                    self.remaining[marker] -= 1
+                    self.fault = "quality"
+        return super().handle(request)
 
 
 class AgentTests(unittest.TestCase):
@@ -95,8 +119,8 @@ class AgentTests(unittest.TestCase):
         finally:
             connection.close()
 
-    def wait(self):
-        self.agent.worker.join(5)
+    def wait(self, timeout=5):
+        self.agent.worker.join(timeout)
         self.assertFalse(self.agent.worker.is_alive())
 
     def test_auth_required_for_every_action_and_private_serve_only(self):
@@ -228,6 +252,106 @@ class AgentTests(unittest.TestCase):
             self.assertEqual(fresh.events(ID, 2)["events"][0]["data"]["error"], "agent_restarted")
             self.assertEqual(fresh.events(ID, 3)["events"], [])
             self.assertIsNone(fresh.worker)
+
+    def test_completed_qualification_preserves_mixed_outcomes_after_restart(self):
+        self.api("runs", request())
+        self.wait()
+        fixture = MixedPerformance()
+        events = []
+        with capture(lambda kind, data: events.append((kind, data))):
+            report = asyncio.run(
+                qualify(fixture.provider, DIGEST, live=True, sample=fixture.sample, memory=ram)
+            )
+        self.assertEqual(report["scope"], "injected")
+        self.assertTrue(report["complete"], report.get("error"))
+        # Stub Windows and the approved model only inside the isolated HTTP test.
+        report.update(scope="live", platform="win32")
+        report["checks"]["model"].update(tag=CONFIG.model, digest=CONFIG.digest)
+        report = json.loads(json.dumps(report))
+
+        def replay(config, settings, emit, stop):
+            # Bound durable writes on Windows. The native contract test streams every event.
+            first = next(d for k, d in events if k == "generation_completed")
+            for kind, data in events:
+                if kind == "model_identity":
+                    emit(kind, {**data, "tag": config.model, "digest": config.digest})
+                elif kind in ("environment_validated", "task_completed") or data is first:
+                    emit(kind, data)
+            return report
+
+        self.agent.runner = replay
+        name = "2" * 32
+        launch = request(name, suite="qualification")
+        self.api("runs", launch)
+        self.wait(timeout=30)
+        result = self.api(f"runs/{name}/result")
+        self.assertEqual(result["run"]["status"], "succeeded", result["run"]["error"])
+        self.assertIsNone(result["run"]["error"])
+        self.assertEqual(result["report"], report)
+        cursor = result["run"]["last_seq"] - 1
+        final = self.api(f"runs/{name}/events?after={cursor}")["events"][0]
+        self.assertEqual(final["data"]["execution_status"], "completed")
+        self.assertEqual(
+            final["data"]["outcomes"],
+            {
+                "scheduled": 49,
+                "captured": 49,
+                "runtime_successes": 45,
+                "runtime_failures": 4,
+                "evaluation_misses": 4,
+            },
+        )
+        with AgentContext(self.db) as fresh:
+            fresh.authenticate("Bearer " + self.token)
+            self.assertEqual(fresh.start(launch), result["run"])
+            self.assertEqual(fresh.result(name)["report"], report)
+            self.assertEqual(fresh.events(name, cursor)["events"], [final])
+            self.assertIsNone(fresh.worker)
+
+    def test_unfinished_or_inconsistent_qualification_cannot_complete(self):
+        self.api("runs", request())
+        self.wait()
+        source = (SERVICE.parents[1] / "apps/lab/fixtures/baseline-v11.json").read_bytes()
+        for index, (change, error) in enumerate(
+            [
+                (
+                    lambda r: r.update(complete=False, error="ollama_unreachable"),
+                    "ollama_unreachable",
+                ),
+                (lambda r: r.update(complete=False), "incomplete_schedule"),
+                (lambda r: None, "invalid_trace"),
+                (lambda r: r.update(seed=0), "invalid_schedule"),
+                (lambda r: r["rows"].pop(), "invalid_schedule"),
+                (lambda r: r["rows"].__setitem__(0, r["rows"][1]), "invalid_qualification"),
+                (lambda r: r["summary"]["full"].update(succeeded=1), "invalid_summary"),
+                (lambda r: r["checks"]["model"].update(digest="0" * 64), "invalid_model"),
+                (
+                    lambda r: r["checks"]["resident"]["provider"].update(placement="cpu"),
+                    "cpu_offload",
+                ),
+                (lambda r: r["interruption"][0].update(cancelled=False), "invalid_interruption"),
+            ],
+            2,
+        ):
+            with self.subTest(error=error):
+                report = json.loads(source)
+                report.update(scope="live", platform="win32")
+                report["checks"]["model"].update(tag=CONFIG.model, digest=CONFIG.digest)
+                change(report)
+                self.agent.runner = lambda *_, result=report: result
+                name = f"{index:032x}"
+                self.api("runs", request(name, suite="qualification"))
+                self.wait()
+                result = self.api(f"runs/{name}/result")
+                self.assertEqual(result["run"]["status"], "failed")
+                self.assertEqual(result["run"]["error"], error)
+                self.assertEqual(
+                    result["report"],
+                    None if report["complete"] and error != "invalid_trace" else report,
+                )
+                final = self.api(f"runs/{name}/events?after=1")["events"][0]
+                self.assertEqual(final["data"]["execution_status"], "failed")
+                self.assertNotIn("outcomes", final["data"])
 
     def test_diagnostic_required_for_specific_digest_and_checkout(self):
         self.api("runs", request())

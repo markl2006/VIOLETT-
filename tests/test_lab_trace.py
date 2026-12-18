@@ -197,6 +197,48 @@ class Trace(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sum(t["correct"] is True for t in completed), 35)
         self.assertEqual(sum(t["correct"] is None for t in completed), 14)
 
+    async def test_main_trial_telemetry_matches_rounds_and_hardware_checkpoints(self):
+        for fault in ("", "quality"):
+            self.events.clear()
+            report = await self.comparison(Comparison(fault))
+            self.assertTrue(report["complete"])
+            turns = self.select("task_completed", scored=True)
+            self.assertEqual(len(turns), 49)
+            for row, turn in zip(report["rows"], turns, strict=True):
+                coords = {k: row[k] for k in ("arm", "task", "repeat")}
+                for key in (*coords, "status", "elapsed_ns", "first_visible_ns", "first_token_ns"):
+                    self.assertEqual(row[key], turn[key])
+                rounds = self.select("generation_completed", **coords)
+                self.assertEqual(len(rounds), len(row["rounds"]))
+                for key in ("input_tokens", "output_tokens"):
+                    values = [r[key] for r in row["rounds"]]
+                    self.assertEqual([e[key] for e in rounds], values)
+                    known = (
+                        values and len(values) == len(row["input_bounds"]) and None not in values
+                    )
+                    self.assertEqual(turn[key], sum(values) if known else None)
+                if turn["input_tokens"] is None or turn["output_tokens"] is None:
+                    self.assertIsNone(turn["total_tokens"])
+                    self.assertIsNone(turn["peak_context_tokens"])
+                    self.assertIsNone(row["max_context_fraction"])
+                else:
+                    totals = [r["input_tokens"] + r["output_tokens"] for r in rounds]
+                    self.assertEqual(turn["total_tokens"], sum(totals))
+                    self.assertEqual(turn["peak_context_tokens"], max(totals))
+                    self.assertEqual(row["max_context_fraction"], max(totals) / 8192)
+                self.assertEqual(turn["tool_calls"], len(self.select("tool_executed", **coords)))
+                self.assertEqual(
+                    row["verified_calls"],
+                    [e["name"] for e in self.select("tool_verified", verified=True, **coords)],
+                )
+                before, after = self.select("resources", **coords)
+                for label, event in (("before", before), ("after", after)):
+                    self.assertEqual(event["gpu"], row[label]["gpu"])
+                    self.assertEqual(event["provider"], row[label]["provider"])
+                    self.assertEqual(event["provider"]["context_length"], 8192)
+                    self.assertEqual(event["gpu"]["utilization_pct"], 17)
+                    self.assertEqual(event["gpu"]["total_mib"] - event["gpu"]["free_mib"], 5752)
+
     async def test_heldout_restricts_even_warmup_and_retains_independent_checks(self):
         report = await self.comparison(Heldout(), "heldout")
         self.assertTrue(report["complete"])

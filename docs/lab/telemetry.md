@@ -75,6 +75,24 @@ failure. This classification alone cannot prove the underlying cause.
   no separate token attribution here for planning instructions, verification,
   retrieved memory, tool results or internal reasoning. Keep byte counts separate.
 
+## Checking one qualification
+
+Use main trials only (`task_completed` with `scored=true`). Match arm, repeat
+and task to the JSON rows in order. Compare status, error and elapsed nanoseconds.
+For the dashboard median, sort successful elapsed times, average the middle
+pair when needed and divide by 1,000,000 for milliseconds. Correct answers use
+only rows with an explicit `answer_correct` grade. Evaluation misses count a
+successful turn once across all applicable checks, including unsupported claims.
+
+For each task, compare completed generations with attempted rounds. Sum supplied
+input and output counts separately, then check the maximum single-round sum
+divided by the configured window against `max_context_fraction`. Missing usage
+can make the total and peak unknown. Count actual `tool_executed` events separately
+from `tool_verified` events with `verified=true`. The latter match `verified_calls`.
+Compare both `resources` checkpoints with each row's GPU and provider snapshots.
+Device use is total minus free MiB. Ollama model allocation is in bytes. A missing
+utilization reading stays unknown. A measured zero is a real sample.
+
 ## Comparing configurations
 
 In Experiments the measured efficiency table uses captured main trials for each

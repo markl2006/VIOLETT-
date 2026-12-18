@@ -2,12 +2,14 @@
 
 import asyncio
 
+from lab_agent import Agent, Config, Server
+from test_diagnostics import DIGEST, MODEL, Fixture, ram
+from test_lab_agent import MixedPerformance
+from test_qualification_v11 import Heldout
+
 from benchmarks.diagnostics import diagnose
 from benchmarks.lab_trace import capture
 from benchmarks.qualification import qualify
-from lab_agent import Agent, Config, Server
-from test_diagnostics import Comparison, DIGEST, Fixture, MODEL, ram
-from test_qualification_v11 import Heldout
 
 
 def fixture(config, settings, emit, stop):
@@ -19,15 +21,27 @@ def fixture(config, settings, emit, stop):
     with capture(emit):
         if settings.suite == "diagnostic":
             driver = Fixture()
-            report = asyncio.run(diagnose(
-                driver.provider, DIGEST, live=True, sample=driver.sample, tool_diagnostics=True,
-            ))
+            report = asyncio.run(
+                diagnose(
+                    driver.provider,
+                    DIGEST,
+                    live=True,
+                    sample=driver.sample,
+                    tool_diagnostics=True,
+                )
+            )
         else:
-            driver = Heldout() if settings.configuration == "heldout" else Comparison()
-            report = asyncio.run(qualify(
-                driver.provider, DIGEST, live=True, sample=driver.sample, memory=ram,
-                suite=settings.configuration,
-            ))
+            driver = Heldout() if settings.configuration == "heldout" else MixedPerformance()
+            report = asyncio.run(
+                qualify(
+                    driver.provider,
+                    DIGEST,
+                    live=True,
+                    sample=driver.sample,
+                    memory=ram,
+                    suite=settings.configuration,
+                )
+            )
     assert report["scope"] == "injected"
     # Stub only the two Windows wire fields in this isolated contract test.
     # The fixture never writes a benchmark file or touches real agent state.

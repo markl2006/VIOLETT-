@@ -46,6 +46,16 @@ export function Mark({ value }: { value: Outcome }) {
   )
 }
 
+export function ExecutionStatus({ status }: { status: string }) {
+  const tone =
+    status === 'running' || status === 'cancelling' || status === 'syncing'
+      ? 'review'
+      : status === 'succeeded' || status === 'completed'
+        ? 'good'
+        : 'warn'
+  return <span className={'chip ' + tone}>{status === 'completed' ? 'Completed' : status}</span>
+}
+
 export function Status({ complete }: { complete: boolean }) {
   return (
     <span className={'chip ' + (complete ? 'good' : 'warn')}>

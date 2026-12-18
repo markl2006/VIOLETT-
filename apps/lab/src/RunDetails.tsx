@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import type { Report } from './report'
-import type { Selection } from './library'
+import type { Entry, Selection } from './library'
 import { duration, Facts, fmt, Modal, Notice, platform, RecordView } from './shared'
 
 export function RunDetails({
   selection: { report, id, remote },
+  entry,
   close,
 }: {
+  entry?: Entry
   selection: Selection & { report: Report }
   close: () => void
 }) {
@@ -25,6 +27,19 @@ export function RunDetails({
       {page === 'Metadata' && (
         <>
           <Notice report={report} />
+          {remote && (
+            <Facts
+              items={[
+                ['Run ID', <code>{remote.run.id}</code>],
+                ['Execution', entry?.status ?? remote.run.status],
+                ['Original agent status', [remote.run.status, remote.run.error].filter(Boolean).join(' · ')],
+                ['Events saved', remote.events.length],
+                ['Experiment name', entry?.metadata?.name || '—'],
+                ['Cognitive engine version', entry?.metadata?.engine || '—'],
+                ['Notes', entry?.metadata?.notes || '—'],
+              ]}
+            />
+          )}
           <Facts
             items={[
               ['Local report ID', <code>{id}</code>],

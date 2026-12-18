@@ -318,3 +318,59 @@ it('uses all attempts for per-pass costs and withholds missing usage and unsuppo
   expect(summarize([row, { ...row, total_tokens: null }])['Tokens / pass']).toBe('—')
   expect(summarize([{ ...row, correct: null }])['Passes / 1k tokens']).toBe('—')
 })
+
+it('reopens a mixed Phase B schedule with separate execution, runtime and evaluation results', async () => {
+  const metadata = { ...emptyMetadata, name: 'Baseline 49', engine: 'V1.1', notes: 'Review all exceptions' }
+  const archived = { ...entry, suite: 'baseline', status: 'completed', attempts: 49, metadata }
+  const original = {
+    ...run,
+    settings: { ...settings, suite: 'qualification' },
+    status: 'failed',
+    error: 'benchmark_failed',
+  }
+  const report = {
+    ...example.report,
+    rows: example.report.rows.map((row, index) =>
+      index < 4
+        ? { ...row, status: 'failed', error: 'output_limit' }
+        : index < 8
+          ? { ...row, tool_selection: false }
+          : row,
+    ),
+  }
+  const terminal = {
+    seq: 2,
+    utc,
+    kind: 'run_completed',
+    data: { status: original.status, error: original.error },
+  }
+  invoke.mockImplementation(async (cmd) => {
+    if (cmd === 'agent_health') return { ...health, latest: original, synced: true }
+    if (cmd === 'list_reports') return [archived]
+    if (cmd === 'load_report')
+      return { id, report, remote: { run: original, report, events: [events[0], terminal] } }
+  })
+  render(<App />)
+  await screen.findByText('Completed')
+  expect(screen.getByText('49 / 49 tasks captured')).toBeTruthy()
+  expect(screen.getByText('4 runtime failures')).toBeTruthy()
+  expect(screen.getByText('4 evaluation misses')).toBeTruthy()
+  expect(screen.getByText('45').textContent).toContain('45 / 49')
+  click('Run details')
+  const modal = within(screen.getByRole('dialog'))
+  for (const value of [metadata.name, metadata.notes, metadata.engine, run.commit, run.id])
+    expect(modal.getByText(value)).toBeTruthy()
+  fireEvent.click(modal.getByRole('button', { name: 'Close' }))
+  click('History')
+  change('statuses', 'completed')
+  change('Search experiments', metadata.notes)
+  expect(screen.getByText('Completed')).toBeTruthy()
+  click('Tests')
+  expect(screen.getByText('Completed')).toBeTruthy()
+  expect(screen.queryByText(/benchmark_failed/)).toBeNull()
+  click(/Task inspector/)
+  click('Full event log')
+  expect(screen.getByText(/Execution completed/)).toBeTruthy()
+  expect(screen.getByText('benchmark_failed')).toBeTruthy()
+  expect(invoke.mock.calls.some(([cmd]) => cmd === 'start_run' || cmd === 'save_metadata')).toBe(false)
+})

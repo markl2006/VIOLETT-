@@ -168,7 +168,8 @@ impl Archive {
     }
 
     pub fn list(&self) -> Result<Vec<Entry>> {
-        self.0
+        let mut entries: Vec<Entry> = self
+            .0
             .prepare(
                 "SELECT r.id, utc, model, scope, complete, attempts, imported_at, suite,
                         a.fields, x.remote_id, x.revision, x.status,
@@ -213,7 +214,28 @@ impl Archive {
                     })?
                     .collect()
             })
-            .map_err(|_| STORAGE_ERROR)
+            .map_err(|_| STORAGE_ERROR)?;
+        for entry in &mut entries {
+            if entry.remote_id.is_none()
+                || !entry.complete
+                || !matches!(entry.suite.as_deref(), Some("baseline" | "heldout"))
+            {
+                continue;
+            }
+            // Revalidate only legacy candidates, including the stored hash. A damaged
+            // report must neither gain a completed badge nor hide unrelated history.
+            if entry.status == "succeeded"
+                || (entry.status == "failed"
+                    && self
+                        .load(&entry.id)
+                        .ok()
+                        .and_then(|item| item.remote)
+                        .is_some_and(|r| r.legacy_completion()))
+            {
+                entry.status = "completed".into();
+            }
+        }
+        Ok(entries)
     }
 
     pub fn load(&self, id: &str) -> Result<Imported> {

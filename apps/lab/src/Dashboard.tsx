@@ -21,7 +21,18 @@ import {
   type Report,
   type Row,
 } from './report'
-import { date, duration, fmt, Mark, Notice, outcomeLabels, platform, Select, Status } from './shared'
+import {
+  date,
+  ExecutionStatus,
+  duration,
+  fmt,
+  Mark,
+  Notice,
+  outcomeLabels,
+  platform,
+  Select,
+  Status,
+} from './shared'
 
 type Props = { report: Report; inspect: (index: number) => void }
 type Metric = 'elapsed_ns' | 'first_visible_ns' | 'first_token_ns'
@@ -249,9 +260,15 @@ export function TaskMatrix({ report, inspect }: Props) {
   )
 }
 
-export function Dashboard({ report, inspect, details }: Props & { details: () => void }) {
+export function Dashboard({
+  report,
+  inspect,
+  details,
+  execution,
+}: Props & { details: () => void; execution?: string }) {
   const { rows, checks } = report
   const success = rows.filter((row) => row.status === 'succeeded')
+  const misses = rows.filter((row) => ['miss', 'unsupported'].includes(outcome(row))).length
   const graded = rows.filter((row) => row.answer_correct != null)
   const calls = rows.reduce((sum, r) => sum + r.verified_calls.length, 0)
   const stats = [
@@ -281,7 +298,7 @@ export function Dashboard({ report, inspect, details }: Props & { details: () =>
     <div className="page">
       <div className="title">
         <h1>{report.suite === 'heldout' ? 'Held-out qualification' : 'Cognitive qualification'}</h1>
-        <Status complete={report.complete} />
+        {execution ? <ExecutionStatus status={execution} /> : <Status complete={report.complete} />}
       </div>
       <div className="subtitle">
         <span>
@@ -310,6 +327,15 @@ export function Dashboard({ report, inspect, details }: Props & { details: () =>
         </div>
       ) : (
         <>
+          {report.scheduled != null && (
+            <div className="subtitle">
+              <span>
+                {rows.length} / {report.scheduled} tasks captured
+              </span>
+              <span>{rows.length - success.length} runtime failures</span>
+              <span title="Includes unsupported answers on successful turns">{misses} evaluation misses</span>
+            </div>
+          )}
           <section className="stats">
             {stats.map(({ Icon, label, value, total, hint }) => (
               <div className="panel stat" key={label} title={hint}>

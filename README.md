@@ -6,7 +6,8 @@
 configurations and inspect qualification reports. The optional [Windows agent](docs/lab/setup-windows.md)
 runs compatibility, hardware diagnostics and qualification against a reviewed checkout.
 Lab can follow events and save results on the Mac. The example uses injected data.
-**End-to-end validation on the owner's RTX 5080 is pending.** See the
+The owner verified a Phase B diagnostic and a 49-turn qualification on the RTX 5080.
+The B.1 completion fix still requires a live rerun with the updated agent. See the
 [architecture](docs/lab/architecture.md), [security boundaries](docs/lab/security.md)
 and [acceptance checks](docs/lab/testing.md).
 

@@ -37,6 +37,29 @@ Offline import, inspection and comparisons work without a workstation.
    automatic reimport. Export writes the benchmark report or the available run
    envelope if the worker stopped before producing one.
 
+## Execution and performance
+
+The Windows [qualification validator](../../services/lab-agent/lab_agent/qualification.py)
+checks the requested schedule, prompt hash, unique trials, warmup, RTX placement,
+memory, interruption probes and recomputed summaries. The scheduler also matches
+journaled main turns to the report in order, checks model and environment evidence
+and commits the final event and report together. Failed, blocked or cancelled
+individual turns remain observations. An operator cancellation stops the experiment.
+The existing diagnostic prerequisite and compatibility exit checks are unchanged.
+
+The Mac validates the report, event order and new counters before archiving.
+History derives **Completed** from successful remote qualifications. For older
+`failed` / `benchmark_failed` records it reopens and verifies the hashed artifact,
+requires a complete mixed schedule, matching live and placement evidence,
+successful interruption probes and matching task events. The original status
+remains in Run details and the event log. Other failures stay failed. No history
+rewrite, new schema or change to offline imports is required.
+
+The experiment name, engine version and notes are local annotations. The agent
+supplies the Git revision and approved model identity. Neither editing annotations
+nor replaying a run can replace those values. The application reads the same
+archive on restart, even when the agent is offline.
+
 ## Existing contracts
 
 - [Qualification](../../benchmarks/qualification.py) emits one JSON object. Its
