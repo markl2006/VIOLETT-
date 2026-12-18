@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ArrowLeftRight, CircleAlert } from 'lucide-react'
 import { entryName, suiteName } from './HistoryView'
 import { TaskChanges } from './TaskChanges'
-import { compare, type Metric, type Sample } from './comparison'
+import { compare, unnecessaryCalls, type Metric, type Sample } from './comparison'
 import { type Entry, type Selection } from './library'
 import { armLabels, type Arm } from './report'
 import { date, Facts, fmt, platform, Select } from './shared'
@@ -230,7 +230,12 @@ function Analysis({
       ) : (
         <>
           {result.comparable && <PairedChart metrics={result.metrics} />}
-          <Metrics metrics={result.metrics} />
+          <Metrics
+            metrics={[
+              ...result.metrics,
+              unnecessaryCalls(result, baseline.remote?.events, candidate.remote?.events),
+            ]}
+          />
         </>
       )}
     </>

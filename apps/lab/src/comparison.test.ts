@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import baseline from '../fixtures/baseline-v11.json'
 import historical from '../fixtures/qualification.json'
-import { compare, type Comparison } from './comparison'
+import { compare, unnecessaryCalls, type Comparison } from './comparison'
+import type { Observation } from './agent'
 import type { Arm, Report, Task } from './report'
 
 // Isolate the comparison layer after native projection. Changes to individual
@@ -14,6 +15,51 @@ const measure = (result: Comparison, id: string) => result.metrics.find((m) => m
 const turn = (result: Comparison, key: string) => result.tasks.find((r) => r.key === key)!
 
 describe('matched evidence', () => {
+  it('counts actual unnecessary invocations only with full and consistent dispatch evidence', () => {
+    const a = copy()
+    const result = compare(a, a, 'full')
+    function trace(extra: boolean) {
+      const events: Observation[] = []
+      for (const r of a.rows.filter((row) => row.arm === 'full')) {
+        const data = { arm: r.arm, repeat: r.repeat, task: r.task, scored: true }
+        const unnecessary = extra && r.task === 'instruction' ? 1 : 0
+        const count = r.verified_calls.length + unnecessary
+        for (let i = 0; i < count; i++)
+          events.push({ kind: 'tool_executed', data, seq: events.length + 1, utc: r.utc })
+        events.push({
+          kind: 'task_completed',
+          seq: events.length + 1,
+          utc: r.utc,
+          data: {
+            ...data,
+            status: r.status,
+            elapsed_ns: r.elapsed_ns,
+            tool_calls: count,
+            unnecessary_calls: unnecessary,
+          },
+        })
+      }
+      return events
+    }
+    const before = trace(false)
+    const after = trace(true)
+    expect(unnecessaryCalls(result, before, after)).toMatchObject({
+      baseline: { hits: 0, n: 3 },
+      candidate: { hits: 1, n: 4 },
+      paired: 7,
+      delta: 25,
+    })
+    expect(unnecessaryCalls(result, undefined, after).delta).toBeNull()
+    expect(unnecessaryCalls(result, before, after.slice(1)).candidate.value).toBeNull()
+    expect(
+      unnecessaryCalls(
+        result,
+        before,
+        after.filter((e) => e.kind !== 'tool_executed'),
+      ).delta,
+    ).toBeNull()
+  })
+
   it('keeps eligible denominators, human review and unchanged checks distinct', () => {
     const a = copy()
     const b = copy()

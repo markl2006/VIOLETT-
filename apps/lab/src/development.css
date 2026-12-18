@@ -14,6 +14,7 @@
 .revision h3 { margin: 20px 0 7px; }
 .revision .bar { border-top: 1px solid var(--edge); padding: 8px 0; color: var(--body); }
 .revision .bar > :last-child { white-space: nowrap; }
+.file-counts { display: flex; gap: 8px; }
 .ci-results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
 @media (max-width: 1150px) { .ci-results { grid-template-columns: 1fr; gap: 0; } }
 .candidate-plan { padding: 12px 0; margin: 14px 0; border-block: 1px solid var(--edge); }

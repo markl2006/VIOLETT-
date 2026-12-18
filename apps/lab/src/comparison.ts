@@ -1,4 +1,5 @@
 // Only consumes the native reader's bounded, validated qualification projection.
+import type { Observation } from './agent'
 import {
   conversationThreads,
   hasRequiredScores,
@@ -428,6 +429,65 @@ function measures(tasks: TaskDiff[], comparable: boolean, knownLeft: boolean, kn
       (r) => Math.min(r.before.system.available_bytes, r.after.system.available_bytes) / 2 ** 20,
     ),
   ]
+}
+
+// Match the existing Experiments definition. Count actual dispatches, including
+// failed ones, and require complete telemetry for every selected main turn.
+function dispatches(tasks: TaskDiff[], side: 'baseline' | 'candidate', events: Observation[]): Sample {
+  const calls = new Map<string, number>()
+  const completed = new Map<string, Observation['data']>()
+  const missing = { value: null, n: 0 }
+  for (const { kind, data } of events) {
+    if (data.scored !== true || (kind !== 'task_completed' && kind !== 'tool_executed')) continue
+    const key = [data.arm, data.task, data.repeat].join('/')
+    if (kind === 'tool_executed') calls.set(key, (calls.get(key) ?? 0) + 1)
+    else {
+      if (completed.has(key)) return missing
+      completed.set(key, data)
+    }
+  }
+  let n = 0
+  let hits = 0
+  for (const task of tasks) {
+    const row = task[side]
+    if (!row) continue
+    const turn = completed.get(task.key)
+    const count = calls.get(task.key) ?? 0
+    if (
+      !turn ||
+      turn.status !== row.status ||
+      turn.elapsed_ns !== row.elapsed_ns ||
+      turn.tool_calls !== count ||
+      (turn.unnecessary_calls !== 0 && turn.unnecessary_calls !== count)
+    )
+      return missing
+    n += count
+    hits += turn.unnecessary_calls
+  }
+  return n ? { n, hits, value: (100 * hits) / n } : missing
+}
+
+export function unnecessaryCalls(result: Comparison, left?: Observation[], right?: Observation[]): Metric {
+  const baseline = dispatches(result.tasks, 'baseline', left ?? [])
+  const candidate = dispatches(result.tasks, 'candidate', right ?? [])
+  const delta =
+    result.comparable && baseline.value != null && candidate.value != null
+      ? candidate.value - baseline.value
+      : null
+  return {
+    id: 'unnecessary',
+    label: 'Unnecessary calls',
+    definition:
+      'Actual invocations on no-tool tasks divided by all invocations, including failed calls. Requires complete dispatch traces. Pairs count turns.',
+    direction: 'lower',
+    unit: '%',
+    baseline,
+    candidate,
+    delta,
+    paired: delta == null ? 0 : result.tasks.length,
+    matchedBaseline: delta == null ? null : baseline.value,
+    matchedCandidate: delta == null ? null : candidate.value,
+  }
 }
 
 export function compare(baseline: Report, candidate: Report, arm?: Arm, blockers: string[] = []): Comparison {

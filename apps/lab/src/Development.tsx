@@ -93,8 +93,9 @@ function Details({ data, isPull }: { data: Revision; isPull: boolean }) {
           <code>
             <bdi>{file.name}</bdi>
           </code>
-          <small>
-            {file.status}　<span className="good">+{file.additions}</span>　
+          <small className="file-counts">
+            {file.status}
+            <span className="good">+{file.additions}</span>
             <span className="bad">−{file.deletions}</span>
           </small>
         </div>
