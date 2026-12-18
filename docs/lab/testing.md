@@ -53,6 +53,20 @@ Use Python 3.11 or later. The [release runbook](updates.md#recovery-and-acceptan
 covers signing, a real two-version update, testing on both architectures and
 preservation of data and pairing. A fixture pass does not establish these.
 For the private channel follow the [two-device acceptance checklist](../development/PRIVATE_UPDATES_REPORT.md#physical-acceptance).
+The [readiness audit](../development/PRIVATE_UPDATES_REPORT.md#verification-evidence)
+also ran both complete native suites from the repository root using the existing
+dependency cache. The opt-in smoke test reads public GitHub metadata. The two
+agent contracts run against a local fixture and require the root Python environment.
+
+```sh
+VIOLETT_LAB_PUBLIC_SMOKE=1 cargo test --offline --locked --manifest-path apps/lab/src-tauri/Cargo.toml -- --include-ignored
+VIOLETT_LAB_PUBLIC_SMOKE=1 cargo test --offline --locked --manifest-path apps/lab/src-tauri/Cargo.toml --features private-updates -- --include-ignored
+```
+
+Pushes that change Windows update inputs or the installation guide on
+`codex/lab-private-updates` run the Windows test matrix with read-only permissions.
+These jobs use disposable GitHub runners. The desktop CI job runs on pull
+requests. All three release workflows remain manual.
 
 ## Generate fresh private test files
 

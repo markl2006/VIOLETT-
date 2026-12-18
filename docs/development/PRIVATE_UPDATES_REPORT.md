@@ -1,18 +1,50 @@
-# VIOLETT Lab private update completion report
+# VIOLETT Lab installation readiness audit
 
-**Development status** Implemented on the local branch `codex/lab-private-updates`
-in `markl2006/VIOLETT-`. The implementation commit is
-`3ca0665db0533fd1d9b7a3c9c6053248060794df`. This branch includes the Mac
+**Decision** The updater is ready for release review. Installation is blocked.
+Keep the existing Mac and PC installations running until both verified releases
+are available. [Use the single installation guide for the MacBook and Windows PC](../lab/private-updates.md).
+
+The [GitHub development branch](https://github.com/markl2006/VIOLETT-/tree/codex/lab-private-updates)
+contains the [audited implementation and guide](https://github.com/markl2006/VIOLETT-/commit/1d93d509f32075c84eabe8aaf5c9566fb6052356).
+The original implementation is `3ca0665db0533fd1d9b7a3c9c6053248060794df`.
+This branch includes the Mac
 signed updater at `8c00f94e3a23db016c14185e83c05f7e6addeb4a` and the separate
 Windows Supervisor at `68c9671a67c0a6afd5da0265105bef9e9748514f`.
 Lab is 0.5.0, Agent is 1.1.0, Supervisor is 1.0.0 and the paired protocol
 and Windows journal remain v1.
 
-**Release status** Disabled pending operator setup and physical acceptance.
-No release keys were provisioned, no GitHub settings changed and no release
-was published. No installation was opened, replaced or deployed. Production
-PRIME, the current Windows service configuration, real Keychain and history
-were outside the tests.
+**Release status on 18 December 2026** Public GitHub API reads showed
+[main](https://api.github.com/repos/markl2006/VIOLETT-/branches/main)
+with `protected: false`, zero [environments](https://api.github.com/repos/markl2006/VIOLETT-/environments)
+and no published Lab tags among the first 100 [releases](https://github.com/markl2006/VIOLETT-/releases).
+Both signing pins are empty. The immutable-release setting required
+authentication, so an administrator must verify it. These observations
+describe the audit date. Check again before publishing.
+
+No production keys were created or read. No repository settings changed.
+The push ran test-only Windows jobs on hosted runners. No pull request,
+merge, release, deployment or installation occurred. The real Agent,
+Tailscale, Keychain, history and production PRIME remained untouched.
+
+## Findings corrected during the audit
+
+- **Interrupted Windows journal.** A disposable writer was terminated after
+  spilling uncommitted pages. The original read-only startup check could not
+  recover the SQLite journal. [The corrected check](../../services/lab-supervisor/supervise.py)
+  holds the launcher's exclusive lock, rejects redirected sidecars and opens
+  only an existing database. SQLite can recover while application queries
+  remain read-only. The original owner and bearer still authenticated.
+- **Cross-process recovery.** A background reconnect could overwrite a
+  dismissed or newer receipt. The writer now shares the transaction lock
+  and waits for the next authenticated poll when busy. A replacement pairing
+  and a backup app on a different version cannot confirm an old update.
+- **Timing and stale releases.** A slow Keychain or Tailscale lookup could
+  consume the restart budget before Windows received the request. The
+  freshness check starts at the actual reservation request. An older Mac
+  release now produces a clear error instead of a misleading current status.
+- **Live status.** The dashboard pauses advisory reads during installation,
+  discards stale responses and reloads the recovery notice when control returns.
+  The active progress display continues throughout the operation.
 
 ## What is implemented
 
@@ -73,7 +105,7 @@ Run them only after release review and explicit approval to change each device.
    Stop on any macOS refusal. Verify the version and archive.
 3. **Windows** — Pair only a [new PC](../lab/setup-windows.md#fresh-install-from-main).
    On an existing PC stop the idle manual launcher. Under the paired standard
-   account [run the PowerShell enrollment and start blocks](../lab/windows-agent-updates.md#one-time-windows-installation)
+   account [run the PowerShell enrollment and start blocks](../lab/private-updates.md#one-time-windows-installation)
    with the independent Windows SHA and raw public key fingerprint. This
    creates `%LOCALAPPDATA%\VIOLETT\LabSupervisor`. Do not enroll twice.
    Keep the controller running in that account. No persistent administrator
@@ -86,16 +118,17 @@ Run them only after release review and explicit approval to change each device.
 
 ## Verification evidence
 
-| Check | Local result |
+| Check | Result and scope |
 | --- | --- |
-| React / TypeScript | Production frontend build passed. 126 Vitest cases passed across 11 files using mocked IPC. |
-| Rust default channel | 53 passed. Format, locked offline check and Clippy with warnings denied passed. |
-| Rust private channel | The same 53 cases passed with `private-updates`. Both runs included Rust-to-Python loopback contracts. The opt-in public repository smoke test was excluded from each. |
-| Python Lab and release checks | 140 passed, 2 Windows-specific worker tests skipped on macOS. Includes 11 private release policy tests. |
-| Isolated Supervisor environment | 15 passed, including real temporary Git bundles and signatures, trial promotion, rollback, interruption, replay protection and preservation of paired journal state. Windows-specific process and socket behavior still needs Windows. |
+| React / TypeScript | Production frontend build passed. 127 Vitest cases passed across 11 files using mocked IPC. |
+| Rust default and private channels | 57 passed in each configuration, no filters. Both included the Rust-to-Python loopback contracts and read-only public GitHub smoke test. Format, locked offline checks and Clippy with warnings denied passed. |
+| Full Python discovery on macOS | 464 tests reported, 462 passed. The two Windows worker checks skipped here passed on Windows. Includes the POSIX release signature and bundle suite. |
+| [Hosted Windows](https://github.com/markl2006/VIOLETT-/actions/runs/50381398310) | Agent jobs succeeded on Python 3.11 and 3.15. Each reported 24 tests and two skips covering the POSIX signing class and the non-Windows gate. Real Windows Job Object cancellation and a disposable supervised compatibility worker passed. |
+| Supervisor | All 18 passed both locally and on hosted Windows Python 3.11. Windows exercised exclusive socket sharing. Trial promotion, missing or incorrect handshakes, rollback, interruption, anti-replay and preserved pairing use isolated fixtures. |
+| Windows release packaging on macOS | Rehearsed an isolated clone at `1d93d50` with a disposable public key. Verified the signed manifest, full-history 8,317,197-byte bundle, staging and all 697 tracked files. No candidate program was executed. |
 | Private Mac rehearsal | A temporary reviewed source copy and disposable Tauri key produced signed metadata and an archive. The real updater verifier checked both Darwin entries. The offline native arm64 app passed strict code-signature, bundle ID and plist checks. Six mutations of metadata, source, detached signatures and envelope text were rejected. No app was launched. |
 | Existing Mac channel | Offline Tauri universal release build passed with signing explicitly omitted for this build check. Verified arm64 and x86_64 slices, bundle identifier and 0.5.0 plist. This is not a distributable release. |
-| Infrastructure | Parsed all four Lab workflow YAML files. Release policy tests use simulated GitHub requests. Ruff checks and zsh syntax checks passed. No live Actions run. |
+| Infrastructure | Parsed all four Lab workflow YAML files. Release policy tests use simulated GitHub writes. Ruff and zsh syntax checks passed. The [guide check on Windows](https://github.com/markl2006/VIOLETT-/actions/runs/50381937098) parses both PowerShell blocks without executing them. |
 
 See [reproduction commands](../lab/testing.md#signed-releases), [Windows Supervisor checks](WINDOWS_AGENT_SUPERVISOR_REPORT.md)
 and the [private release verification job](../../.github/workflows/lab-private-release.yml).
@@ -106,8 +139,9 @@ The release job must build and verify the local Mac output before publication.
 These checks remain open. Use disposable data and accounts with explicit
 authorization. Preserve evidence before scheduling any real installation.
 
-- [ ] Exercise Windows x64 NTFS, Job Objects, socket transfer, cancellation,
-  supervised worker startup, reboot during a trial and last-good recovery.
+- [ ] On a dedicated Windows x64 account exercise the actual NTFS enrollment,
+  parent-to-child listener transfer across a real update, reboot during a
+  trial and last-good recovery. Hosted component tests do not establish this.
 - [ ] On a real paired Mac and PC, test no change, Windows only, Mac only
   and both updates. Verify the native dialog, active-run refusal, loss of
   connectivity, mismatched versions, rejected signatures, changed offers,
