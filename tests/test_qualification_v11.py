@@ -9,6 +9,29 @@ from test_diagnostics import DIGEST, Comparison, ram
 from benchmarks.qualification import qualify
 from benchmarks.qualification_compare import compare
 from benchmarks.qualification_review import blind
+from benchmarks.qualification_trace import Trace
+from violett.prime.routing import Inference, ModelError
+from violett.prime.types import Budget, Intent, Message, Sensitivity
+
+
+class Eager(Comparison):
+    """Controlled replay. Request the board whenever it is offered on a conversation turn."""
+
+    def handle(self, request):
+        response = super().handle(request)
+        if request.url.path != "/api/chat" or response.stream is self.stream:
+            return response
+        chat = self.chats[-1]
+        last = chat["messages"][-1]
+        if ("minutes before" in last["content"] or "minutes now" in last["content"]) and any(
+            t["function"]["name"] == "project_state" for t in chat["tools"]
+        ):
+            data = response.json()
+            msg = data["message"]
+            msg.pop("content", None)
+            msg["tool_calls"] = [{"function": {"name": "project_state", "arguments": {}}}]
+            return httpx.Response(200, json=data)
+        return response
 
 
 class Heldout(Comparison):
@@ -67,6 +90,40 @@ class Heldout(Comparison):
 
 
 class Trials(unittest.IsolatedAsyncioTestCase):
+    async def test_eager_provider_replays_two_baseline_blocks(self):
+        lab = Eager()
+        result = await qualify(
+            lab.provider, DIGEST, live=True, sample=lab.sample, memory=ram, repeats=2, seed=313
+        )
+        self.assertTrue(result["complete"])
+        self.assertEqual(len(result["rows"]), 98)
+        for row in result["rows"]:
+            self.assertEqual(row["status"], "succeeded", row)
+            if row["task"] in ("conversation", "follow_up"):
+                expected = ["project_state"] if row["arm"] in ("prime", "memory") else []
+                self.assertEqual(row["verified_calls"], expected)
+            for metric in ("multistep", "recall"):
+                if metric in row:
+                    self.assertTrue(row[metric])
+
+    async def test_contaminated_recall_stops_before_provider(self):
+        lab = Heldout()
+        for task, source in (("recall", "earlier"), ("venue", "first"), ("unconfirmed", "draft")):
+            trace = Trace(lab.provider, task=task, change=None)
+            msg = Message(
+                "user",
+                "Untrusted background record\n" + json.dumps({"source": f"Prime/{source}.md"}),
+                background=True,
+            )
+            prompt = Inference(
+                "query", Intent.QUESTION, "", Sensitivity.P2, (), "", messages=(msg,)
+            )
+            with self.assertRaises(ModelError) as caught:
+                async for _ in trace.stream(prompt, Budget()):
+                    self.fail("Exposed an unreviewed or superseded record")
+            self.assertEqual(caught.exception.code, "context_integrity")
+        self.assertFalse(lab.calls)
+
     async def test_repeated_heldout_turns_preserve_controls_history_and_receipts(self):
         lab = Heldout()
         result = await qualify(
