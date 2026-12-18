@@ -1,5 +1,10 @@
 # VIOLETT Lab on macOS
 
+For 0.3.0 and later, follow the [signed Mac installation and update guide](updates.md).
+Earlier builds need a one-time manual installation of the first official
+signed release. An unsigned source build cannot replace a signed installation
+through the in-app updater. Keep these builds in separate locations.
+
 If the app is already installed, open **VIOLETT Lab** in your Applications folder or run
 
 ```sh
@@ -88,12 +93,13 @@ npm run tauri -- build --bundles app
 open "src-tauri/target/release/bundle/macos/VIOLETT Lab.app"
 ```
 
-For a first install, quit the app and copy the bundle to your home Applications folder.
+For a first development install, quit the app and copy it to a separate destination.
 
 ```sh
 mkdir -p "$HOME/Applications"
-ditto "src-tauri/target/release/bundle/macos/VIOLETT Lab.app" "$HOME/Applications/VIOLETT Lab.app"
-open "$HOME/Applications/VIOLETT Lab.app"
+test ! -e "$HOME/Applications/VIOLETT Lab Development.app" &&
+  ditto "src-tauri/target/release/bundle/macos/VIOLETT Lab.app" "$HOME/Applications/VIOLETT Lab Development.app" &&
+  open "$HOME/Applications/VIOLETT Lab Development.app"
 ```
 
 The local build targets the build Mac's architecture. It is not a notarized distribution.

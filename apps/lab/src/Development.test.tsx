@@ -34,7 +34,12 @@ function click(name: string | RegExp) {
 
 it('opens disconnected, loads only on demand and pins inert PR text and CI to the selected SHA', async () => {
   const read = vi.fn().mockResolvedValueOnce(repo).mockResolvedValueOnce(details)
-  mockIPC((cmd, args) => (cmd === 'list_reports' ? [] : cmd === 'agent_health' ? null : read(cmd, args)))
+  mockIPC((cmd, args) => {
+    if (cmd === 'list_reports') return []
+    if (cmd === 'agent_health') return null
+    if (cmd === 'update_status') return { version: '0.2.1', configured: false }
+    return read(cmd, args)
+  })
   render(<App />)
   click('Development')
   expect(screen.getByText('GitHub disconnected')).toBeTruthy()

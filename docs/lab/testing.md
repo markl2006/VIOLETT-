@@ -24,6 +24,25 @@ removal. The React tests use mocked IPC and jsdom. They exercise filters, drill-
 missing data, unknown prompt sets, inert text rendering, import and history. Test the
 native picker separately in the packaged application.
 
+## Signed releases
+
+The [Rust checks](../../apps/lab/src-tauri/src/updates/tests.rs) use a
+disposable signing vector with an inert text entry. Both Tauri target
+selections are verified without a network or install. The [React tests](../../apps/lab/src/Updates.test.tsx)
+use simulated IPC. From the repository root, run the offline release checks
+without Apple, GitHub or updater credentials.
+
+```sh
+python3 -m unittest discover -s tests -p 'test_lab_release*.py' -v
+bash -n scripts/lab_release_macos.sh
+cargo test --locked --manifest-path apps/lab/src-tauri/Cargo.toml updates::tests
+(cd apps/lab && npm test -- Updates.test.tsx)
+```
+
+Use Python 3.11 or later. The [release runbook](updates.md#recovery-and-acceptance)
+covers signing, a real two-version update, testing on both architectures and
+preservation of data and pairing. A fixture pass does not establish these.
+
 ## Generate fresh private test files
 
 For Phase C, see the [offline and public discovery checks](../development/PHASE_C_OVERNIGHT_REPORT.md).

@@ -50,7 +50,7 @@ const templates = {
 const format = (v: unknown) => JSON.stringify(v, null, 2)
 export const dollars = (n: number | null) =>
   n === null ? 'Not measured' : '$' + (n && n < 0.000001 ? n.toPrecision(3) : n.toFixed(6))
-export function useRegistry() {
+export function useRegistry(writing?: (busy: boolean) => void) {
   const [state, save] = useState({ history: [] as Revision[], loading: true, blocked: false })
   useEffect(() => {
     let active = true
@@ -69,8 +69,14 @@ export function useRegistry() {
   return {
     ...state,
     active,
-    add: async (v: RecordItem) =>
-      save({ history: await append(state.history, v), loading: false, blocked: false }),
+    add: async (v: RecordItem) => {
+      writing?.(true)
+      try {
+        save({ history: await append(state.history, v), loading: false, blocked: false })
+      } finally {
+        writing?.(false)
+      }
+    },
   }
 }
 

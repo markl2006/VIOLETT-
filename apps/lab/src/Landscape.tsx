@@ -26,6 +26,7 @@ const tabs = [
 ] as const
 type Props = {
   entries: Entry[]
+  writingReference: (busy: boolean) => void
   selected?: Entry
   agent: Agent
   monitor: () => void
@@ -169,7 +170,7 @@ function Explorer({ suite }: { suite: Benchmark }) {
   )
 }
 
-export function Landscape({ entries, selected, agent, monitor, open, tests, compare }: Props) {
+export function Landscape({ entries, selected, agent, monitor, open, tests, compare, writingReference }: Props) {
   const valid = entries.filter((e) => standardized(e.suite) && e.complete && e.remoteId && e.scope === 'live')
   const initial = valid.find((e) => e.id === selected?.id) ?? valid[0]
   const [suite, choose] = useState<Benchmark>(standardized(initial?.suite) ? initial.suite : 'ifeval')
@@ -178,7 +179,7 @@ export function Landscape({ entries, selected, agent, monitor, open, tests, comp
   const [method, show] = useState(false)
   const [loose, setLoose] = useState(false)
   const [category, group] = useState('')
-  const book = useRegistry()
+  const book = useRegistry(writingReference)
   const runs = valid.filter((e) => e.suite === suite)
   const sample = requested === 'fixture'
   const entry = sample ? undefined : (runs.find((e) => e.id === requested) ?? runs[0])

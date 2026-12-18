@@ -1,5 +1,14 @@
 # Lab security boundaries
 
+## Software updates
+
+Only the native [signed Mac updater](updates.md#trust-and-data-boundaries)
+can offer an installation. The application trusts a reviewed public key,
+requires a signed version and verifies matching Apple team identities.
+Installation requires a separate native confirmation. A GitHub branch,
+PR, test plan or paired agent cannot supply an update. Windows has
+[a separate manual process](windows-agent-updates.md).
+
 ## Local report reader
 
 The macOS account owner controls Lab and chooses a qualification JSON in a native

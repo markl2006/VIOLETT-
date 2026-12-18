@@ -476,7 +476,7 @@ signed in and keep the PC awake. Ctrl+C stops the service.
 
 Allow pending runs to finish and sync first. Prefer keeping the Phase D Mac
 reader if the PC is reverted. Older versions cannot interpret Phase D runs.
-Before reverting **both** machines, while both still run Phase D, complete
+Before reverting **Windows**, even if keeping the Phase D Mac, complete
 and sync **Windows compatibility** as the latest job. Confirm the newest
 journal entry is legacy-compatible. If that cannot be verified, keep the
 Phase D pair. A Phase C service can otherwise expose an unreadable newest

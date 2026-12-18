@@ -78,6 +78,11 @@ files.zip
 *.bin
 *.pfx
 *.p12
+*.p8
+*.keychain-db
+*.minisign
+*.sec
+*.signing-key
 *.token
 *.credentials
 .netrc
