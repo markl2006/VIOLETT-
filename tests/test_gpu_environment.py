@@ -37,33 +37,19 @@ class GPUEnvironmentTests(unittest.TestCase):
         before = dict(source)
         env = _windows_gpu_environment(source)
         self.assertEqual(env["SystemRoot"], r"D:\Windows")
-        self.assertEqual(env["WINDIR"], env["SystemRoot"])
-        self.assertEqual(env["SystemDrive"], "D:")
         self.assertEqual(env["ProgramW6432"], r"D:\Program Files")
         self.assertEqual(env["ProgramFiles"], r"D:\Program Files (x86)")
-        self.assertEqual(len(env), 11)
-        for key in ("ProgramData", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP"):
-            self.assertEqual(env[key], source[key.lower()])
-        self.assertFalse(
-            {
-                "PATH",
-                "CUDA_VISIBLE_DEVICES",
-                "NVML_INJECTION64_PATH",
-                "VIOLETT_OLLAMA_TOKEN",
-                "HTTP_PROXY",
-            }
-            & env.keys()
-        )
+        self.assertEqual(set(env), {"SystemRoot", "ProgramFiles", "ProgramW6432"})
         self.assertEqual(source, before)
 
-    def test_missing_optional_directories_and_native_program_files_default(self):
+    def test_missing_installation_directories_and_native_program_files_default(self):
         env = _windows_gpu_environment({})
         self.assertEqual(env["ProgramW6432"], r"C:\Program Files")
         self.assertNotIn("TEMP", env)
-        self.assertEqual(len(env), 6)
+        self.assertEqual(len(env), 3)
 
     def test_invalid_directory_values_fail_closed(self):
-        for key in ("SystemRoot", "ProgramFiles", "ProgramW6432", "TEMP"):
+        for key in ("SystemRoot", "ProgramFiles", "ProgramW6432"):
             for value in (
                 "",
                 "relative",

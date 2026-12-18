@@ -4,9 +4,25 @@ The target PC uses an RTX 5080, driver 621.01, Python 3.11 and Ollama 0.40.23. I
 
 ## Correction and evidence
 
-[The sampler](../benchmarks/diagnostics.py) now supplies an explicit set of directory variables. It retains `ProgramFiles` and `ProgramW6432` separately, synthesizes `WINDIR` from `SystemRoot` and derives `SystemDrive`. It retains `ProgramData` and, when present, `USERPROFILE`, `LOCALAPPDATA`, `APPDATA`, `TEMP` and `TMP` for driver configuration, caches and temporary storage. These latter entries are compatibility candidates, whose necessity on this driver awaits measurement.
+[The sampler](../benchmarks/diagnostics.py) now supplies only SystemRoot, ProgramFiles and ProgramW6432, plus a constructed system PATH. It retains the two Program Files names separately for native and legacy installation layouts. It excludes Windows aliases, profile, cache and temporary variables following the actual PC probe.
 
-[NVIDIA's NVML reference](https://docs.nvidia.com/deploy/nvml-api/latest/nvml-api-reference.html) documents the native `ProgramW6432\NVIDIA Corporation\NVSMI` location and `Windows\System32` for DCH drivers. It does not specify a sufficient environment for every driver. [Windows environment blocks](https://learn.microsoft.com/en-us/windows/win32/procthread/environment-variables) are replaced when a caller supplies its own block. Public documentation and this reproduction support preserving selected Windows locations. They do not support claiming that every retained variable is necessary.
+At commit `73b1239`, the owner executed the probe on the Windows RTX 5080 with driver 621.01 and supplied the JSON output. These are target-host telemetry results, reported by the owner.
+
+| Trial | Result |
+| --- | --- |
+| SystemRoot only | Failed |
+| SystemRoot plus ProgramFiles | Passed |
+| SystemRoot plus ProgramW6432 | Passed |
+| SystemRoot plus each of APPDATA, LOCALAPPDATA, controlled PATH, ProgramData, SystemDrive, TEMP, TMP, USERPROFILE or WINDIR | Each failed |
+| Full candidate environment | Passed |
+| Sequential removal of profiles, cache, temp, aliases and ProgramFiles | Passed |
+| Removing ProgramW6432 after removing ProgramFiles | Failed |
+| Final SystemRoot, ProgramW6432 and controlled PATH | Passed |
+| Final confirmation of full candidate environment | Passed |
+
+Thus either Program Files variable was individually sufficient to restore the telemetry query on this driver. Neither is individually indispensable when the other is present. The final environment keeps both for installation compatibility. The extra retained variables proposed initially have been removed based on this evidence.
+
+[NVIDIA's NVML reference](https://docs.nvidia.com/deploy/nvml-api/latest/nvml-api-reference.html) documents the native `ProgramW6432\NVIDIA Corporation\NVSMI` location and `Windows\System32` for DCH drivers. It does not specify a sufficient environment for every driver. [Windows environment blocks](https://learn.microsoft.com/en-us/windows/win32/procthread/environment-variables) are replaced when a caller supplies its own block. The PC experiment identifies the missing Program Files dependency for this installation. It does not establish universal requirements for every driver.
 
 PATH is built from System32 and the selected installation directory. The executable is still an absolute system or native NVIDIA installation path, with the system copy preferred. A missing executable fails. There is no shell or PATH search for the executable, and no retry that inherits the full environment. The child runs from its installation directory to exclude the checkout from the [current-directory DLL search](https://learn.microsoft.com/en-us/windows/win32/dlls/dynamic-link-library-search-order). Configured directory values must be absolute local Windows paths, without traversal, environment expansion, alternate streams or PATH separators.
 
@@ -63,4 +79,4 @@ The [existing live protocol](windows-ollama.md) describes loopback, cloud-disabl
 
 The regression suite verifies directory selection, environment filtering, native Program Files precedence, timeout, exit 255, missing files, invalid paths and invalid GPU output. The probe tests verify variable isolation and failure propagation. Windows CI exercises the policy and subprocess contract using synthetic telemetry. A successful hosted Windows test suite cannot establish driver 621.01 initialization or live RTX 5080 acceptance.
 
-**Target hardware rerun pending.** This development environment has no Windows NVIDIA GPU. Use the saved probe and diagnostic reports to establish whether the controlled environment is sufficient and which retained variables this particular driver requires.
+**Telemetry probe passed on the target GPU, as reported by the owner.** This development environment has no Windows NVIDIA GPU. The final narrowed environment and the complete live Ollama diagnostic still need a target-host rerun. Telemetry success alone does not qualify inference, placement or conversation behavior.

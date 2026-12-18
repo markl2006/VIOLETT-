@@ -25,11 +25,11 @@ Row = dict[str, Any]
 
 
 def _windows_gpu_environment(source: Mapping[str, str]) -> dict[str, str]:
-    """Retain Windows directory locations without inheriting code/search overrides.
+    """Supply the Windows and native Program Files locations used by NVML.
 
-    NVML uses both Windows and native Program Files locations. Driver cache and
-    temporary locations vary by installation. Keep those explicit directory
-    variables, never arbitrary PATH, CUDA/NVML overrides, proxies or credentials.
+    On the RTX 5080 / 621.01 reproduction, adding either ProgramFiles or
+    ProgramW6432 to SystemRoot restored telemetry. Profile, cache, temporary
+    and other process variables were unnecessary and remain excluded.
     """
     values = {key.upper(): value for key, value in source.items()}
 
@@ -51,15 +51,9 @@ def _windows_gpu_environment(source: Mapping[str, str]) -> dict[str, str]:
     programs = directory(values.get("PROGRAMFILES", drive + r"\Program Files"))
     env = {
         "SystemRoot": root,
-        "WINDIR": root,
-        "SystemDrive": drive,
         "ProgramFiles": programs,
         "ProgramW6432": directory(values.get("PROGRAMW6432", programs)),
-        "ProgramData": directory(values.get("PROGRAMDATA", drive + r"\ProgramData")),
     }
-    for key in ("USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP"):
-        if key in values:
-            env[key] = directory(values[key])
     return env
 
 
