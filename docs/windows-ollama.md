@@ -44,6 +44,8 @@ if ($approved -cnotmatch '^[0-9a-f]{64}$') { throw 'Expected a full lowercase di
 
 The [adapter](../src/violett/prime/ollama.py) uses a tagged name followed by `:local`. The reference build [Ollama v0.40.22](https://github.com/ollama/ollama/blob/v0.40.22/internal/modelref/modelref_test.go#L36-L42) enforces this on [show](https://github.com/ollama/ollama/blob/v0.40.22/server/routes.go#L1747-L1750) and [chat](https://github.com/ollama/ollama/blob/v0.40.22/server/routes.go#L2955-L2958). It supports [thinking controls](https://github.com/ollama/ollama/blob/v0.40.22/server/model_thinking.go#L57-L91). Verify equivalent behavior on the installed build. Keep the suffix and the default thinking-off policy.
 
+If NVIDIA-SMI works directly but the diagnostic reports `gpu_unavailable`, use the [Windows environment probe](windows-nvml.md). It tests the controlled child environment without requesting inference.
+
 ## 3. Run the hardware diagnostic
 
 In a second PowerShell window, start the [NVIDIA sampler](https://docs.nvidia.com/deploy/nvidia-smi/index.html) before inference. Save idle and peak readings privately. Ctrl+C stops this sampler.

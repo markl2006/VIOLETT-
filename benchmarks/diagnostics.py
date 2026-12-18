@@ -7,10 +7,10 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import aclosing, asynccontextmanager
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 import httpx
@@ -24,17 +24,66 @@ from .local_models import _fingerprint, _metadata
 Row = dict[str, Any]
 
 
-async def _sample() -> str:
-    """Use only the installed system utility. Never search the checkout or PATH."""
+def _windows_gpu_environment(source: Mapping[str, str]) -> dict[str, str]:
+    """Retain Windows directory locations without inheriting code/search overrides.
+
+    NVML uses both Windows and native Program Files locations. Driver cache and
+    temporary locations vary by installation. Keep those explicit directory
+    variables, never arbitrary PATH, CUDA/NVML overrides, proxies or credentials.
+    """
+    values = {key.upper(): value for key, value in source.items()}
+
+    def directory(value: str) -> str:
+        path = PureWindowsPath(value)
+        if (
+            not path.is_absolute()
+            or len(path.drive) != 2
+            or path.drive[1] != ":"
+            or ".." in path.parts
+            or any(char in value for char in ";%\0")
+            or any(":" in part for part in path.parts[1:])
+        ):
+            raise ModelError("gpu_unavailable")
+        return str(path)
+
+    root = directory(values.get("SYSTEMROOT", r"C:\Windows"))
+    drive = PureWindowsPath(root).drive
+    programs = directory(values.get("PROGRAMFILES", drive + r"\Program Files"))
+    env = {
+        "SystemRoot": root,
+        "WINDIR": root,
+        "SystemDrive": drive,
+        "ProgramFiles": programs,
+        "ProgramW6432": directory(values.get("PROGRAMW6432", programs)),
+        "ProgramData": directory(values.get("PROGRAMDATA", drive + r"\ProgramData")),
+    }
+    for key in ("USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP"):
+        if key in values:
+            env[key] = directory(values[key])
+    return env
+
+
+def _gpu_command() -> tuple[Path, dict[str, str]]:
     env = {"SystemRoot": os.environ.get("SystemRoot", r"C:\Windows")}
     executable = Path("/usr/bin/nvidia-smi")
     if sys.platform == "win32":
+        env = _windows_gpu_environment(os.environ)
         executable = Path(env["SystemRoot"]) / "System32" / "nvidia-smi.exe"
         if not executable.is_file():
-            base = Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
-            executable = base / "NVIDIA Corporation" / "NVSMI" / "nvidia-smi.exe"
+            executable = Path(env["ProgramW6432"]) / "NVIDIA Corporation/NVSMI/nvidia-smi.exe"
+        # The executable and DLL search directories come only from the selected
+        # installation and Windows. Do not pass the caller's PATH or checkout.
+        env["PATH"] = str(Path(env["SystemRoot"]) / "System32")
+        if executable.parent != Path(env["PATH"]):
+            env["PATH"] += ";" + str(executable.parent)
     if not executable.is_absolute():
         raise ModelError("gpu_unavailable")
+    return executable, env
+
+
+async def _sample() -> str:
+    """Use only the installed system utility. Never search the checkout or PATH."""
+    executable, env = _gpu_command()
     try:
         result = await asyncio.to_thread(
             subprocess.run,
@@ -47,6 +96,7 @@ async def _sample() -> str:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             env=env,
+            cwd=executable.parent,
             text=True,
             timeout=5,
             check=True,
