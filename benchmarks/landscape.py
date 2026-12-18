@@ -75,6 +75,9 @@ def protocol(suite: str, commit: str) -> Row:
         "retrieval": False,
         "context": CONTEXT,
         "output_tokens": BUDGET.output_tokens,
+        "input_bound_bytes": BUDGET.context_tokens,
+        "output_byte_policy": "remaining_output_tokens_per_call",
+        "bare_max_calls": 1,
         "max_calls": MAX_CALLS,
         "seconds": BUDGET.seconds,
         "temperature": None,  # provider defaults are not explicit sampling controls
@@ -122,6 +125,8 @@ def _isolated() -> Iterator[Host]:
 
 
 class _ClosedMeter(Meter):
+    reject_proposals = True
+
     async def stream(
         self, prompt: Inference, budget: Budget
     ) -> AsyncGenerator[str | ToolCall | Finish, None]:
@@ -138,8 +143,6 @@ class _ClosedMeter(Meter):
             raise ModelError("inconsistent_budget")
         async with aclosing(super().stream(prompt, budget)) as parts:
             async for part in parts:
-                if isinstance(part, ToolCall):
-                    raise ModelError("invalid_tool_call")
                 yield part
 
     def calls(self) -> list[Row]:
@@ -179,6 +182,14 @@ async def _measure(provider: OllamaProvider, case: standardized.Case, arm: str) 
             timing = meter.report()
         else:
             reply, timing = await _full(host, meter, case.prompt)
+            # PRIME treats an all-whitespace answer as incomplete. Distinguish a
+            # finished but empty response from an interrupted provider stream.
+            if (
+                reply.error == "incomplete_response"
+                and meter.rounds
+                and len(meter.rounds) == len(meter.inputs)
+            ):
+                reply = replace(reply, error="empty_response")
     lab_trace.response(reply, timing)
     scores: Row = {"strict": None, "loose": None, "correct": None}
     if reply.status == Status.SUCCEEDED:

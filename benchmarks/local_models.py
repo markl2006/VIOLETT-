@@ -88,6 +88,7 @@ class Meter:
     name = "ollama"
     cloud = False
     supports_tools = True
+    reject_proposals = False
     low_latency = True
     reserve_micros = 0
 
@@ -99,6 +100,9 @@ class Meter:
         started = perf_counter_ns()
         async with aclosing(self.provider.stream(prompt, budget)) as stream:
             async for part in stream:
+                if self.reject_proposals and isinstance(part, ToolCall):
+                    # Closed-book tasks reject the attempt before tracing a proposal.
+                    raise ModelError("invalid_tool_call")
                 if isinstance(part, (Finish, ToolCall)):
                     lab_trace.generated(part, len(self.inputs), perf_counter_ns() - started)
                 if isinstance(part, Finish):

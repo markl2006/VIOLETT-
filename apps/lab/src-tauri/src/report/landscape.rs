@@ -400,6 +400,8 @@ pub(crate) fn valid(remote: &Remote) -> bool {
     let manifest = json!({
         "v":1, "commit":remote.run.commit, "adapter":adapter, "arms":["bare","full"],
         "tools":false, "retrieval":false, "context":s.context, "output_tokens":2048,
+        "input_bound_bytes":6144, "output_byte_policy":"remaining_output_tokens_per_call",
+        "bare_max_calls":1,
         "max_calls":2, "seconds":180, "temperature":null, "top_p":null, "thinking":false,
         "order":"paired-alternating", "controller":"metacognitive"
     });

@@ -42,6 +42,23 @@ class Driver(Fixture):
         question = body["messages"][-1]["content"]
         if "word READY" in question:
             response = "READY"
+        elif self.fault == "whitespace":
+            response = "   "
+        elif self.fault == "bytes":
+            response = "界" * 700
+        elif self.fault == "tool":
+            return httpx.Response(
+                200,
+                json={
+                    "message": {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [{"function": {"name": "calculate", "arguments": {}}}],
+                    },
+                    "done": True,
+                    "done_reason": "stop",
+                },
+            )
         elif "Question:" in question:
             response = "The answer is (B)"
         else:
@@ -83,6 +100,21 @@ def settings(suite="ifeval", repeats=1):
 
 
 class SmokeRuntime(unittest.TestCase):
+    def test_closed_book_rejections_are_ungraded_for_both_arms(self):
+        for fault, code in (
+            ("whitespace", "empty_response"),
+            ("bytes", "output_limit"),
+            ("tool", "invalid_tool_call"),
+        ):
+            events = []
+            with self.subTest(fault=fault), capture(lambda k, d, log=events: log.append((k, d))):
+                result = asyncio.run(injected(CONFIG, settings(), Driver(fault)))
+                self.assertEqual([row["error"] for row in result["rows"]], [code] * 8)
+                self.assertFalse(any(k.startswith("tool_") for k, _ in events))
+                counts = completed_outcomes(result, settings(), CONFIG.commit)
+                self.assertEqual(counts["runtime_failures"], 8)
+                self.assertEqual(counts["evaluation_misses"], 0)
+
     def test_both_suites_share_closed_book_controls_and_redact_all_text(self):
         for suite, misses in [("ifeval", 8), ("mmlu_pro", 6)]:
             driver, events = Driver(), []
