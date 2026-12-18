@@ -69,6 +69,9 @@ fn refuses_tampering_wrong_signatures_and_untrusted_key_material() {
     let key = parse_key(public).unwrap();
     let data = f["manifest"].as_str().unwrap();
     let signature = f["signature"].as_str().unwrap();
+    let mut envelope = STANDARD.decode(signature).unwrap();
+    envelope[0] = b'x';
+    assert!(Release::read(&key, data.as_bytes(), STANDARD.encode(envelope).as_bytes()).is_err());
     let bytes = STANDARD.decode(f["archive"].as_str().unwrap()).unwrap();
     let mut r = release();
     assert!(Release::read(
@@ -202,8 +205,12 @@ fn only_native_update_commands_available_and_identity_unchanged() {
     assert_eq!(plugin["endpoints"], json!([FEED]));
     assert_ne!(plugin["pubkey"], vector()["public"]);
     assert_eq!(
-        update_status().configured,
-        !plugin["pubkey"].as_str().unwrap().is_empty()
+        active_key().is_ok(),
+        if PRIVATE {
+            !private::PIN.trim().is_empty()
+        } else {
+            !plugin["pubkey"].as_str().unwrap().is_empty()
+        }
     );
     let grants = &config["app"]["security"]["capabilities"][0]["permissions"];
     assert!(grants
@@ -240,4 +247,44 @@ fn never_replace_during_writes_or_pending_agent_work() {
         Ok(())
     })
     .unwrap();
+}
+
+#[test]
+fn one_consent_and_confirmed_windows_health_gate_mac_activation() {
+    use std::cell::RefCell;
+    let calls = RefCell::new(Vec::new());
+    let result = sequence(
+        false,
+        || panic!("cancelled windows"),
+        || panic!("cancelled mac"),
+    );
+    assert_eq!(result, Ok(Outcome::Cancelled));
+    for failure in [
+        "offline",
+        "mismatch",
+        "rollback",
+        "interrupted",
+        "auth",
+        "busy",
+    ] {
+        assert_eq!(
+            sequence(true, || Err(failure), || panic!("Windows failed")),
+            Err(failure)
+        );
+    }
+    assert_eq!(
+        sequence(
+            true,
+            || {
+                calls.borrow_mut().push("verified Windows");
+                Ok(())
+            },
+            || {
+                calls.borrow_mut().push("activate Mac");
+                Ok(Outcome::Restart)
+            }
+        ),
+        Ok(Outcome::Restart)
+    );
+    assert_eq!(*calls.borrow(), vec!["verified Windows", "activate Mac"]);
 }

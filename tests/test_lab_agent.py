@@ -130,6 +130,7 @@ class AgentTests(unittest.TestCase):
             ("runs", request()),
             ("handshake", {}),
             ("updates/approve", {}),
+            ("updates/restart", {}),
             (f"runs/{ID}/events?after=0", None),
             (f"runs/{ID}/cancel", {}),
             (f"runs/{ID}/result", None),
@@ -194,6 +195,28 @@ class AgentTests(unittest.TestCase):
         self.api("handshake", {**self.control.identity, "mac": "0.3.0"})
         self.api("runs", request())
         self.wait()
+
+    def test_paired_mac_restart_holds_scheduler_until_new_handshake_or_timeout(self):
+        self.manage()
+        body = {**self.proof, "target": "0.5.0", "latest": None}
+        self.api("updates/restart", body, 409)
+        self.api("handshake", self.proof)
+        self.api("updates/restart", {**body, "command": "no"}, 400)
+        self.api("updates/restart", {**body, "target": "0.3.0"}, 409)
+        self.api("updates/restart", {**body, "challenge": "f" * 32}, 409)
+        self.api("updates/restart", {**body, "latest": ID}, 409)
+        reply = self.api("updates/restart", body)
+        self.assertEqual(reply, {"v": 1, "target": "0.5.0", "challenge": self.proof["challenge"]})
+        self.api("handshake", self.proof)
+        self.api("updates/restart", body, 409)
+        self.api("updates/approve", self.approval, 409)
+        self.api("runs", request(), 409)
+        self.api("handshake", {**self.proof, "mac": "0.5.0"})
+        self.assertTrue(self.control.can_run())
+        self.api("updates/restart", {**body, "mac": "0.5.0", "target": "0.6.0"})
+        self.assertFalse(self.control.can_run())
+        with patch("lab_agent.management.time.monotonic", return_value=float("inf")):
+            self.assertTrue(self.control.can_run())
 
     def test_active_or_intervening_run_prevents_install(self):
         self.manage()

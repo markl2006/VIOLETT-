@@ -23,6 +23,46 @@ fn parse(v: &Value) -> Health {
 }
 
 #[test]
+fn background_polls_never_activate_an_unapproved_or_restarted_trial() {
+    let mut data = message();
+    data["supervisor"]["offer"] = Value::Null;
+    data["supervisor"]["phase"] = json!("verifying");
+    data["supervisor"]["version"] = json!("1.1.0");
+    data["supervisor"]["challenge"] = json!("2".repeat(32));
+    data["commit"] = json!("d".repeat(40));
+    let h = parse(&data);
+    let pairing = [3; 32];
+    assert_eq!(check_vote(&mut None, pairing, &h), Err(NO_VOTE));
+    let mut grant = Some(TrialVote {
+        pairing,
+        issued: Instant::now(),
+        approved: parse(&message()),
+        boot: None,
+    });
+    assert_eq!(check_vote(&mut grant, [4; 32], &h), Err(NO_VOTE));
+    for (path, wrong) in [
+        ("/supervisor/version", json!("1.2.0")),
+        ("/supervisor/challenge", json!("1".repeat(32))),
+        ("/commit", json!("c".repeat(40))),
+        ("/digest", json!("a".repeat(64))),
+    ] {
+        let mut stale = data.clone();
+        *stale.pointer_mut(path).unwrap() = wrong;
+        assert_eq!(
+            check_vote(&mut grant, pairing, &parse(&stale)),
+            Err(NO_VOTE)
+        );
+    }
+    check_vote(&mut grant, pairing, &h).unwrap();
+    check_vote(&mut grant, pairing, &h).unwrap();
+    data["supervisor"]["challenge"] = json!("3".repeat(32));
+    assert_eq!(check_vote(&mut grant, pairing, &parse(&data)), Err(NO_VOTE));
+    data["supervisor"]["phase"] = json!("rolled_back");
+    check_vote(&mut grant, pairing, &parse(&data)).unwrap();
+    assert!(grant.is_none());
+}
+
+#[test]
 fn handshake_binds_the_running_child_and_never_reaches_the_renderer() {
     let mut data = message();
     let health = parse(&data);

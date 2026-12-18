@@ -112,7 +112,7 @@ function followUpdate(previous: AgentUpdate | null, h: Health): AgentUpdate | nu
   }
 }
 
-export function useAgent(ready: boolean, archived: (id: string) => Promise<void>) {
+export function useAgent(ready: boolean, archived: (id: string) => Promise<void>, locked = false) {
   const [health, setHealth] = useState<Health | null>(null)
   const [progress, setProgress] = useState<Progress | null>(null)
   const [warning, setWarning] = useState('')
@@ -138,7 +138,9 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
 
   // One poller spans all views. Resume by server sequence, never replay a POST on timeout.
   useEffect(() => {
-    if (!ready || busy) return
+    // Native owns health checks during installation. Keep the last authenticated
+    // snapshot until the exclusive update ends, then refresh immediately.
+    if (!ready || busy || locked) return
     const session = ++epoch.current
     const stale = () => session !== epoch.current
     let timer: ReturnType<typeof setTimeout>
@@ -201,10 +203,10 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
       epoch.current++
       clearTimeout(timer)
     }
-  }, [ready, busy, revision])
+  }, [ready, busy, locked, revision])
 
   async function act(operation: () => Promise<void>) {
-    if (acting.current) return false
+    if (locked || acting.current) return false
     acting.current = true
     epoch.current++
     setChecked(false)
@@ -230,14 +232,18 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
     agentUpdate,
     updating,
     progress,
-    busy,
+    busy: busy || locked,
     warning,
     error,
     discard: (id: string) => {
       if (cursor.current?.archived === id) update(null)
     },
     dismiss: () => setError(''),
-    reconnect: () => refresh((n) => n + 1),
+    reconnect: () => {
+      epoch.current++
+      setChecked(false)
+      refresh((n) => n + 1)
+    },
     pair: (id: string, code: string) => act(() => invoke('pair_agent', { id, code })),
     forget: () =>
       act(async () => {

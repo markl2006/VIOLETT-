@@ -5,9 +5,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 const MAC: &str = env!("CARGO_PKG_VERSION");
 
-#[derive(Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, PartialEq, Eq, Clone, Copy)]
 #[serde(rename_all = "snake_case")]
-enum Phase {
+pub enum Phase {
     Idle,
     Available,
     Installing,
@@ -24,26 +24,26 @@ pub struct Offer {
     pub id: String,
     pub version: String,
     pub commit: String,
-    notes: String,
-    min_mac: String,
+    pub notes: String,
+    pub min_mac: String,
     protocol: u8,
     pub signer: String,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Supervisor {
-    version: String,
-    supervisor_version: String,
+    pub version: String,
+    pub supervisor_version: String,
     protocol: u8,
     #[serde(skip_serializing)]
-    challenge: String,
-    phase: Phase,
+    pub challenge: String,
+    pub phase: Phase,
     // Both keys are required on the wire even when their value is null.
     #[serde(deserialize_with = "Option::deserialize")]
-    reason: Option<String>,
+    pub reason: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
-    offer: Option<Offer>,
+    pub offer: Option<Offer>,
 }
 
 // Legacy health omits the extension. An explicit null is malformed.

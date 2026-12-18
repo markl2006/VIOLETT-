@@ -84,11 +84,24 @@ pub fn parse_key(key: &str) -> Result<PublicKey> {
     PublicKey::decode(&decoded).map_err(|_| UNCONFIGURED)
 }
 
-fn authenticate(key: &PublicKey, data: &[u8], signature: &str, filename: &str) -> Result<String> {
+pub(crate) fn authenticate(
+    key: &PublicKey,
+    data: &[u8],
+    signature: &str,
+    filename: &str,
+) -> Result<String> {
     if signature.len() as u64 > MAX_SIG {
         return Err(SIGNATURE);
     }
-    let sig = Signature::decode(&decode(signature)?).map_err(|_| SIGNATURE)?;
+    let decoded = decode(signature)?;
+    // Minisign deliberately leaves the first comment unauthenticated.
+    // Accept only the fixed envelope produced by the pinned Tauri CLI.
+    if decoded.lines().count() != 4
+        || decoded.lines().next() != Some("untrusted comment: signature from tauri secret key")
+    {
+        return Err(SIGNATURE);
+    }
+    let sig = Signature::decode(&decoded).map_err(|_| SIGNATURE)?;
     key.verify(data, &sig, false).map_err(|_| SIGNATURE)?;
     let field = |prefix: &str| {
         let mut values = sig
@@ -137,16 +150,26 @@ impl Release {
     }
 
     pub fn validate(&self, signed: &str) -> Result<()> {
+        self.validate_channel(signed, "lab-v", PACKAGE, MAX_PACKAGE)
+    }
+
+    pub(crate) fn validate_channel(
+        &self,
+        signed: &str,
+        prefix: &str,
+        package: &str,
+        max_size: u64,
+    ) -> Result<()> {
         let version = stable(&self.version)?;
         let url = format!(
-            "https://github.com/markl2006/VIOLETT-/releases/download/lab-v{version}/{PACKAGE}"
+            "https://github.com/markl2006/VIOLETT-/releases/download/{prefix}{version}/{package}"
         );
         if self.version != signed
             || self.platforms.arm != self.platforms.intel
             || self.platforms.arm.url != url
             || !is_hex(&self.sha256, 64)
             || !is_hex(&self.commit, 40)
-            || !(1..=MAX_PACKAGE).contains(&self.size)
+            || !(1..=max_size).contains(&self.size)
             || self.agent_protocol == 0
             || self.landscape == 0
             || self.notes.trim().is_empty()
@@ -166,9 +189,13 @@ impl Release {
     }
 
     pub fn verify_package(&self, key: &PublicKey, data: &[u8]) -> Result<()> {
+        self.verify_named(key, data, PACKAGE)
+    }
+
+    pub(crate) fn verify_named(&self, key: &PublicKey, data: &[u8], package: &str) -> Result<()> {
         if data.len() as u64 != self.size
             || hex::encode(Sha256::digest(data)) != self.sha256
-            || authenticate(key, data, &self.platforms.arm.signature, PACKAGE)? != self.version
+            || authenticate(key, data, &self.platforms.arm.signature, package)? != self.version
         {
             return Err(SIGNATURE);
         }

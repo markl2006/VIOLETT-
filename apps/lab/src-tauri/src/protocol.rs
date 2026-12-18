@@ -152,9 +152,9 @@ pub struct Health {
     gpu: Option<Gpu>,
     ollama: Option<Ollama>,
     error: Option<String>,
-    commit: String,
-    model: String,
-    digest: String,
+    pub commit: String,
+    pub model: String,
+    pub digest: String,
     contexts: Vec<u32>,
     suites: Vec<Suite>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -169,6 +169,20 @@ pub struct Health {
 }
 
 impl Health {
+    // A new agent commit requires a new diagnostic. Landscape readiness is
+    // deliberately separate from support for the negotiated wire protocol.
+    pub fn supports(&self, protocol: u8, landscape: u8) -> bool {
+        self.v == protocol
+            && self.landscape.as_ref().is_some_and(|l| l.v == landscape)
+            && [
+                Suite::Compatibility,
+                Suite::Diagnostic,
+                Suite::Qualification,
+            ]
+            .iter()
+            .all(|suite| self.suites.contains(suite))
+    }
+
     pub fn allows(&self, settings: &Settings) -> bool {
         settings.valid()
             && !self.updating()

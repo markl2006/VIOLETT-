@@ -66,7 +66,7 @@ beforeEach(() => {
   approve.mockReset().mockResolvedValue(undefined)
   ipc.mockReset().mockImplementation(async (cmd, args) => {
     if (cmd === 'list_reports' || cmd === 'read_references') return []
-    if (cmd === 'update_status') return { version: '0.3.10', configured: true }
+    if (cmd === 'update_status') return { version: '0.3.10', configured: true, channel: 'developer_id' }
     if (cmd === 'check_update') {
       return { version: '0.4.0', agent_protocol: 1, landscape: 1, published: '', notes: 'Mac', token: 'fake' }
     }

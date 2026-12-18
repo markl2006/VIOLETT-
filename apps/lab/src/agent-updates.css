@@ -24,8 +24,6 @@
 .agent-offer dd { min-width: 0; color: var(--body); }
 .agent-offer p { flex: 1 1 260px; font-size: 12px; }
 .agent-offer button { flex: none; }
-.supervisor-link { margin-top: 14px; color: var(--body); font-size: 12px; }
-.supervisor-link button { flex: none; }
 @media (prefers-reduced-motion: no-preference) {
   .supervisor-spin { animation: supervisor-spin 1.5s linear infinite; }
   @keyframes supervisor-spin { to { transform: rotate(360deg); } }

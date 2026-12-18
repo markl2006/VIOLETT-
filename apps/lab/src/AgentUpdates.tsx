@@ -26,8 +26,9 @@ export function updateSignal({ health, agentUpdate, updating }: Agent) {
   }
 }
 
-function meetsMinimum(version: string | undefined, minimum: string) {
-  const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+export const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+
+export function meetsMinimum(version: string | undefined, minimum: string) {
   if (!version || !stable.test(version) || !stable.test(minimum)) return false
   const here = version.split('.').map(BigInt)
   const need = minimum.split('.').map(BigInt)
@@ -64,7 +65,7 @@ const statusText: Record<Supervisor['phase'], string> = {
   incompatible: 'This release is incompatible. Check the Mac version and Windows supervisor.',
 }
 
-function statusDescription({ health, agentUpdate, updating }: Agent) {
+export function statusDescription({ health, agentUpdate, updating }: Agent) {
   if (updating && !health)
     return 'Waiting for the Windows agent to reconnect. Keep Lab open for automatic verification.'
   if (agentUpdate?.state === 'confirming') return 'Review the release in the confirmation dialog on this Mac.'
@@ -75,6 +76,30 @@ function statusDescription({ health, agentUpdate, updating }: Agent) {
   const s = health?.supervisor
   if (s?.phase === 'available' && !s.offer) return 'No reviewable release. Check the Windows supervisor.'
   return s && statusText[s.phase]
+}
+
+export function AgentReleaseDetails({ offer }: { offer: AgentRelease }) {
+  return (
+    <>
+      <pre tabIndex={0} aria-label="Windows release notes">
+        {offer.notes || 'No release notes supplied.'}
+      </pre>
+      <dl>
+        <div>
+          <dt>Commit</dt>
+          <dd><code>{offer.commit}</code></dd>
+        </div>
+        <div>
+          <dt>Signer</dt>
+          <dd><code>{offer.signer}</code></dd>
+        </div>
+        <div>
+          <dt>Release ID</dt>
+          <dd><code>{offer.id}</code></dd>
+        </div>
+      </dl>
+    </>
+  )
 }
 
 export function AgentUpdates({ agent, mac, busy }: { agent: Agent; mac?: string; busy: boolean }) {
@@ -115,23 +140,7 @@ export function AgentUpdates({ agent, mac, busy }: { agent: Agent; mac?: string;
               Requires Mac app v{offer.min_mac} or later · Protocol v{offer.protocol}
             </small>
           </div>
-          <pre tabIndex={0} aria-label="Windows release notes">
-            {offer.notes || 'No release notes supplied.'}
-          </pre>
-          <dl>
-            <div>
-              <dt>Commit</dt>
-              <dd><code>{offer.commit}</code></dd>
-            </div>
-            <div>
-              <dt>Signer</dt>
-              <dd><code>{offer.signer}</code></dd>
-            </div>
-            <div>
-              <dt>Release ID</dt>
-              <dd><code>{offer.id}</code></dd>
-            </div>
-          </dl>
+          <AgentReleaseDetails offer={offer} />
           <div className="bar">
             <p className={blocked ? 'warn' : ''}>
               {blocked || 'Review the changes before confirming. The agent on ' + health?.device + ' will restart.'}

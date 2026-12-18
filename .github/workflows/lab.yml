@@ -11,6 +11,8 @@ on:
       - 'tests/test_lab*.py'
       - 'scripts/lab_release*'
       - 'scripts/lab_agent_release.py'
+      - 'scripts/lab_private_release.py'
+      - '.github/workflows/lab-private-release.yml'
       - 'scripts/windows_tests.py'
       - '.github/workflows/lab-agent-release.yml'
       - '.github/workflows/lab-release.yml'
@@ -70,6 +72,7 @@ jobs:
         run: |
           bash -n scripts/lab_release_macos.sh
           python -m unittest discover -s tests -p 'test_lab_release*.py' -v
+          python -m unittest discover -s tests -p 'test_lab_private_release.py' -v
       - name: Check the desktop and Python agent contract
         working-directory: apps/lab
         run: |
@@ -78,4 +81,5 @@ jobs:
           npm test
           cargo fmt --manifest-path src-tauri/Cargo.toml --check
           cargo test --manifest-path src-tauri/Cargo.toml --locked -- --include-ignored
+          cargo test --manifest-path src-tauri/Cargo.toml --features private-updates --locked -- --include-ignored --skip public_repository_smoke
           npm run tauri -- build --debug --bundles app

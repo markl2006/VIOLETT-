@@ -74,6 +74,8 @@ class Handler(BaseHTTPRequestHandler):
             body = decode(raw)
             if pairing:
                 return {"token": agent.pair(body)}
+            if agent.management and self.path == "/v1/updates/restart":
+                return agent.management.reserve_restart(body)
             if agent.management and self.path in ("/v1/handshake", "/v1/updates/approve"):
                 return agent.management.exchange(body, approve=self.path == "/v1/updates/approve")
             if self.path == "/v1/runs":

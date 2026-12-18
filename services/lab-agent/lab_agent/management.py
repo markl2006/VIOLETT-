@@ -2,6 +2,7 @@
 
 import re
 import secrets
+import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -36,6 +37,7 @@ class Management:
         self.minimum = version(boot["min_mac"])
         self.mac: str | None = None
         self.pending = False
+        self.restart: tuple[str, float] | None = None
         self.status = boot["status"]
         agent.management = self
 
@@ -62,7 +64,33 @@ class Management:
         return data
 
     def can_run(self) -> bool:
-        return self.mac is not None and self.status["phase"] not in ("installing", "verifying")
+        return (
+            self.mac is not None
+            and self.status["phase"] not in ("installing", "verifying")
+            and (self.restart is None or time.monotonic() >= self.restart[1])
+        )
+
+    def reserve_restart(self, body: Row) -> Row:
+        """Close the final health-to-restart race without a persistent PC lockout."""
+        with self.agent.lock:
+            require(body.keys() == {*self.identity, "mac", "target", "latest"})
+            latest = self.agent._latest()
+            require(
+                self.can_run()
+                and self.status["phase"] in ("idle", "available")
+                and type(body["protocol"]) is int
+                and all(body[k] == v for k, v in self.identity.items())
+                and self.mac == body["mac"]
+                and version(body["target"]) > version(self.mac)
+                and not self.agent.closing
+                and not (self.agent.worker and self.agent.worker.is_alive())
+                and (latest is None or latest["status"] not in ("running", "cancelling"))
+                and body["latest"] == (latest["id"] if latest else None),
+                "restart_unavailable",
+                409,
+            )
+            self.restart = body["target"], time.monotonic() + 120
+            return {"target": body["target"], "challenge": self.identity["challenge"]}
 
     def exchange(self, body: Row, *, approve: bool) -> Row:
         with self.agent.lock:
@@ -81,6 +109,8 @@ class Management:
                 if self.mac != body["mac"] or self.status["phase"] == "verifying":
                     self.notify({"event": "handshake", **body})
                 self.mac = body["mac"]
+                if self.restart and self.mac == self.restart[0]:
+                    self.restart = None
                 return body
             latest = self.agent._latest()
             offer = self.status["offer"]
