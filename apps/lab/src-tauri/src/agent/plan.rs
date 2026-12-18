@@ -73,7 +73,7 @@ struct Reservation {
     target: String,
 }
 
-fn reserve(link: &Link, health: &Health, target: &str) -> Result<()> {
+fn reserve(link: &Link, health: &Health, target: &str) -> Result<Instant> {
     let supervisor = health.supervisor.as_ref().ok_or(SUPERVISED)?;
     if !supports_lease(&supervisor.version) || stable(target)? <= stable(MAC)? {
         return Err(INCOMPATIBLE);
@@ -81,16 +81,24 @@ fn reserve(link: &Link, health: &Health, target: &str) -> Result<()> {
     let mut body = json!(health.handshake().ok_or(SUPERVISED)?);
     body["latest"] = json!(health.latest.as_ref().map(|r| &r.id));
     body["target"] = json!(target);
+    // The Windows lease starts inside this POST. Charge the round trip,
+    // but not discovery, health checks or Keychain interaction beforehand.
+    let requested = Instant::now();
     let echo: Reservation = link.request("/updates/restart", Some(body), 1024)?;
     if echo.v != 1 || echo.challenge != supervisor.challenge || echo.target != target {
         return Err(INVALID);
     }
-    Ok(())
+    Ok(requested)
 }
 
-fn standalone(archive: &Archive, protocol: u8, landscape: u8, target: Option<&str>) -> Result<()> {
+fn standalone(
+    archive: &Archive,
+    protocol: u8,
+    landscape: u8,
+    target: Option<&str>,
+) -> Result<Option<Instant>> {
     let Some(c) = credential()? else {
-        return Ok(());
+        return Ok(None);
     };
     let link = Link::from_keychain(c)?;
     let health = link.checked_health(|h| ready(h, archive, protocol, landscape))?;
@@ -100,14 +108,14 @@ fn standalone(archive: &Archive, protocol: u8, landscape: u8, target: Option<&st
             .as_ref()
             .is_some_and(|s| supports_lease(&s.version))
         {
-            reserve(&link, &health, target)?;
+            return reserve(&link, &health, target).map(Some);
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 pub fn ready_for_mac(archive: &Archive, protocol: u8, landscape: u8) -> Result<()> {
-    standalone(archive, protocol, landscape, None)
+    standalone(archive, protocol, landscape, None).map(|_| ())
 }
 
 pub fn reserve_mac_restart(
@@ -115,7 +123,7 @@ pub fn reserve_mac_restart(
     protocol: u8,
     landscape: u8,
     target: &str,
-) -> Result<()> {
+) -> Result<Option<Instant>> {
     standalone(archive, protocol, landscape, Some(target))
 }
 
@@ -353,7 +361,7 @@ impl UpdatePlan {
         self.final_health(archive, &self.link()?).map(|_| ())
     }
 
-    pub fn reserve_restart(&self, archive: &Archive, target: &str) -> Result<()> {
+    pub fn reserve_restart(&self, archive: &Archive, target: &str) -> Result<Instant> {
         let link = self.link()?;
         reserve(&link, &self.final_health(archive, &link)?, target)
     }

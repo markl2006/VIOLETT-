@@ -107,7 +107,8 @@ async fn pair_agent(app: AppHandle, id: String, code: String) -> Result<()> {
     let root = app.path().app_data_dir().map_err(|_| STORAGE_ERROR)?;
     background(move || {
         let _transaction = updates::transaction(&root)?;
-        agent::pair(id, code)
+        agent::pair(id, code)?;
+        updates::pairing_changed(&root)
     })
     .await
 }
@@ -117,7 +118,8 @@ async fn forget_agent(app: AppHandle) -> Result<()> {
     let root = app.path().app_data_dir().map_err(|_| STORAGE_ERROR)?;
     background(move || {
         let _transaction = updates::transaction(&root)?;
-        agent::forget()
+        agent::forget()?;
+        updates::pairing_changed(&root)
     })
     .await
 }

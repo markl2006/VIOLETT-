@@ -192,7 +192,7 @@ it('shows notes as inert text, warns when unpaired and sends only the token afte
   expect(screen.queryByText('Update & Restart')).toBeNull()
   expect(install.mock.calls).toEqual([[{ token: release.token }]])
   expect(ipc.mock.calls.map(([cmd]) => cmd).sort()).toEqual(
-    ['agent_health', 'agent_health', 'check_update', 'install_update', 'list_reports', 'update_status'],
+    ['agent_health', 'agent_health', 'check_update', 'install_update', 'list_reports', 'update_status', 'update_status'],
   )
 })
 
@@ -500,6 +500,39 @@ it('discards an interrupted approval and requires a fresh manual check, even aft
   await advance(8000)
   expect(button('Update Everything').hasAttribute('disabled')).toBe(true)
   expect(check).toHaveBeenCalledTimes(1)
+  expect(combined).toHaveBeenCalledTimes(1)
+})
+
+it('suspends old receipt reads during a native update, then reads the final receipt once', async () => {
+  const prior = 'Previous update confirmed.'
+  const late = 'Windows approval may have been interrupted.'
+  const final = 'Lab verified the new Windows version.'
+  const inFlight = pending<typeof local & { recovery: string }>()
+  const native = pending<string>()
+  status
+    .mockResolvedValueOnce({ ...local, recovery: prior })
+    .mockReturnValueOnce(inFlight.promise)
+    .mockResolvedValue({ ...local, recovery: final })
+  agent.mockResolvedValue(managed)
+  check.mockResolvedValue(null)
+  combined.mockReturnValueOnce(native.promise)
+  progress.mockResolvedValue('Verifying the Windows agent…')
+  await timedOpen()
+  expect(dialog().textContent).toContain(prior)
+  await advance(4000)
+  expect(status).toHaveBeenCalledTimes(2)
+  await act(async () => fireEvent.click(button('Check for Updates')))
+  fireEvent.click(button('Update Everything'))
+  await act(async () => inFlight.resolve({ ...local, recovery: late }))
+  await advance(8000)
+  expect(dialog().textContent).toContain('Verifying the Windows agent')
+  expect(dialog().textContent).not.toContain(prior)
+  expect(dialog().textContent).not.toContain(late)
+  expect(status).toHaveBeenCalledTimes(2)
+  expect(dismiss).not.toHaveBeenCalled()
+  await act(async () => native.resolve('updated'))
+  expect(status).toHaveBeenCalledTimes(3)
+  expect(dialog().textContent).toContain(final)
   expect(combined).toHaveBeenCalledTimes(1)
 })
 

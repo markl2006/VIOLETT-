@@ -1,6 +1,6 @@
 //! An interrupted transaction is an advisory receipt, never permission to retry.
 //! No token, credential, path, artifact, challenge or command is persisted here.
-use crate::{agent, Result};
+use crate::Result;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -41,6 +41,7 @@ enum Step {
     Started,
     Complete,
     Stopped,
+    PairingChanged,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -110,6 +111,8 @@ impl Receipt {
             Step::Mac => "The Mac update did not finish. Check for updates again.",
             Step::Handoff if current == self.target => "Mac update launched. Check the local archive and connection.",
             Step::Handoff | Step::Stopped => "Mac installation was interrupted or blocked. Check both versions before trying again.",
+            Step::Started | Step::Complete if current != self.target => "This copy of Lab differs from the version in the update receipt. Check which app you opened.",
+            Step::PairingChanged => "The Windows pairing changed before update confirmation. Check both versions.",
             Step::Started => "Mac update started. Waiting for the expected Windows agent to reconnect and authenticate.",
             Step::Complete if self.expected.is_none() => "Mac update confirmed. Lab opened the local archive.",
             Step::Complete => "Update confirmed. Lab verified the requested versions and connection.",
@@ -170,7 +173,28 @@ pub(super) fn launched(root: &Path, current: &str, handoff: Option<&str>) -> Res
     Ok(())
 }
 
-pub(super) fn connected(root: &Path, status: &agent::Status) -> Result<()> {
+// Pairing commands already hold the transaction lock. A new workstation
+// with the same DNS name must not complete a pending reconnect.
+pub(super) fn pairing_changed(root: &Path) -> Result<()> {
+    let _lock = IO.lock().map_err(|_| ERROR)?;
+    if let Some(mut item) = load(root)? {
+        if item.expected.is_some() && matches!(item.step, Step::Handoff | Step::Started) {
+            item.step = Step::PairingChanged;
+            item.expected = None;
+            item.handoff = None;
+            item.persist(root)?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn connected(root: &Path, matches: impl FnOnce(&str, &str, &str) -> bool) -> Result<()> {
+    // The old process can still own the handoff. In that case the new app's
+    // next authenticated poll retries confirmation without touching the file.
+    if !root.join(NAME).exists() {
+        return Ok(());
+    }
+    let _transaction = transaction(root)?;
     let _lock = IO.lock().map_err(|_| ERROR)?;
     if let Some(mut item) = load(root)? {
         if item.step == Step::Started
@@ -178,7 +202,7 @@ pub(super) fn connected(root: &Path, status: &agent::Status) -> Result<()> {
             && item
                 .expected
                 .as_ref()
-                .is_some_and(|(d, v, c)| agent::recovery_matches(status, d, v, c))
+                .is_some_and(|(d, v, c)| matches(d, v, c))
         {
             item.step = Step::Complete;
             item.persist(root)?;
@@ -229,14 +253,66 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let guard = transaction(root).unwrap();
-        let mut r = Receipt::new("1.0.0", None);
+        let mut r = Receipt::new(super::super::VERSION, None);
         r.handoff(root, false).unwrap();
         assert!(transaction(root).is_err());
         assert!(dismiss(root).is_err());
-        launched(root, "1.0.0", None).unwrap();
+        launched(root, super::super::VERSION, None).unwrap();
         assert!(message(root).unwrap().contains("archive"));
         drop(guard);
         dismiss(root).unwrap();
         assert!(message(root).is_none());
+    }
+
+    #[test]
+    fn reconnect_waits_for_lock_and_never_confirms_a_different_app_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let guard = transaction(root).unwrap();
+        let mut receipt = Receipt::new(
+            super::super::VERSION,
+            Some(("pc".into(), "1.1.0".into(), "a".repeat(40))),
+        );
+        receipt.handoff(root, false).unwrap();
+        launched(root, super::super::VERSION, None).unwrap();
+        assert!(connected(root, |_, _, _| panic!("unexpected write")).is_err());
+        let waiting = load(root).unwrap().unwrap();
+        assert_eq!(waiting.step, Step::Started);
+        assert!(waiting.note("0.0.1").contains("differs"));
+        drop(guard);
+        connected(root, |_, _, _| false).unwrap();
+        assert_eq!(load(root).unwrap().unwrap().step, Step::Started);
+        connected(root, |d, v, c| {
+            d == "pc" && v == "1.1.0" && c == "a".repeat(40)
+        })
+        .unwrap();
+        let complete = load(root).unwrap().unwrap();
+        assert_eq!(complete.step, Step::Complete);
+        assert!(complete.note("0.0.1").contains("differs"));
+        assert!(complete.note(super::super::VERSION).contains("confirmed"));
+    }
+
+    #[test]
+    fn replacement_pairing_cannot_finish_a_previous_reconnect() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut r = Receipt::new(
+            super::super::VERSION,
+            Some(("pc".into(), "1.1.0".into(), "a".repeat(40))),
+        );
+        for launched_already in [false, true] {
+            let guard = transaction(root).unwrap();
+            let nonce = r.handoff(root, true).unwrap();
+            if launched_already {
+                launched(root, super::super::VERSION, nonce.as_deref()).unwrap();
+            }
+            pairing_changed(root).unwrap();
+            drop(guard);
+            launched(root, super::super::VERSION, nonce.as_deref()).unwrap();
+            connected(root, |_, _, _| panic!("stale pairing")).unwrap();
+            let stopped = load(root).unwrap().unwrap();
+            assert_eq!(stopped.step, Step::PairingChanged);
+            assert!(stopped.expected.is_none() && stopped.handoff.is_none());
+        }
     }
 }

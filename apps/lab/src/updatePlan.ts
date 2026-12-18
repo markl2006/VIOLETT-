@@ -38,12 +38,12 @@ export function validRelease(next: Release) {
 export function useUpdateStatus(ready: boolean) {
   const [info, setInfo] = useState<Local | null>()
   const [attempt, retry] = useState(0)
-  const [installing, setInstalling] = useState(false)
+  const [installing, setLocked] = useState(false)
   const [dismissing, setDismissing] = useState(false)
   const [dismissError, setDismissError] = useState(false)
   const generation = useRef(0)
   useEffect(() => {
-    if (!ready) return
+    if (!ready || installing) return
     const current = ++generation.current
     let timer: ReturnType<typeof setTimeout>
     async function read(initial = false) {
@@ -72,11 +72,23 @@ export function useUpdateStatus(ready: boolean) {
       generation.current++
       clearTimeout(timer)
     }
-  }, [ready, attempt])
+  }, [ready, attempt, installing])
   return {
     info,
     installing,
-    setInstalling,
+    setInstalling(active: boolean) {
+      // A checkpoint describes an interruption only after the operation ends.
+      // Invalidate outstanding reads before native can write a new checkpoint.
+      generation.current++
+      setLocked(active)
+      if (active) {
+        setDismissError(false)
+        setInfo((previous) => (previous?.recovery ? { ...previous, recovery: null } : previous))
+      } else {
+        // Refresh even if an immediate IPC reply batched both lock transitions.
+        retry((n) => n + 1)
+      }
+    },
     dismissing,
     dismissError,
     retry: () => {

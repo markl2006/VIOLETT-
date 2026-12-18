@@ -28,6 +28,9 @@ const UNAVAILABLE: &str =
     "No published Mac feed is available. Try again after a signed Lab release.";
 const BUSY: &str = "Another update operation is in progress.";
 const RETRY: &str = "The selected release expired or changed. Check for updates again.";
+const OLDER: &str = "The signed Mac release is older than this installation. Check the release channel before updating.";
+const LEASE_STALE: &str =
+    "The Windows restart reservation is too old. Wait two minutes and check for updates again.";
 const APPLE: &str = "Apple signature or team verification failed. Use the official signed Lab app.";
 const LOCATION: &str = "Open the installed VIOLETT Lab.app from Applications before updating.";
 const INSTALL: &str =
@@ -145,7 +148,13 @@ pub fn transaction(root: &Path) -> Result<std::fs::File> {
     recovery::transaction(root)
 }
 pub fn connected(root: &Path, status: &agent::Status) {
-    let _ = recovery::connected(root, status);
+    let _ = recovery::connected(root, |d, v, c| agent::recovery_matches(status, d, v, c));
+}
+
+pub fn pairing_changed(root: &Path) -> Result<()> {
+    recovery::pairing_changed(root).map_err(|_| {
+        "The pairing changed, but Lab could not update its recovery notice. Verify both versions."
+    })
 }
 
 #[derive(Serialize)]
@@ -258,8 +267,16 @@ fn latest(client: &Client, key: &minisign_verify::PublicKey) -> Result<(Release,
     Ok((Release::read(key, &bytes, &signature)?, bytes))
 }
 
+fn newer_than_installed(version: &str) -> Result<bool> {
+    match stable(version)?.cmp(&stable(VERSION)?) {
+        std::cmp::Ordering::Less => Err(OLDER),
+        std::cmp::Ordering::Equal => Ok(false),
+        std::cmp::Ordering::Greater => Ok(true),
+    }
+}
+
 fn offer(slot: &mut Option<Ticket>, release: Release, data: &[u8]) -> Result<Option<Offer>> {
-    if stable(&release.version)? <= stable(VERSION)? {
+    if !newer_than_installed(&release.version)? {
         return Ok(None);
     }
     let mut random = [0; 32];
@@ -350,6 +367,14 @@ struct Mac {
     package: Vec<u8>,
 }
 
+fn check_lease(reserved: Option<Instant>) -> Result<()> {
+    // Leave room in the 120 s reservation for the 90 s launch check.
+    if reserved.is_some_and(|start| start.elapsed() >= Duration::from_secs(20)) {
+        return Err(LEASE_STALE);
+    }
+    Ok(())
+}
+
 impl Mac {
     fn verify(
         app: &AppHandle,
@@ -430,7 +455,7 @@ impl Mac {
         stage: Option<tempfile::TempDir>,
         root: &Path,
         nonce: Option<&str>,
-        reserved: Instant,
+        reserved: Option<Instant>,
     ) -> Result<Outcome> {
         progress("Restarting the verified Mac app and checking its archive…");
         match (PRIVATE, stage, &self.team) {
@@ -439,9 +464,7 @@ impl Mac {
                 local_build::check_current(&self.current, &home)?;
                 let next = output.path().join(local_build::NAME);
                 local_build::verify(&next, &self.update.version)?;
-                if reserved.elapsed() >= Duration::from_secs(20) {
-                    return Err(RETRY);
-                }
+                check_lease(reserved)?;
                 // Never automatically remove the previous working copy, including on a crash.
                 let _backup = output.keep();
                 handoff::activate(
@@ -454,11 +477,10 @@ impl Mac {
                 Ok(Outcome::Exit)
             }
             (false, None, Some(team)) => {
-                if installed(&self.current)? != *team
-                    || reserved.elapsed() >= Duration::from_secs(20)
-                {
+                if installed(&self.current)? != *team {
                     return Err(APPLE);
                 }
+                check_lease(reserved)?;
                 self.update.install(&self.package).map_err(|_| INSTALL)?;
                 Ok(Outcome::Restart)
             }
@@ -537,10 +559,10 @@ fn run(
     let key = active_key()?;
     let client = client()?;
     let (release, data) = latest(&client, &key)?;
-    let newer = stable(&release.version)? > stable(VERSION)?;
+    let newer = newer_than_installed(&release.version)?;
     if newer != ticket.is_some()
         || ticket.as_ref().is_some_and(|t| !t.matches(&data))
-        || (!newer && (!combined || id.is_none() || release.version != VERSION))
+        || (!newer && (!combined || id.is_none()))
     {
         return Err(RETRY);
     }
@@ -599,15 +621,15 @@ fn run(
             };
             let stage = mac.stage()?;
             progress("Rechecking the release and reserving Windows for the Mac restart…");
-            if latest(&client, &key)?.1 != data {
+            let (current, bytes) = latest(&client, &key)?;
+            if !newer_than_installed(&current.version)? || bytes != data {
                 return Err(RETRY);
             }
-            let reserved = Instant::now();
-            if let Some(plan) = &windows {
-                plan.reserve_restart(&archive, &release.version)?;
+            let reserved = if let Some(plan) = &windows {
+                Some(plan.reserve_restart(&archive, &release.version)?)
             } else {
-                agent::reserve_mac_restart(&archive, protocol, landscape, &release.version)?;
-            }
+                agent::reserve_mac_restart(&archive, protocol, landscape, &release.version)?
+            };
             let nonce = receipt.handoff(&root, PRIVATE)?;
             mac.activate(stage, &root, nonce.as_deref(), reserved)
                 .inspect_err(|_| receipt.stopped(&root))

@@ -136,12 +136,13 @@ fn rejects_unsafe_remote_fields_even_after_authentication() {
 #[test]
 fn offer_must_be_new_unchanged_unexpired_and_used_only_once() {
     let mut slot = None;
-    for v in [VERSION, "0.0.1"] {
-        let mut old = release();
-        old.version = v.into();
-        assert!(offer(&mut slot, old, b"").unwrap().is_none());
-        assert!(slot.is_none());
-    }
+    let mut same = release();
+    same.version = VERSION.into();
+    assert!(offer(&mut slot, same, b"").unwrap().is_none());
+    let mut old = release();
+    old.version = "0.0.1".into();
+    assert!(matches!(offer(&mut slot, old, b""), Err(OLDER)));
+    assert!(slot.is_none());
     let first = offer(&mut slot, release(), b"preview").unwrap().unwrap();
     assert!(Ticket::consume(&mut slot, "untrusted").is_err());
     assert!(Ticket::consume(&mut slot, &first.token).is_err());
@@ -154,6 +155,16 @@ fn offer_must_be_new_unchanged_unexpired_and_used_only_once() {
     ticket.issued -= TTL;
     assert!(!ticket.matches(b"preview"));
     assert!(Ticket::consume(&mut Some(ticket), &next.token).is_err());
+}
+
+#[test]
+fn restart_safety_budget_applies_only_to_actual_windows_reservations() {
+    assert_eq!(check_lease(None), Ok(()));
+    assert_eq!(check_lease(Some(Instant::now())), Ok(()));
+    assert_eq!(
+        check_lease(Some(Instant::now() - Duration::from_secs(20))),
+        Err(LEASE_STALE)
+    );
 }
 
 #[test]
