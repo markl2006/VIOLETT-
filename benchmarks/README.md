@@ -1,6 +1,6 @@
 # PRIME conversation benchmark
 
-Run from the checkout root with Python 3.11+ on macOS or Linux. After dependency installation, these commands use temporary synthetic accounts and make no network requests. See the [measured results](../docs/conversation.md#offline-results) and [case-level data](results-macos.csv).
+Run from the checkout root with Python 3.11+ on macOS, Linux or [Windows](../docs/windows-compatibility.md). The examples below use a POSIX shell. In PowerShell, set `$env:PYTHONPATH = 'src'` once and start each command at `uv`. After dependency installation, these commands use temporary synthetic accounts and make no network requests. See the [measured results](../docs/conversation.md#offline-results) and [case-level data](results-macos.csv).
 
 ```sh
 PYTHONPATH=src uv run --frozen --python 3.11 python -m benchmarks
@@ -30,7 +30,7 @@ The default command lists case outcomes and aggregate measurements. A failed cas
 | Rounds | Sum of model generations and tool batches admitted to the workflow. A rejection before admission still counts as a proposal. |
 | First response and total latency | Wall time from entering the stream to the first nonempty visible delta, falling back to the final response. Total time ends when the stream closes. Startup, fixture turns and grading are excluded. Reports medians and nearest-rank p95 total latency. |
 | Context and output tokens | Cumulative PRIME estimates across generations. The fixture reports no tokenizer counts. PRIME charges UTF-8 bytes plus input framing and schemas. Repeated input is counted on every round. |
-| Local resources | Process CPU time summed over timed intervals and peak resident memory of the entire Python process including setup, converted to MiB. No GPU, server, model load or inference cost is measured. |
+| Local resources | Process CPU time summed over timed intervals and process peak memory including setup, in MiB. Windows uses peak working set, macOS and Linux use maximum resident set size. Unavailable readings are null in JSON. No GPU, server, model load or inference cost is measured. |
 
 One run gives one timing sample per case. Compare repeated runs on the same host before interpreting differences. Required terms check selected facts, leaving fluency and broader semantic quality to human review.
 

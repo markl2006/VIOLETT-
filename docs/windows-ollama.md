@@ -1,19 +1,30 @@
 # Validate local Qwen on the Windows RTX 5080
 
-**Hardware qualification is pending.** Run from an isolated checkout in PowerShell with Python 3.11, `uv` and locked dependencies cached. Use a trusted, quiet host with one [RTX 5080](https://docs.ollama.com/gpu), its NVIDIA driver and an authorized, already running loopback Ollama server with cloud features disabled. Use only installed, approved weights. These commands leave services and persistent settings alone. Live inference can load weights into memory.
+**Hardware qualification is pending.** Run from an isolated checkout in PowerShell with Python 3.11, `uv` and a checkout at `$HOME\VIOLETT`. Dependency sync may use the network. The test and diagnostic commands use the frozen environment. Use a trusted, quiet host with one [RTX 5080](https://docs.ollama.com/gpu), its NVIDIA driver and an authorized, already running loopback Ollama server with cloud features disabled. Use only installed, approved weights. These commands leave services and persistent settings alone. Live inference can load weights into memory.
 
-## 1. Check the software offline
+## 1. Update the PC after merge and run every offline test
+
+Use ordinary PowerShell. If your checkout is elsewhere, change the first path. Stop on a dirty tree, a diverged branch or a failing suite. Review the [Windows report](windows-compatibility.md) and confirm the checked-out commit includes the merge before continuing.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath (Join-Path $HOME 'VIOLETT')
+$changes = git status --porcelain
+if ($LASTEXITCODE -ne 0 -or $changes) { throw 'Check the working tree before updating' }
+git switch main
+if ($LASTEXITCODE -ne 0) { throw 'Cannot switch to main' }
+git pull --ff-only origin main
+if ($LASTEXITCODE -ne 0) { throw 'Cannot fast-forward main' }
+git log -1 --oneline
+if (-not (Test-Path -LiteralPath scripts/windows_tests.py)) { throw 'Windows changes missing' }
+uv sync --frozen --python 3.11
+if ($LASTEXITCODE -ne 0) { throw 'Locked environment setup failed' }
 $env:PYTHONPATH = 'src'
-uv run --offline --frozen --python 3.11 python -m unittest discover -s tests -p 'test_diagnostics*.py' -v
-if ($LASTEXITCODE -ne 0) { throw 'Offline diagnostics failed' }
-uv run --offline --frozen --python 3.11 python -m unittest discover -s tests -p 'test_local_models.py' -v
-if ($LASTEXITCODE -ne 0) { throw 'Model harness checks failed' }
+uv run --offline --frozen --python 3.11 python scripts/windows_tests.py
+if ($LASTEXITCODE -ne 0) { throw 'Inspect runtime/windows-tests before proceeding' }
 ```
 
-These tests inject HTTP frames and GPU readings. The [matched reasoning evaluation](metacognition.md) also uses a simulated provider. Neither measures model quality or hardware speed.
+The offline diagnostics inject HTTP frames and GPU readings. The [matched reasoning evaluation](metacognition.md) also uses a simulated provider. Neither measures model quality or hardware speed.
 
 ## 2. Verify the test host
 
@@ -46,6 +57,9 @@ In the original window run the following. The `uv` offline flag limits dependenc
 ```powershell
 $raw = uv run --offline --frozen --python 3.11 python -m benchmarks.diagnostics --live --digest $approved --quantization Q4_K_M
 $exitCode = $LASTEXITCODE
+$report = Join-Path $env:TEMP ('violett-rtx5080-' + [guid]::NewGuid() + '.json')
+$raw | Set-Content -LiteralPath $report -Encoding utf8
+Write-Output $report
 $raw
 if ($exitCode -ne 0) { throw 'Hardware check failed. Inspect the error code above.' }
 $result = $raw | ConvertFrom-Json

@@ -46,7 +46,7 @@ from violett.prime.types import BrainRequest, Budget
 from violett.prime.work import SQLiteWorkStore
 
 store = SQLiteWorkStore(roots)
-knowledge = KnowledgeMemory(roots, vault=VaultMemory(roots))  # POSIX vault adapter
+knowledge = KnowledgeMemory(roots, vault=VaultMemory(roots))
 procedures = ProcedureLibrary(roots, store)
 slots = InferenceSlots()
 brain = PrimeBrain(
@@ -67,7 +67,7 @@ state = brain.inspect(credential, response.task_id).cognition
 telemetry = brain.self_model(credential)
 ```
 
-The Windows synthetic host can construct `KnowledgeMemory(roots)` without a POSIX vault. Keep review and deletion actions in the authenticated host. The libraries accept a trusted `UserContext`, so allowing an untrusted client to construct one would break the ownership boundary. The demo session issuer, filesystem protections and unencrypted SQLite stores are development fixtures. Real personal data still needs production device authentication, account isolation at the OS layer, retention and encryption controls.
+The same example works on [Windows](windows-compatibility.md) and POSIX. Use `KnowledgeMemory(roots)` alone for a database-only host. Keep review and deletion actions in the authenticated host. The libraries accept a trusted `UserContext`, so allowing an untrusted client to construct one would break the ownership boundary. The demo session issuer, filesystem protections and unencrypted SQLite stores are development fixtures. Real personal data still needs production device authentication, account isolation at the OS layer, retention and encryption controls.
 
 ## Reasoning, working memory and verification
 
