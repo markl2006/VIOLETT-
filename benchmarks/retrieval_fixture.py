@@ -91,6 +91,10 @@ class Project:
 
 def corpus(split: str) -> tuple[Project, ...]:
     raw = Path(__file__).with_name("retrieval_cases.json").read_bytes()
+    # Existing Windows checkouts may predate the LF rule. Permit only a complete
+    # checkout conversion. Mixed endings and all other byte edits still fail.
+    if raw.count(b"\r\n") == raw.count(b"\n"):
+        raw = raw.replace(b"\r\n", b"\n")
     if sha256(raw).hexdigest() != DIGEST or split not in SPLITS:
         raise ValueError("Unknown split or changed evaluation labels")
     return tuple(

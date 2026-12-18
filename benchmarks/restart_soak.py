@@ -3,7 +3,6 @@
 import argparse
 import asyncio
 import json
-import sys
 from collections import Counter
 from collections.abc import AsyncGenerator
 from contextlib import aclosing, suppress
@@ -28,6 +27,7 @@ from violett.prime.work import SQLiteWorkStore
 
 from .cases import calculate, search
 from .reasoning import SimulatedProvider, Trial
+from .resources import process_peak_mib
 
 _ACCOUNTS = ("north", "south")
 
@@ -230,13 +230,6 @@ async def run(cycles: int = 60, seed: int = 313) -> dict[str, Any]:
                         break
         finally:
             await service.close()
-    peak = None
-    if sys.platform in ("linux", "darwin"):
-        import resource
-
-        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (
-            2**20 if sys.platform == "darwin" else 1024
-        )
     return {
         "provider": "offline simulation",
         "seed": seed,
@@ -251,7 +244,7 @@ async def run(cycles: int = 60, seed: int = 313) -> dict[str, Any]:
         "required": sum(len(t.calls) for t in trials),
         "wall_cycle_ms": round(sum(timings), 3),
         "cpu_ms": round((process_time_ns() - cpu) / 1e6, 3),
-        "process_peak_mib": peak,
+        "process_peak_mib": process_peak_mib(),
         "median_cycle_ms": round(median(timings), 3),
         "p95_cycle_ms": round(sorted(timings)[ceil(len(timings) * 0.95) - 1], 3),
     }
