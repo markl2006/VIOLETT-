@@ -234,4 +234,18 @@ fn public_repository_smoke() {
         detail.checks.as_ref().map(Vec::len),
         detail.statuses.as_ref().map(Vec::len),
     );
+    if let Some(pr) = repo.pulls.first() {
+        let selection = Selection {
+            number: pr.number,
+            base_sha: pr.base_sha.clone(),
+        };
+        let detail = revision(pr.sha.clone(), Some(selection)).unwrap();
+        assert_eq!(detail.sha, pr.sha);
+        eprintln!(
+            "First open PR. {} files, {:?} checks, {:?} statuses.",
+            detail.files.len(),
+            detail.checks.as_ref().map(Vec::len),
+            detail.statuses.as_ref().map(Vec::len),
+        );
+    }
 }
