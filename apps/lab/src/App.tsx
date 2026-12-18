@@ -26,6 +26,7 @@ import { Inspector } from './Inspector'
 import { RunDetails } from './RunDetails'
 import { Modal } from './shared'
 import { SoftwareUpdates, useUpdateStatus } from './Updates'
+import { updateSignal } from './AgentUpdates'
 import { example, library, type Entry, type Selection } from './library'
 
 import { running, useAgent } from './agent'
@@ -108,6 +109,14 @@ export function App() {
   const latest = progress?.run ?? health?.latest
   const archived = latest ? entries.find((e) => e.remoteId === latest.id) : undefined
   const active = running(latest)
+  const agentNotice = active ? '' : updateSignal(agent)
+  const connection = health
+    ? active
+      ? 'Running'
+      : 'Connected'
+    : agent.warning
+      ? 'Reconnecting'
+      : 'Disconnected'
   const monitor = () => navigate('Live inspector')
   const displayReport = ![
     'Live inspector',
@@ -273,19 +282,16 @@ export function App() {
             <CircleHelp size={16} />
             Help & shortcuts<kbd>⌘/</kbd>
           </button>
-          <button className="connection" onClick={() => navigate('Tests')}>
+          <button className="connection" title="Manage Windows agent in Tests" onClick={() => navigate('Tests')}>
             <Monitor size={19} />
             <span>
-              Windows agent
-              <small className={health ? 'good' : agent.warning ? 'warn' : ''}>
+              Windows agent{' '}
+              <small
+                aria-live="polite"
+                className={agentNotice ? 'review' : health ? 'good' : agent.warning ? 'warn' : ''}
+              >
                 <i className="dot" />
-                {health
-                  ? active
-                    ? 'Running'
-                    : 'Connected'
-                  : agent.warning
-                    ? 'Reconnecting'
-                    : 'Disconnected'}
+                {agentNotice || connection}
               </small>
             </span>
           </button>
@@ -393,7 +399,16 @@ export function App() {
               </div>
             ))}
           {page === 'Compare' && ready && <Compare entries={entries} />}
-          {page === 'Tests' && <Tests agent={agent} monitor={monitor} archived={archived} open={open} />}
+          {page === 'Tests' && (
+            <Tests
+              agent={agent}
+              monitor={monitor}
+              archived={archived}
+              open={open}
+              mac={updates.info?.version}
+              busy={!ready || busy || writingReference}
+            />
+          )}
           {page === 'Live inspector' && (
             <div className="inspector live">
               <ConnectionNotice agent={agent} />
@@ -502,6 +517,10 @@ export function App() {
         <SoftwareUpdates
           local={updates}
           agent={agent}
+          manageAgent={() => {
+            setModal(null)
+            navigate('Tests')
+          }}
           busy={!ready || busy || writingReference}
           close={() => setModal(null)}
         />

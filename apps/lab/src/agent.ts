@@ -32,6 +32,23 @@ export type Run = {
 }
 export type Observation = { seq: number; utc: string; kind: string; data: Record<string, unknown> }
 export type Remote = { run: Run; events: Observation[]; report: Record<string, unknown> | null }
+export type AgentRelease = {
+  id: string
+  version: string
+  commit: string
+  notes: string
+  min_mac: string
+  protocol: 1
+  signer: string
+}
+export type Supervisor = {
+  version: string
+  protocol: 1
+  supervisor_version: string
+  phase: 'idle' | 'available' | 'installing' | 'verifying' | 'rolled_back' | 'error' | 'disabled' | 'incompatible'
+  reason: string | null
+  offer: AgentRelease | null
+}
 export type Health = {
   v: 1
   device: string
@@ -55,6 +72,7 @@ export type Health = {
   contexts: number[]
   suites: Settings['suite'][]
   landscape?: { v: 1; ready: boolean } | null
+  supervisor?: Supervisor | null
   latest: Run | null
 }
 type Progress = { run: Run; events: Observation[]; archived: string | null; removed?: boolean }
@@ -62,6 +80,37 @@ export type Device = { id: string; name: string; online: boolean }
 export const discover = () => invoke<Device[]>('discover_agents')
 export const running = (run?: Run | null) => run?.status === 'running' || run?.status === 'cancelling'
 export const message = (e: unknown) => (typeof e === 'string' ? e : 'Unable to reach the Windows agent.')
+
+// Preserve progress across a supervisor restart, never an approval to replay.
+type AgentUpdate = {
+  device: string
+  target?: Pick<AgentRelease, 'id' | 'version' | 'commit'>
+  state: 'confirming' | 'waiting' | 'installing' | 'verifying' | 'installed' | 'cancelled' | 'failed'
+  error?: string
+}
+function followUpdate(previous: AgentUpdate | null, h: Health): AgentUpdate | null {
+  const current = previous?.device === h.device ? previous : null
+  const s = h.supervisor
+  if (!s) return null
+  if (s.phase === 'installing' || s.phase === 'verifying') {
+    return { state: s.phase, device: h.device, target: current?.target }
+  }
+  if (!current?.target || (s.phase !== 'idle' && s.phase !== 'available')) return null
+  const target = current.target
+  if (current.state === 'cancelled') return s.offer?.id === target.id ? current : null
+  if (s.version === target.version && h.commit === target.commit) {
+    return s.offer ? null : { state: 'installed', device: h.device, target }
+  }
+  if (current.state === 'installed') return null
+  if (s.offer && s.offer.id !== target.id) return null
+  if (current.state === 'failed') return current
+  return {
+    state: 'failed',
+    device: h.device,
+    target,
+    error: current.error || 'The update was not confirmed. Check the supervisor on Windows before trying again.',
+  }
+}
 
 export function useAgent(ready: boolean, archived: (id: string) => Promise<void>) {
   const [health, setHealth] = useState<Health | null>(null)
@@ -71,8 +120,15 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
   const [busy, setBusy] = useState(false)
   // A null health value also occurs before the first check has finished.
   const [checked, setChecked] = useState(false)
+  const [agentUpdate, setAgentUpdate] = useState<AgentUpdate | null>(null)
+  const updating =
+    agentUpdate?.state === 'confirming' ||
+    agentUpdate?.state === 'waiting' ||
+    agentUpdate?.state === 'installing' ||
+    agentUpdate?.state === 'verifying'
   const [revision, refresh] = useState(0)
   const epoch = useRef(0)
+  const acting = useRef(false)
   const cursor = useRef<Progress | null>(null)
   const onArchive = useEffectEvent(archived)
   const update = (next: Progress | null) => {
@@ -96,11 +152,13 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
           setChecked(true)
           if (!status) {
             setHealth(null)
+            setAgentUpdate(null)
             setWarning('')
             update(null)
             return // Pairing restarts the poller.
           }
           setHealth(status)
+          setAgentUpdate((previous) => followUpdate(previous, status))
           setWarning('')
           nextHealth = Date.now() + 4000
           const latest = status.latest
@@ -146,7 +204,8 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
   }, [ready, busy, revision])
 
   async function act(operation: () => Promise<void>) {
-    if (busy) return false
+    if (acting.current) return false
+    acting.current = true
     epoch.current++
     setChecked(false)
     setBusy(true)
@@ -160,6 +219,7 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
       setWarning('Checking connection…')
       return false
     } finally {
+      acting.current = false
       setBusy(false)
       refresh((n) => n + 1)
     }
@@ -167,6 +227,8 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
   return {
     health,
     checked,
+    agentUpdate,
+    updating,
     progress,
     busy,
     warning,
@@ -181,14 +243,51 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
       act(async () => {
         await invoke('forget_agent')
         setHealth(null)
+        setAgentUpdate(null)
         setWarning('')
         update(null)
       }),
-    start: (settings: Settings) =>
-      act(async () => {
+    approveUpdate: (id: string) => {
+      const s = health?.supervisor
+      if (
+        !health ||
+        !checked ||
+        busy ||
+        updating ||
+        s?.phase !== 'available' ||
+        !s.offer ||
+        s.offer.id !== id ||
+        running(health.latest) ||
+        (health.latest && !health.synced) ||
+        (progress && !progress.archived && !progress.removed)
+      )
+        return
+      const { version, commit } = s.offer
+      const request = { device: health.device, target: { id, version, commit } }
+      void act(async () => {
+        setAgentUpdate({ ...request, state: 'confirming' })
+        try {
+          // The native dialog confirms this exact release. Only subsequent
+          // authenticated health replies can establish the installed version.
+          await invoke<void>('approve_agent_update', { id })
+          setAgentUpdate({ ...request, state: 'waiting' })
+        } catch (e) {
+          setAgentUpdate(
+            e === 'Windows agent update cancelled.'
+              ? { ...request, state: 'cancelled' }
+              : { ...request, state: 'waiting', error: message(e) },
+          )
+        }
+      })
+    },
+    start: (settings: Settings) => {
+      if (!health || !checked || updating) return Promise.resolve(false)
+      return act(async () => {
         const run = await invoke<Run>('start_run', { settings })
+        setAgentUpdate(null)
         update({ run, events: [], archived: null })
-      }),
+      })
+    },
     cancel: () =>
       act(async () => {
         const current = cursor.current

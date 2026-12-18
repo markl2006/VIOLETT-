@@ -3,6 +3,7 @@
 import asyncio
 
 from lab_agent import Agent, Config, Server
+from lab_agent.management import Management
 from test_diagnostics import DIGEST, MODEL, Fixture, ram
 from test_lab_agent import MixedPerformance
 from test_lab_landscape import Driver, injected
@@ -54,6 +55,25 @@ def fixture(config, settings, emit, stop):
 
 if __name__ == "__main__":
     agent = Agent(":memory:", Config("c" * 40, DIGEST, MODEL), runner=fixture)
+    offer = {
+        "version": "1.1.0",
+        "min_mac": "0.4.0",
+        "protocol": 1,
+        "id": "a" * 64,
+        "signer": "b" * 64,
+        "commit": "d" * 40,
+        "notes": "Test release",
+    }
+    Management(
+        agent,
+        {
+            "version": "1.0.0",
+            "supervisor_version": "1.0.0",
+            "min_mac": "0.4.0",
+            "status": {"phase": "available", "reason": None, "offer": offer},
+        },
+        lambda _: None,
+    )
     server = Server(agent, port=0)
     print(server.server_port, agent.begin_pair(), flush=True)
     server.serve_forever()

@@ -107,9 +107,19 @@ async fn forget_agent() -> Result<()> {
 #[tauri::command]
 async fn agent_health(app: AppHandle) -> Result<Option<agent::Status>> {
     with_archive(app, |archive| {
-        let status = agent::status(&archive)?;
-        updates::pending_run(status.as_ref().is_some_and(agent::Status::needs_sync));
-        Ok(status)
+        updates::agent_control(|| {
+            let status = agent::status(&archive)?;
+            updates::pending_run(status.as_ref().is_some_and(agent::Status::blocks_restart));
+            Ok(status)
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn approve_agent_update(app: AppHandle, id: String) -> Result<()> {
+    with_archive(app, move |archive| {
+        updates::agent_update(|| agent::approve_agent_update(&archive, &id))
     })
     .await
 }
@@ -117,9 +127,11 @@ async fn agent_health(app: AppHandle) -> Result<Option<agent::Status>> {
 #[tauri::command]
 async fn start_run(app: AppHandle, settings: protocol::Settings) -> Result<protocol::Run> {
     with_archive(app, move |archive| {
-        let run = agent::Link::paired()?.start(settings, &archive)?;
-        updates::pending_run(true);
-        Ok(run)
+        updates::agent_control(|| {
+            let run = agent::Link::paired()?.start(settings, &archive)?;
+            updates::pending_run(true);
+            Ok(run)
+        })
     })
     .await
 }
@@ -172,6 +184,7 @@ fn main() {
             pair_agent,
             forget_agent,
             agent_health,
+            approve_agent_update,
             start_run,
             cancel_run,
             sync_run

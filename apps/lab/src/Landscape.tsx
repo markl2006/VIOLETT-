@@ -36,6 +36,18 @@ type Props = {
 }
 const benchmarks: Benchmark[] = ['ifeval', 'mmlu_pro']
 
+function launchBlock(agent: Agent, suite: Benchmark, active: boolean) {
+  const h = agent.health
+  if (agent.updating) return 'Wait for the Windows agent update to finish.'
+  if (!h) return 'Pair or reconnect the Windows agent in Tests.'
+  if (h.landscape?.v !== 1 || !h.suites.includes(suite)) return 'This agent has no approved Landscape preset.'
+  if (active) return 'Another run is active.'
+  if (!h.landscape.ready) return 'Pass a diagnostic for this revision and model in Tests.'
+  if (!h.gpu || !h.ollama || h.error) return 'Check GPU and Ollama readiness in Tests.'
+  if (!canStart(agent, suite)) return 'Waiting for the approved context and archive sync.'
+  return ''
+}
+
 function Launch({
   suite,
   agent,
@@ -45,19 +57,7 @@ function Launch({
   const [repeats, change] = useState('1')
   const h = agent.health
   const active = running(agent.progress?.run) || running(h?.latest)
-  const reason = !h
-    ? 'Pair or reconnect the Windows agent in Tests.'
-    : h.landscape?.v !== 1 || !h.suites.includes(suite)
-      ? 'This agent has no approved Landscape preset.'
-      : active
-        ? 'Another run is active.'
-        : !h.landscape.ready
-          ? 'Pass a diagnostic for this revision and model in Tests.'
-          : !h.gpu || !h.ollama || h.error
-            ? 'Check GPU and Ollama readiness in Tests.'
-            : !canStart(agent, suite)
-              ? 'Waiting for the approved context and archive sync.'
-              : ''
+  const reason = launchBlock(agent, suite, active)
   return (
     <section className="panel land-card">
       <div className="bar">

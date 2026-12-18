@@ -218,6 +218,15 @@ fn only_native_update_commands_available_and_identity_unchanged() {
 
 #[test]
 fn never_replace_during_writes_or_pending_agent_work() {
+    let slot = PENDING.lock().unwrap();
+    assert!(agent_update(|| panic!("concurrent approval")).is_err());
+    drop(slot);
+    agent_update(|| {
+        assert!(PENDING.try_lock().is_err());
+        assert!(AGENT.try_lock().is_err());
+        Ok(())
+    })
+    .unwrap();
     pending_run(true);
     assert!(replacement_guard().is_err());
     pending_run(false);

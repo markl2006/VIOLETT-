@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { ArrowDownToLine, CircleCheck, Monitor, RefreshCw, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { running, type Agent, type Health } from './agent'
 import { date, Modal } from './shared'
+import { updateSignal } from './AgentUpdates'
 import './updates.css'
 
 type Local = { version: string; configured: boolean }
@@ -51,6 +52,7 @@ export function useUpdateStatus(ready: boolean) {
 
 function hold(agent: Agent, busy: boolean) {
   const { progress, health } = agent
+  if (agent.updating) return 'Wait for the Windows agent update to finish before restarting Lab.'
   if (busy || agent.busy) return 'Wait for Lab to finish the current operation.'
   if (!agent.checked) return 'Checking for active work on Windows…'
   if (running(progress?.run) || running(health?.latest)) {
@@ -94,11 +96,13 @@ export function SoftwareUpdates({
   local,
   busy,
   agent,
+  manageAgent,
   close,
 }: {
   local: ReturnType<typeof useUpdateStatus>
   busy: boolean
   agent: Agent
+  manageAgent: () => void
   close: () => void
 }) {
   const { info } = local
@@ -210,6 +214,18 @@ export function SoftwareUpdates({
               )}
             </div>
           </>
+        )}
+        {(agent.health?.supervisor || agent.updating) && (
+          <div className="bar supervisor-link">
+            <span>
+              Windows agent{agent.health?.supervisor && ' v' + agent.health.supervisor.version}
+              {' · '}
+              {updateSignal(agent) || 'Connected'}
+            </span>
+            <button className="link" onClick={manageAgent} disabled={pending}>
+              Manage in Tests
+            </button>
+          </div>
         )}
         <div className="actions">
           {info === null ? (

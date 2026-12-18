@@ -1,5 +1,6 @@
 //! Private Lab v1 contracts. The webview supplies typed options and identifiers,
 //! never a URL, revision, command line, filesystem path or long-lived credential.
+pub mod supervisor;
 use crate::{report, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -158,12 +159,19 @@ pub struct Health {
     suites: Vec<Suite>,
     #[serde(skip_serializing_if = "Option::is_none")]
     landscape: Option<Landscape>,
+    #[serde(
+        default,
+        deserialize_with = "supervisor::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub supervisor: Option<supervisor::Supervisor>,
     pub latest: Option<Run>,
 }
 
 impl Health {
     pub fn allows(&self, settings: &Settings) -> bool {
         settings.valid()
+            && !self.updating()
             && self.model == settings.model
             && self.suites.contains(&settings.suite)
             && (!settings.suite.landscape()
@@ -173,6 +181,10 @@ impl Health {
     pub fn valid(&self) -> bool {
         self.v == 1
             && approved(&self.model)
+            && self
+                .supervisor
+                .as_ref()
+                .is_none_or(supervisor::Supervisor::valid)
             && self.landscape.as_ref().is_none_or(|l| l.v == 1)
             && [Suite::Ifeval, Suite::MmluPro]
                 .iter()

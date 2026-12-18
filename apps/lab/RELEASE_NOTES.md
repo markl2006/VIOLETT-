@@ -1,7 +1,7 @@
-VIOLETT Lab 0.3.0
+VIOLETT Lab 0.4.0
 
-Open Updates in the sidebar to check for signed Mac releases and review the changes before restarting. Lab now shows Windows agent compatibility and waits for active benchmark work to finish.
+The Tests view shows signed Windows Agent releases, version requirements and installation progress after you set up the supervisor once on your PC.
 
-Your reports, annotations, experiment history and paired workstation stay in place. The Windows agent is managed separately.
+Review the proposed release and confirm Update Windows Agent on this Mac. Keep Lab open while the PC verifies the package, restarts and reconnects. Windows restores the prior agent if verification fails during startup.
 
-This is the first updater-enabled version. Earlier installations require a manual upgrade to this signed build.
+Mac updates stay separate. Existing manual Windows agents continue to work. Pairing, model approval and experiment history stay in place.

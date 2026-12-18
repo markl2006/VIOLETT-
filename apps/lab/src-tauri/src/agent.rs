@@ -1,5 +1,6 @@
 //! macOS transport. Only this module talks to the tailnet. No renderer-supplied
 //! hostname, address, TLS override, redirect, proxy or command line.
+mod supervisor;
 use crate::archive::Archive;
 use crate::protocol::{hex_id, Event, Health, Run, Settings, INVALID, MAX_EVENTS};
 use crate::Result;
@@ -17,6 +18,7 @@ use std::{
     sync::Mutex,
     time::Duration,
 };
+pub use supervisor::approve_agent_update;
 
 const SERVICE: &str = "com.violett.lab.agent.v1";
 const ACCOUNT: &str = "Windows workstation";
@@ -203,11 +205,13 @@ pub struct Status {
 }
 
 impl Status {
-    pub fn needs_sync(&self) -> bool {
-        self.health
-            .latest
-            .as_ref()
-            .is_some_and(|run| !run.terminal() || !self.synced)
+    pub fn blocks_restart(&self) -> bool {
+        self.health.updating()
+            || self
+                .health
+                .latest
+                .as_ref()
+                .is_some_and(|run| !run.terminal() || !self.synced)
     }
 }
 
@@ -264,9 +268,13 @@ impl Link {
     ) -> Result<T> {
         let url = format!("{}{path}", self.origin);
         let mut request = match body {
-            // Existing v1 agents ignore the opt-in header and keep the original
-            // three-suite health response. Only v1 Landscape advertises presets.
-            None if path == "/health" => self.client.get(url).header("X-Violett-Landscape", "1"),
+            // Older agents ignore unsupported opt-ins. No update is inferred
+            // from a missing extension or attempted without a fresh offer.
+            None if path == "/health" => self
+                .client
+                .get(url)
+                .header("X-Violett-Landscape", "1")
+                .header("X-Violett-Supervisor", "1"),
             None => self.client.get(url),
             Some(v) => self.client.post(url).json(&v),
         };
@@ -285,6 +293,14 @@ impl Link {
                 )
             }
             403 => return Err("Use private Tailscale Serve from a user-owned Mac."),
+            409 if path == "/handshake" => {
+                return Err(
+                    "The Windows agent changed or requires a newer Mac app. Check both versions.",
+                )
+            }
+            409 if path == "/updates/approve" => {
+                return Err("The Windows update or run changed. Check the workstation again.")
+            }
             409 => {
                 if let Ok(detail) = serde_json::from_reader::<_, Value>(response.take(1024)) {
                     if detail["error"] == "diagnostic_required" {
@@ -322,14 +338,6 @@ impl Link {
             return Err(INVALID);
         }
         Ok(data.token)
-    }
-
-    fn health(&self) -> Result<Health> {
-        let h: Health = self.request("/health", None, LIMIT)?;
-        if !h.valid() {
-            return Err(INVALID);
-        }
-        Ok(h)
     }
 
     fn submit(&self, id: &str, settings: &Settings) -> Result<Run> {

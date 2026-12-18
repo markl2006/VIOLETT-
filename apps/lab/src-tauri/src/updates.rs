@@ -28,13 +28,27 @@ const APPLE: &str = "Apple signature or team verification failed. Use the offici
 const LOCATION: &str = "Open the installed VIOLETT Lab.app from Applications before updating.";
 const INSTALL: &str =
     "Could not replace the application. Check disk space and permissions, then reopen Lab.";
-const ACTIVE: &str = "Lab is still saving or syncing. Wait for it to finish and check again.";
+const ACTIVE: &str = "Wait for saves, sync and Windows agent updates to finish, then check again.";
 
 static PENDING: Mutex<Option<Ticket>> = Mutex::new(None);
 static WORK: RwLock<()> = RwLock::new(());
+static AGENT: Mutex<()> = Mutex::new(());
 static NEEDS_SYNC: AtomicBool = AtomicBool::new(false);
 
-// A failed health check must not clear a known pending run.
+// Serialize health transitions with launches and approvals. An earlier poll
+// must never clear a newer restart block, even if the PC then disconnects.
+pub fn agent_control<T>(operation: impl FnOnce() -> Result<T>) -> Result<T> {
+    let _guard = AGENT.lock().map_err(|_| BUSY)?;
+    operation()
+}
+
+pub fn agent_update(operation: impl FnOnce() -> Result<()>) -> Result<()> {
+    // Hold the same lock as Mac installation through confirmation and POST.
+    let _slot = PENDING.try_lock().map_err(|_| BUSY)?;
+    agent_control(operation)
+}
+
+// A failed health check must not clear a known pending run or agent update.
 pub fn pending_run(pending: bool) {
     NEEDS_SYNC.store(pending, Ordering::Release);
 }
@@ -259,6 +273,9 @@ fn installed(app: &Path) -> Result<String> {
 
 fn install(app: AppHandle, token: String) -> Result<()> {
     let mut slot = PENDING.try_lock().map_err(|_| BUSY)?;
+    if NEEDS_SYNC.load(Ordering::Acquire) {
+        return Err(ACTIVE);
+    }
     let ticket = Ticket::consume(&mut slot, &token)?;
     let key = pinned_key()?;
     let client = client()?;
