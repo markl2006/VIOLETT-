@@ -26,6 +26,14 @@ native picker separately in the packaged application.
 
 ## Generate fresh private test files
 
+For Phase C, see the [offline and public discovery checks](../development/PHASE_C_OVERNIGHT_REPORT.md).
+The optional live GitHub test requires an explicit environment flag. The
+bundled [mixed comparison example](../../apps/lab/fixtures/mixed-v11.json)
+uses the existing `MixedPerformance` driver from `tests/test_lab_agent.py`
+with the same injected baseline harness below. Expect 49 captured turns,
+45 runtime successes, four evaluation misses and 14 conversation turns for
+review. All device and model data in both examples are simulated.
+
 Run this from the repository root. The existing comparison harness uses an injected
 HTTP transport and synthetic GPU and RAM readers. Its explicit `live=True` flag is
 part of the benchmark API. The provider routes requests to the in-process fixture.

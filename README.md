@@ -11,6 +11,12 @@ The B.1 completion fix still requires a live rerun with the updated agent. See t
 [architecture](docs/lab/architecture.md), [security boundaries](docs/lab/security.md)
 and [acceptance checks](docs/lab/testing.md).
 
+On the [Phase C branch](docs/specifications/PHASE_C_GITHUB_INTEGRATION.md),
+open **Compare** to inspect two archived qualifications or the injected examples.
+**Development** reads public GitHub metadata on demand and can prepare a local
+proposal for a specific SHA. Candidate execution is disabled. See the
+[validation report and screenshots](docs/development/PHASE_C_OVERNIGHT_REPORT.md).
+
 ## PRIME 2.0 · Cognitive Executive
 
 [PRIME](src/violett/prime/brain.py) coordinates conversations, account-scoped memory

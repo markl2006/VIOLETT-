@@ -89,6 +89,24 @@ archive on restart, even when the agent is offline.
   and [telemetry](../../src/violett/prime/telemetry.py) belong to its account boundary.
   Lab does not open those stores or treat synthetic credentials as agent authentication.
 
+## Phase C
+
+[Development](../../apps/lab/src/Development.tsx) requests a public repository
+snapshot from the [Rust host](../../apps/lab/src-tauri/src/github.rs). An
+on-demand detail request accepts only a head in that snapshot and, for a PR,
+its number and exact base. The host checks the current PR before reading the
+immutable diff. No network capability is added to the webview. A proposal
+references the selected SHA and a reviewed set of benchmark inputs. No worker,
+checkout or agent operation consumes it.
+
+[Compare](../../apps/lab/src/Compare.tsx) loads two independent copies through
+the existing archive reader. The [comparison](../../apps/lab/src/comparison.ts)
+checks controls before filtering and joins turn coordinates in both directions.
+It computes paired differences independently of the all-observation totals.
+Task details reuse the inspector's evaluation view. No comparison writes an
+annotation, changes a run status or replaces the dashboard selection. See the
+[decision record and checklist](../specifications/PHASE_C_GITHUB_INTEGRATION.md).
+
 ## Future comparisons
 
 Keep the run and observation envelope separate from each adapter's versioned
@@ -96,8 +114,8 @@ report. A new suite requires a reviewed agent entry point, a bounded settings
 schema, a privacy projection, a result validator and its own inspector. Unknown
 versions fail closed. A PR or uploaded file cannot register a new adapter.
 
-Phase C can add isolated checkout selection using an immutable revision. Running
-a test confers no authority to merge, deploy or install a model.
+Any future candidate runner needs a separate sandbox and approval design.
+Running a test confers no authority to merge, deploy or install a model.
 
 For Phase D, extend the envelope with a methodology record and a source record.
 The **Intelligence Landscape** design groups measurements by explicit model version,

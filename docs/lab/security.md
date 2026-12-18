@@ -14,6 +14,21 @@ The webview has no general filesystem, shell, SQL or network API. Import is loca
 does not authenticate the origin or truth of a report. Protect the macOS account and
 its backups as you would the original reports.
 
+## Public GitHub metadata
+
+The main Lab window can initiate discovery through two fixed-purpose native
+commands. Opening Development makes no GitHub request. Choosing **Load
+from GitHub** contacts the public GitHub REST API. The public client is
+separate from private pairing. It uses only GET with a fixed origin and repo,
+without authentication, cookies, environment proxies, redirects or retries.
+It projects bounded display fields and discards URLs, PR bodies, patches and
+check output. GitHub still sees the public requests and their source IP.
+Metadata is untrusted and gives no local checkout or code-review assurance.
+
+The webview may display a plan after review of the candidate and baseline.
+This review controls local presentation only. There is no execution endpoint
+for this plan. Never route it into the paired run protocol.
+
 ## Paired operation
 
 - Trust the signed-in Mac user, the dedicated non-elevated Windows login, the
