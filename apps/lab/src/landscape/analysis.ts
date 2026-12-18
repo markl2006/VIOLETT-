@@ -117,6 +117,26 @@ export function accuracy(rows: Trial[], metric: Metric) {
   }
 }
 
+// Compare only jointly graded observations, including repeated examples.
+export function paired(rows: Trial[], metric: Metric) {
+  const byKey = new Map(rows.map((r) => [key(r), r]))
+  let n = 0,
+    fullOnly = 0,
+    bareOnly = 0
+  for (const row of byKey.values()) {
+    if (row.arm !== 'bare' || row.status !== 'succeeded') continue
+    const peer = byKey.get(key({ ...row, arm: 'full' }))
+    if (peer?.status !== 'succeeded') continue
+    const a = row.scores[metric],
+      b = peer.scores[metric]
+    if (a == null || b == null) continue
+    n++
+    if (a && !b) bareOnly++
+    if (b && !a) fullOnly++
+  }
+  return { n, fullOnly, bareOnly, delta: n ? (100 * (fullOnly - bareOnly)) / n : null }
+}
+
 // A logical task owns its calls exactly once. Warmups, journal replays,
 // intermediate/repair subtotals and server total times are never added again.
 export function summarize(rows: Trial[], metric: Metric, events: Observation[] = []) {
@@ -133,6 +153,20 @@ export function summarize(rows: Trial[], metric: Metric, events: Observation[] =
       .map((e) => [[e.data.arm, e.data.task, e.data.repeat].join('/'), e.data]),
   )
   const phases = (name: string) => success.map((r) => finishes.get(key(r))?.[name]).filter(known)
+  // Only the serial closed-book protocol supports this subtraction. Match
+  // monotonic adapter elapsed times. Server-reported durations can overlap.
+  const attempts = new Map(
+    events
+      .filter((e) => e.kind === 'generation_completed' && e.data.scored === true)
+      .map(({ data: d }) => [[d.arm, d.task, d.repeat, d.model_round].join('/'), d.elapsed_ns]),
+  )
+  const outside = success
+    .map((r) => {
+      const durations = r.calls.map((_, i) => attempts.get(key(r) + '/' + (i + 1)))
+      const elapsed = durations.every(known) ? sum(durations) : null
+      return elapsed === null || elapsed > r.elapsed_ns ? null : r.elapsed_ns - elapsed
+    })
+    .filter(known)
   const durationSample = (key: 'eval_ns' | 'load_ns' | 'prompt_eval_ns' | 'duration_ns') =>
     success.map((r) => sum(r.calls.map((c) => (c.completed ? c[key] : null)))).filter(known)
   const input = sum(rows.map((r) => sum(r.calls.map((c) => (c.completed ? c.input_tokens : null)))))
@@ -152,7 +186,7 @@ export function summarize(rows: Trial[], metric: Metric, events: Observation[] =
     'Tool execution': phases('tool_ns'),
     Verification: phases('verification_ns'),
     'Host planning': phases('planning_ns'),
-    Orchestration: phases('orchestration_ns'),
+    'Outside adapter': outside,
   }
   const repairs = rows.map((r) => finishes.get(key(r))?.repair_tokens)
   const decode = sum(calls.map((c) => (c.completed ? c.eval_ns : null)))

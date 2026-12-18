@@ -116,7 +116,10 @@ function Launch({
           </button>
         </p>
       )}
-      <small>Runs the entire approved preset. Display filters have no effect on execution.</small>
+      <small>
+        Runs the entire preset on Windows, even when viewing a fixture. Both arms share a total output cap.
+        Full may use a second call.
+      </small>
     </section>
   )
 }

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import examples from '../../fixtures/smoke-injected.json'
 import preset from '../../fixtures/smoke-catalog.json'
-import { accuracy, changes, gaps, summarize, underBudget, type Report } from './analysis'
+import { paired, accuracy, changes, gaps, summarize, underBudget, type Report } from './analysis'
 
 const report = () => structuredClone(examples.ifeval) as unknown as Report
 const trial = () => report().rows[1]
@@ -133,4 +133,31 @@ it('gates verdicts on complete method, weights, prompt and runtime fingerprints'
     mismatch(c)
     expect(changes(a, c, 'strict').rows.every((r) => r.verdict === 'inconclusive')).toBe(true)
   }
+})
+
+it('restricts differences to jointly graded coordinates', () => {
+  const rows = report().rows
+  rows[0].scores.strict = true
+  rows[1].status = 'failed'
+  rows[2].scores.strict = true
+  expect(paired(rows, 'strict')).toEqual({ n: 3, bareOnly: 0, fullOnly: 1, delta: 100 / 3 })
+  expect(paired(rows.slice(0, 2), 'strict').delta).toBeNull()
+})
+it('accounts for serial adapter time without double counting replays or substituting server time', () => {
+  const t = trial()
+  t.calls.push({ ...t.calls[0] })
+  t.elapsed_ns = 100
+  const generation = (n: number, elapsed: number) => ({
+    kind: 'generation_completed',
+    utc: '',
+    seq: n,
+    data: { task: t.task, arm: t.arm, repeat: t.repeat, scored: true, model_round: n, elapsed_ns: elapsed },
+  })
+  const first = generation(1, 10),
+    second = generation(2, 30)
+  const outside = (events: ReturnType<typeof generation>[]) =>
+    summarize([t], 'strict', events).timings.find((v) => v.name === 'Outside adapter')?.median
+  expect(outside([first, first, second])).toBe(60)
+  expect(outside([second])).toBeNull()
+  expect(outside([first, generation(2, 99)])).toBeNull()
 })

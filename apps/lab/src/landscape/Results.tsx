@@ -12,6 +12,7 @@ import {
   key,
   metricName,
   modes,
+  paired,
   summarize,
   type Trial,
   type Report,
@@ -35,6 +36,7 @@ export function Overview({
   browse,
 }: Selection & { inspect: () => void; browse: () => void }) {
   const categories = [...new Set(rows.map((r) => r.category))]
+  const pair = paired(rows, metric)
   return (
     <section className="panel land-card">
       <div className="bar">
@@ -103,6 +105,17 @@ export function Overview({
               </tbody>
             </table>
           </div>
+          <p>
+            {pair.delta === null ? (
+              'No jointly graded pairs.'
+            ) : (
+              <>
+                Full minus bare · {pair.delta > 0 ? '+' : ''}
+                {fmt(pair.delta)} pp across {pair.n} graded pairs · {pair.fullOnly} Full-only passes ·{' '}
+                {pair.bareOnly} bare-only passes
+              </>
+            )}
+          </p>
           <button className="link" onClick={inspect}>
             Inspect efficiency <ArrowRight size={13} />
           </button>

@@ -413,8 +413,8 @@ export function Efficiency({
               </table>
             </div>
             <small>
-              Monotonic task times and summed server durations overlap. Nearest-rank p95 needs 20 samples and
-              p99 needs 100.
+              Outside adapter is a host overhead estimate including instrumentation. Server durations overlap
+              with task time. Nearest-rank p95 needs 20 samples and p99 needs 100.
             </small>
           </section>
         ))}
