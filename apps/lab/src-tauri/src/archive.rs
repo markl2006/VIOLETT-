@@ -1,9 +1,11 @@
 mod experiments;
+mod references;
 use crate::{
     protocol::{Remote, Suite},
     report, Result,
 };
 pub use experiments::Metadata;
+pub use references::Revision;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde::Serialize;
 use serde_json::Value;
@@ -121,6 +123,11 @@ impl Archive {
                 attempts INTEGER NOT NULL,
                 version INTEGER NOT NULL,
                 artifact TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS reference_revisions (
+                seq INTEGER PRIMARY KEY,
+                utc TEXT NOT NULL,
+                item TEXT NOT NULL
              )",
         )
         .map_err(|_| STORAGE_ERROR)?;

@@ -60,6 +60,23 @@ async fn export_report(app: AppHandle, id: String) -> Result<bool> {
     with_archive(app, move |archive| archive.export(&id)).await
 }
 
+#[tauri::command]
+async fn read_references(app: AppHandle) -> Result<Vec<archive::Revision>> {
+    with_archive(app, |archive| archive.read_references()).await
+}
+
+#[tauri::command]
+async fn append_reference(
+    app: AppHandle,
+    expected: usize,
+    item: serde_json::Value,
+) -> Result<Vec<archive::Revision>> {
+    with_archive(app, move |mut archive| {
+        archive.append_reference(expected, item)
+    })
+    .await
+}
+
 async fn background<T: Send + 'static>(
     f: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Result<T> {
@@ -132,6 +149,8 @@ fn main() {
             remove_report,
             save_metadata,
             export_report,
+            read_references,
+            append_reference,
             github_repository,
             github_revision,
             discover_agents,

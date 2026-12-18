@@ -34,6 +34,7 @@
           "windows": ["main"],
           "permissions": [
             "allow-history",
+            "allow-references",
             "allow-agent",
             "allow-github-discovery",
             "core:window:allow-start-dragging",
