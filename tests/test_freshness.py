@@ -1,6 +1,7 @@
 """Revision and disclosure checks at the live Markdown boundary."""
 
 import os
+import sys
 import tempfile
 import unittest
 from collections.abc import AsyncGenerator
@@ -102,10 +103,8 @@ class FreshnessTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_rechecked_read_permissions_and_link_count(self) -> None:
         before = await self.vault.revision(self.user, self.request)
-        with (
-            patch.object(os, "read", side_effect=PermissionError),
-            self.assertRaises(PermissionError),
-        ):
+        reader = "violett.prime.windows_vault._read_file" if sys.platform == "win32" else "os.read"
+        with patch(reader, side_effect=PermissionError), self.assertRaises(PermissionError):
             await self.vault.revision(self.user, self.request)
         (self.roots["b"] / "other.md").hardlink_to(self.path)
         self.assertNotEqual(await self.vault.revision(self.user, self.request), before)

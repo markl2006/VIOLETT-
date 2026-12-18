@@ -3,6 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from link_fixtures import directory_link, file_link
+
 from violett.prime.memory import Note, VaultMemory, assemble
 from violett.prime.types import BrainRequest, Sensitivity, UserContext
 
@@ -107,11 +109,12 @@ class VaultTests(unittest.IsolatedAsyncioTestCase):
     async def test_excludes_linked_files_directories_and_unreviewed_inbox(self) -> None:
         target = self.write("private", "canary", uid="b")
         prime = self.roots["a"] / "vault/Prime"
-        (prime / "Preferences").symlink_to(target.parent, target_is_directory=True)
-        (prime / "Projects/leak.md").symlink_to(target)
         (prime / "Projects/link.md").hardlink_to(self.write("other", "canary", uid="b"))
         self.write("proposal", "canary", folder="Inbox")
-        self.assertFalse(await self.memory.retrieve(self.a, BrainRequest("canary")))
+        with directory_link(prime / "Preferences", target.parent):
+            self.assertFalse(await self.memory.retrieve(self.a, BrainRequest("canary")))
+        with file_link(prime / "Projects/leak.md", target):
+            self.assertFalse(await self.memory.retrieve(self.a, BrainRequest("canary")))
         allowed = await self.memory.retrieve(
             UserContext("b", "other-session"), BrainRequest("canary")
         )

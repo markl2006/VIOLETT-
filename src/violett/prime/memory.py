@@ -114,6 +114,10 @@ def _markdown(directory: int, prefix: str, names: list[str]) -> list[tuple[str, 
 
 
 def _vault_files(root: Path) -> list[tuple[str, bytes]]:
+    if os.name == "nt":
+        from .windows_vault import vault_files
+
+        return vault_files(root, _FOLDERS, _MAX_NOTE_BYTES)
     # Walk only the allowed tree. Opening each component relative to a pinned
     # descriptor prevents a renamed or replaced parent from redirecting a read.
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -196,7 +200,7 @@ def _search(notes: tuple[Note, ...], request: BrainRequest) -> tuple[Note, ...]:
 
 
 class VaultMemory:
-    """Read-only lexical adapter for small, server-provisioned macOS test vaults."""
+    """Read-only lexical adapter for small, server-provisioned local vaults."""
 
     def __init__(self, roots: Mapping[str, Path]):
         self._roots = dict(roots)
