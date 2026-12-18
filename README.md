@@ -11,6 +11,11 @@ The B.1 completion fix still requires a live rerun with the updated agent. See t
 [architecture](docs/lab/architecture.md), [security boundaries](docs/lab/security.md)
 and [acceptance checks](docs/lab/testing.md).
 
+The **Updates** sidebar item shows the Mac version and checks for approved
+releases on request. Review the [signing and first install guide](docs/lab/updates.md)
+before enabling the channel. [Windows Agent updates](docs/lab/windows-agent-updates.md)
+are separate and manual.
+
 **Intelligence Landscape** (⌘9) adds matched public IFEval and MMLU-Pro smoke
 presets, category and version comparisons, per-call efficiency, and separate
 reviewed citations. Select **Explore fixture** for offline inspection. These
