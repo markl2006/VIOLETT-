@@ -19,7 +19,7 @@ import httpx
 
 from violett.prime.access import TestSessions, provision
 from violett.prime.brain import BrainDependencies, PrimeBrain
-from violett.prime.builtins import project_gateway
+from violett.prime.builtins import project_gateway, source_refs
 from violett.prime.demo import QUESTION, FixtureNotes
 from violett.prime.memory import Note
 from violett.prime.ollama import OllamaProvider
@@ -118,6 +118,21 @@ class Meter:
         }
 
 
+def verified_change(job: Job, earlier: int, current: int, source: str) -> bool:
+    """Require a clean ordered lookup and calculation, with the expected source and operands."""
+    steps = job.dialogue.steps
+    return (
+        len(steps) in (2, 3)
+        and not job.metrics.invalid_calls
+        and all(step.result and not step.error for step in steps)
+        and steps[-1].call == calculate("percent_change", earlier, current)
+        and all(a.round < b.round for a, b in pairwise(steps))
+        and [step.call.name for step in steps[:-1]]
+        in (["search_notes"], ["search_notes", "read_note"])
+        and any(source in source_refs(s.call, s.result) for s in steps[:-1])
+    )
+
+
 def _score(case: str, reply: BrainResponse, job: Job | None = None) -> Row:
     ok = reply.status == Status.SUCCEEDED
     text = reply.text.strip() if ok else ""
@@ -139,16 +154,9 @@ def _score(case: str, reply: BrainResponse, job: Job | None = None) -> Row:
         result["verified_calls"] = [s.call.name for s in steps if s.result]
         result["tool_errors"] = job.metrics.invalid_calls + sum(bool(s.error) for s in steps)
         if case == "multistep":
-            expected_call = calculate("percent_change", 80, 100)
-            verified = [s for s in steps if s.result]
-            result["tools_correct"] = (
-                len(verified) in (2, 3)
-                and len(verified) == len(steps)
-                and verified[-1].call == expected_call
-                and all(a.round < b.round for a, b in pairwise(verified))
-                and result["verified_calls"][:-1]
-                in (["search_notes"], ["search_notes", "read_note"])
-                and "Prime/Projects/multistep.md" in reply.sources
+            source = "Prime/Projects/multistep.md"
+            result["tools_correct"] = source in reply.sources and verified_change(
+                job, 80, 100, source
             )
             result["correct"] = result["tools_correct"] and bool(
                 re.search(r"\b25(?:\.0+)?\s*(?:%|percent)", text, re.IGNORECASE)

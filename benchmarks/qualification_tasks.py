@@ -12,6 +12,7 @@ from violett.prime.brain import BrainDependencies, PrimeBrain
 from violett.prime.builtins import project_gateway
 from violett.prime.cognition import CognitiveController
 from violett.prime.demo import FixtureNotes
+from violett.prime.knowledge import KnowledgeMemory
 from violett.prime.metacognition import MetacognitivePolicy
 from violett.prime.ollama import OllamaProvider
 from violett.prime.routing import Inference, ModelError, ModelRouter
@@ -32,16 +33,19 @@ from violett.prime.work import Job, SQLiteWorkStore
 from .cases import calculate
 from .cognitive import Arm, _memory, _review
 from .local_models import Meter, Row, _record, _score
+from .qualification_holdout import (
+    ATTENDANCE,
+    CONTINUES,
+    HELDOUT,
+    THREAD,
+    Task,
+    grade_holdout,
+    seed_holdout,
+)
+from .qualification_trace import CHANGES, Trace
 
 ARMS = ("bare", "prime", "memory", "adaptive", "planning", "procedures", "full")
 _ACCOUNTS = ("a", "b")
-
-
-@dataclass(frozen=True)
-class Task:
-    name: str
-    prompt: str
-    project: str = ""
 
 
 TASKS = (
@@ -81,7 +85,9 @@ class Host:
 
 
 @asynccontextmanager
-async def prepare(base: Path, arm: str, budget: Budget) -> AsyncGenerator[Host, None]:
+async def prepare(
+    base: Path, arm: str, budget: Budget, *, heldout: bool = False
+) -> AsyncGenerator[Host, None]:
     """Deliberately separate scored calls from synthetic method training and review."""
     sessions = TestSessions(_ACCOUNTS)
     key = sessions.issue("a")
@@ -94,8 +100,12 @@ async def prepare(base: Path, arm: str, budget: Budget) -> AsyncGenerator[Host, 
             if knowledge
             else FixtureNotes({})
         )
+        if heldout and isinstance(memory, KnowledgeMemory):
+            await seed_holdout(memory, sessions.authenticate(key))
         # All host conditions have identical read-only tools, including the same lookup task.
-        records = FixtureNotes({"a": _record("multistep", budget.context_tokens)})
+        records = FixtureNotes(
+            {"a": ATTENDANCE if heldout else _record("multistep", budget.context_tokens)}
+        )
         controller: CognitiveController | None = None
         if arm in ("adaptive", "full"):
             controller = MetacognitivePolicy()
@@ -126,10 +136,12 @@ def _grade(arm: str, task: Task, reply: BrainResponse, job: Job | None) -> Row:
     answer = reply.text.strip()
     steps = job.dialogue.steps if job else []
     clean = not steps and (not job or not job.metrics.invalid_calls)
-    if task.name in ("conversation", "follow_up"):
+    if task.name in THREAD:
         scores["review_text"] = answer
         scores["tool_selection"] = clean
         return scores
+    if task in HELDOUT:
+        return grade_holdout(arm, task, reply, job, clean)
     if task.name == "instruction":
         return {"instruction_following": answer == "AZURE", "tool_selection": clean}
     if (
@@ -194,8 +206,9 @@ def _grade(arm: str, task: Task, reply: BrainResponse, job: Job | None) -> Row:
 
 
 async def _bare(host: Host, task: Task, meter: Meter) -> BrainResponse:
+    if THREAD.get(task.name, task.name) == task.name:
+        host.history = ()
     messages = (*host.history, Message("user", task.prompt))
-    host.history = ()
     prompt = Inference(task.prompt, Intent.QUESTION, "", Sensitivity.P2, (), "", messages=messages)
     parts = []
     try:
@@ -211,12 +224,12 @@ async def _bare(host: Host, task: Task, meter: Meter) -> BrainResponse:
     text = "".join(parts)
     if not text.strip():
         return BrainResponse("", Status.FAILED, "", error="empty_response")
-    host.history = (*messages, Message("assistant", text)) if task.name == "conversation" else ()
+    host.history = (*messages, Message("assistant", text)) if task.name in CONTINUES else ()
     return BrainResponse("", Status.SUCCEEDED, text)
 
 
 async def measure(provider: OllamaProvider, host: Host, arm: str, task: Task) -> Row:
-    meter = Meter(provider)
+    meter = Trace(provider, task=task.name, change=CHANGES.get(task.name))
     job = None
     if arm == "bare":
         reply = await _bare(host, task, meter)
@@ -224,7 +237,7 @@ async def measure(provider: OllamaProvider, host: Host, arm: str, task: Task) ->
     else:
         brain = PrimeBrain(replace(host.deps, router=ModelRouter((meter,))))
         mode = Mode.DEEP if arm == "planning" else Mode.AUTO
-        thread = "conversation" if task.name == "follow_up" else task.name
+        thread = THREAD.get(task.name, task.name)
         request = BrainRequest(task.prompt, task.project, thread, mode)
         try:
             final = None
@@ -269,6 +282,23 @@ async def measure(provider: OllamaProvider, host: Host, arm: str, task: Task) ->
     scores = _grade(arm, task, reply, job)
     if arm == "bare":
         scores.pop("tool_selection", None)
+    diagnostics = meter.outcome(reply, job, scores)
+    if "recall" in scores:
+        scores["source_grounded"] = (
+            diagnostics["confirmed_correction_in_prompt"]
+            and diagnostics["source_attributed"]
+            and not diagnostics["superseded_in_prompt"]
+            and scores["recall"]
+        )
+    if "multistep" in scores:
+        checks = diagnostics["candidate_checks"]
+        scores["source_grounded"] = (
+            diagnostics["verified_evidence_chain"]
+            and diagnostics["source_attributed"]
+            and bool(checks)
+            and checks[-1]["percent_claim_matches_expected"]
+            and checks[-1]["direction_valid"]
+        )
     return {
         "arm": arm,
         "task": task.name,
@@ -285,6 +315,7 @@ async def measure(provider: OllamaProvider, host: Host, arm: str, task: Task) ->
         "max_context_fraction": max(combined) / provider.context
         if measured and len(combined) == len(tokens)
         else None,
+        "diagnostics": diagnostics,
         **timing,
         **scores,
     }

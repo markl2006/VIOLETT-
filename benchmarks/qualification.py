@@ -24,6 +24,7 @@ from violett.prime.types import Budget, Status
 from .diagnostics import GPUReader, monitor
 from .diagnostics_prime import _READY, _cancel, _turn
 from .local_models import Row
+from .qualification_holdout import HELDOUT
 from .qualification_tasks import ARMS, TASKS, measure, prepare
 
 MemoryReader = Callable[[], tuple[int, int]]
@@ -67,10 +68,41 @@ def _summary(rows: list[Row]) -> Row:
         "multistep",
         "unsupported_answer",
         "incorrect_claim",
+        "source_grounded",
         "abstention",
     )
+    steps = [s for r in rows for s in r["diagnostics"]["steps"]]
     return {
         "attempts": len(rows),
+        "tools": {
+            "proposed": sum(len(r["diagnostics"]["proposals"]) for r in rows),
+            "executed": sum(s["execution"] is True for s in steps),
+            "execution_failed": sum(s["execution"] is False for s in steps),
+            "verified": sum(s["result_verification"] is True for s in steps),
+            "invalid": sum(r["invalid_calls"] for r in rows),
+        },
+        "failure_categories": dict(
+            Counter(
+                r["diagnostics"]["failure_category"]
+                for r in rows
+                if r["diagnostics"]["failure_category"]
+            )
+        ),
+        "reviewable_turns": sum("review_text" in r for r in rows),
+        "sampled_resources": {
+            "max_device_used_mib": max(
+                (
+                    r[k]["gpu"]["total_mib"] - r[k]["gpu"]["free_mib"]
+                    for r in rows
+                    for k in ("before", "after")
+                ),
+                default=None,
+            ),
+            "min_available_ram_bytes": min(
+                (r[k]["system"]["available_bytes"] for r in rows for k in ("before", "after")),
+                default=None,
+            ),
+        },
         "succeeded": sum(r["status"] == Status.SUCCEEDED for r in rows),
         "errors": dict(
             Counter(r["error"] or r["status"] for r in rows if r["status"] != Status.SUCCEEDED)
@@ -109,10 +141,12 @@ async def qualify(
     quantization: str = "Q4_K_M",
     seed: int = 313,
     repeats: int = 1,
+    suite: str = "baseline",
     sample: GPUReader | None = None,
     memory: MemoryReader | None = None,
 ) -> Row:
     """A complete report records all outcomes, including incorrect answers."""
+    tasks = HELDOUT if suite == "heldout" else TASKS
     injected = provider.transport is not None or sample is not None or memory is not None
     rows: list[Row] = []
     checks: Row = {}
@@ -125,8 +159,10 @@ async def qualify(
         "seed": seed,
         "repeats": repeats,
         "arms": ARMS,
+        "suite": suite,
+        "scheduled": len(ARMS) * len(tasks) * repeats if type(repeats) is int else None,
         "prompts_sha256": sha256(
-            json.dumps([asdict(t) for t in TASKS], sort_keys=True).encode()
+            json.dumps([asdict(t) for t in tasks], sort_keys=True).encode()
         ).hexdigest(),
         "rows": rows,
         "interruption": [],
@@ -134,6 +170,8 @@ async def qualify(
     try:
         if injected and (memory is None or provider.transport is None or sample is None):
             raise ModelError("complete_fixture_required")
+        if suite not in ("baseline", "heldout"):
+            raise ModelError("invalid_suite")
         if type(seed) is not int or type(repeats) is not int or not 1 <= repeats <= 5:
             raise ModelError("invalid_schedule")
         if not injected and sys.platform != "win32":
@@ -163,8 +201,10 @@ async def qualify(
             for i in range(repeats):
                 for arm in order:
                     with TemporaryDirectory() as base:
-                        async with prepare(Path(base), arm, budget) as host:
-                            for task in TASKS:
+                        async with prepare(
+                            Path(base), arm, budget, heldout=suite == "heldout"
+                        ) as host:
+                            for task in tasks:
                                 report["pending"] = {"arm": arm, "repeat": i + 1, "task": task.name}
                                 before = await snapshot()
                                 when = datetime.now(UTC).isoformat()
@@ -207,6 +247,13 @@ async def qualify(
     except Exception:  # noqa: BLE001 - never include adapter text or private paths in errors
         report["error"] = "invalid_metadata_or_fixture"
     report["summary"] = {arm: _summary([r for r in rows if r["arm"] == arm]) for arm in ARMS}
+    report["by_task"] = {
+        arm: {
+            task.name: _summary([r for r in rows if r["arm"] == arm and r["task"] == task.name])
+            for task in tasks
+        }
+        for arm in ARMS
+    }
     return report
 
 
@@ -215,6 +262,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--live", action="store_true", required=True)
     parser.add_argument("--digest", required=True, metavar="APPROVED_SHA256")
     parser.add_argument("--quantization", default="Q4_K_M")
+    parser.add_argument("--suite", choices=("baseline", "heldout"), default="baseline")
     parser.add_argument("--seed", type=int, default=313)
     parser.add_argument("--repeats", type=int, choices=range(1, 6), default=1)
     args = parser.parse_args(argv)
@@ -228,6 +276,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             args.digest,
             live=args.live,
             seed=args.seed,
+            suite=args.suite,
             quantization=args.quantization,
             repeats=args.repeats,
         )
