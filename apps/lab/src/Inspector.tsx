@@ -23,7 +23,7 @@ import { duration, Facts, fmt, Mark, Notice, outcomeLabels, pct, RecordView, Sel
 const sections = ['Evaluation', 'Timeline', 'Diagnostics', 'Performance', 'Resources', 'Task JSON']
 const scores = Object.keys(scoreLabels) as ScoreKey[]
 
-function Evaluation({
+export function Evaluation({
   row,
   report,
   inspect,
@@ -32,7 +32,7 @@ function Evaluation({
   events?: Observation[]
   row: Row
   report: Report
-  inspect: (index: number) => void
+  inspect?: (index: number) => void
 }) {
   const response = text(events?.find((e) => e.kind === 'response')?.data.response) || row.review_text
   const prompt = text(events?.find((e) => e.kind === 'task_started')?.data.prompt)
@@ -49,7 +49,9 @@ function Evaluation({
         <Info size={15} />
         {!events
           ? 'This report has no prompt trace, retrieved text or raw tool arguments.'
-          : 'See Timeline for released prompts, context, checks and timing. Restricted text is withheld.'}
+          : inspect
+            ? 'See Timeline for released prompts, context, checks and timing. Restricted text is withheld.'
+            : 'Only text released by the benchmark is shown.'}
       </div>
       <div className="evidence">
         {prompt && (
@@ -67,12 +69,13 @@ function Evaluation({
         <div className="bar">
           <h3>Model response</h3>
           <div className="actions">
-            {related.map((other) => (
-              <button key={other} className="link" onClick={() => inspect(other)}>
-                {thread?.length === 2 ? 'View paired turn' : taskLabels[report.rows[other].task]}{' '}
-                <ArrowRight size={13} />
-              </button>
-            ))}
+            {inspect &&
+              related.map((other) => (
+                <button key={other} className="link" onClick={() => inspect(other)}>
+                  {thread?.length === 2 ? 'View paired turn' : taskLabels[report.rows[other].task]}{' '}
+                  <ArrowRight size={13} />
+                </button>
+              ))}
           </div>
         </div>
         {response != null ? (

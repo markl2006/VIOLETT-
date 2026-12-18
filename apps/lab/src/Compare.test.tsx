@@ -55,11 +55,12 @@ function paired(id: string, report: Report, status: Remote['run']['status'] = 's
 }
 
 function metric(name: string) {
-  return within(screen.getByText(name).closest('tr')!)
+  return within(within(screen.getByRole('table')).getByText(name).closest('tr')!)
 }
 
-it('marks the offline examples and shows matched denominators, mixed outcomes and reversible differences', () => {
+it('marks the offline examples and shows matched denominators, mixed outcomes and reversible differences', async () => {
   render(<Compare entries={[]} />)
+  await screen.findByRole('table')
   expect(screen.getByText(/Illustrative fixture data/)).toBeTruthy()
   expect(screen.getAllByText(/Complete schedule/)).toHaveLength(2)
   expect(metric('Runtime success').getByText('45 / 49')).toBeTruthy()
@@ -67,6 +68,7 @@ it('marks the offline examples and shows matched denominators, mixed outcomes an
   expect(metric('Evaluation misses').getByText('+4 turns')).toBeTruthy()
   expect(metric('Answer correctness').getAllByText('13 / 13')).toHaveLength(2)
   fireEvent.click(screen.getByLabelText('Swap experiments'))
+  await screen.findByRole('table')
   expect(metric('Runtime success').getByText('+8.16 pp')).toBeTruthy()
   fireEvent.change(screen.getByLabelText('Compare configuration'), { target: { value: 'bare' } })
   expect(metric('Latency p95').getAllByText('—')).toHaveLength(3)
@@ -119,4 +121,66 @@ it('clears earlier scores on missing reports, mismatched IPC identities and late
   finish({ id: c.id, report: example.report })
   expect(await screen.findByText(/Choose two cognitive/)).toBeTruthy()
   expect(screen.queryByText('Runtime success')).toBeNull()
+})
+
+it('filters mixed task outcomes and exposes original failure evidence without a latency gain', async () => {
+  render(<Compare entries={[]} />)
+  await screen.findByRole('table')
+  expect(screen.getByLabelText('Paired changes').textContent).toContain('Compute time was not recorded')
+  fireEvent.click(screen.getByText('Task changes'))
+  fireEvent.click(screen.getByRole('button', { name: 'Regressed 8' }))
+  expect(screen.getAllByRole('button', { expanded: false })).toHaveLength(8)
+  fireEvent.click(screen.getByRole('button', { name: /Instruction Full · Trial 1/ }))
+  expect(screen.getByText(/Runtime failed. Answer quality is unpaired/)).toBeTruthy()
+  expect(screen.getByText('output_limit')).toBeTruthy()
+  expect(screen.getAllByText(/no prompt trace/)).toHaveLength(2)
+  fireEvent.change(screen.getByLabelText('Task name'), { target: { value: 'conversation' } })
+  expect(screen.getByText('No matching task observations')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Inconclusive 7' }))
+  fireEvent.click(screen.getByRole('button', { name: /Conversation Bare · Trial 1/ }))
+  expect(screen.getByText(/Conversation quality requires human review/)).toBeTruthy()
+  expect(screen.getAllByText('Try a short rehearsal.')).toHaveLength(2)
+})
+
+it('pairs released text by arm, task and repeat and keeps restricted or held-out text out of Compare', async () => {
+  const [a, b] = ['a', 'b'].map(entry)
+  a.status = b.status = 'completed'
+  const sources = [a, b].map((e, i) => {
+    const report = structuredClone(example.report)
+    if (i) report.suite = 'heldout' // Deliberately invalid projection to exercise defense in depth.
+    const source = paired(e.id, report)
+    const turn = { arm: 'full', task: 'product', repeat: 1, scored: true, restricted: false }
+    source.remote!.events = [
+      { kind: 'task_started', seq: 1, utc: e.utc, data: { ...turn, repeat: 2, prompt: 'wrong repeat' } },
+      {
+        kind: 'task_started',
+        seq: 2,
+        utc: e.utc,
+        data: { ...turn, prompt: i ? 'hidden' : '<script>test</script>' },
+      },
+      {
+        kind: 'response',
+        seq: 3,
+        utc: e.utc,
+        data: { ...turn, restricted: true, response: 'restricted response' },
+      },
+      {
+        kind: 'response',
+        seq: 4,
+        utc: e.utc,
+        data: { ...turn, response: i ? 'hidden' : 'released response' },
+      },
+    ]
+    return source
+  })
+  mockIPC((_cmd, args) => sources.find((s) => s.id === (args as { id: string }).id))
+  render(<Compare entries={[a, b]} />)
+  await screen.findByRole('alert')
+  expect(screen.queryByLabelText('Paired changes')).toBeNull()
+  fireEvent.click(screen.getByText('Task changes'))
+  fireEvent.click(screen.getByRole('button', { name: /Product Full · Trial 1/ }))
+  expect(screen.getByText('<script>test</script>').tagName).toBe('BLOCKQUOTE')
+  expect(screen.getByText('released response')).toBeTruthy()
+  expect(screen.queryByText(/wrong repeat|restricted response|hidden/)).toBeNull()
+  expect(screen.getByText(/Held-out text is withheld/)).toBeTruthy()
 })

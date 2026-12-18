@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ArrowLeftRight, CircleAlert } from 'lucide-react'
 import { entryName, suiteName } from './HistoryView'
+import { TaskChanges } from './TaskChanges'
 import { compare, type Metric, type Sample } from './comparison'
 import { type Entry, type Selection } from './library'
 import { armLabels, type Arm } from './report'
@@ -64,6 +65,60 @@ function SampleValue({ sample, unit }: { sample: Sample; unit: string }) {
   )
 }
 
+function PairedChart({ metrics }: { metrics: Metric[] }) {
+  const highlights = ['runtime', 'answer_correct', 'p50', 'input', 'output', 'gpu']
+  return (
+    <section className="panel paired-chart" aria-label="Paired changes">
+      <div className="bar">
+        <h2>Paired changes</h2>
+        <div className="legend">
+          <span>
+            <i className="dot" />
+            Baseline
+          </span>
+          <span>
+            <i className="dot" />
+            Candidate
+          </span>
+        </div>
+      </div>
+      <div className="mini-charts">
+        {metrics
+          .filter((m) => highlights.includes(m.id))
+          .map((m) => {
+            const a = m.matchedBaseline
+            const b = m.matchedCandidate
+            const max = m.unit === '%' ? 100 : Math.max(a ?? 0, b ?? 0, 1)
+            return (
+              <div key={m.id} title={m.definition}>
+                <h3>{m.label}</h3>
+                {a == null || b == null ? (
+                  <p>Not measured</p>
+                ) : (
+                  <>
+                    {change(m)}
+                    <div className="paired-bars" aria-hidden="true">
+                      <i style={{ width: (a / max) * 100 + '%' }} />
+                      <i style={{ width: (b / max) * 100 + '%' }} />
+                    </div>
+                    <small>
+                      {fmt(a)} → {amount(b, m.unit)}
+                    </small>
+                    <small>{m.paired} pairs</small>
+                  </>
+                )}
+              </div>
+            )
+          })}
+      </div>
+      <p>
+        Scales start at zero for each metric. Only graded answers count toward correctness. GPU samples
+        measure utilization. Compute time was not recorded.
+      </p>
+    </section>
+  )
+}
+
 function Metrics({ metrics }: { metrics: Metric[] }) {
   return (
     <section className="panel metric-list">
@@ -122,6 +177,7 @@ function Analysis({
   blockers: string[]
 }) {
   const [arm, setArm] = useState<Arm | ''>('')
+  const [showTasks, setShowTasks] = useState(false)
   if (!baseline.report || !candidate.report)
     return (
       <div className="notice" role="status">
@@ -161,7 +217,22 @@ function Analysis({
           ))}
         </Select>
       </div>
-      <Metrics metrics={result.metrics} />
+      <div className="tabs">
+        <button aria-pressed={!showTasks} onClick={() => setShowTasks(false)}>
+          Metrics
+        </button>
+        <button aria-pressed={showTasks} onClick={() => setShowTasks(true)}>
+          Task changes
+        </button>
+      </div>
+      {showTasks ? (
+        <TaskChanges key={arm} result={result} baseline={baseline} candidate={candidate} />
+      ) : (
+        <>
+          {result.comparable && <PairedChart metrics={result.metrics} />}
+          <Metrics metrics={result.metrics} />
+        </>
+      )}
     </>
   )
 }
