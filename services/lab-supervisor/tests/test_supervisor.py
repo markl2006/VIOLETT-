@@ -5,12 +5,15 @@ import json
 import os
 import shutil
 import socket
+import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from contextlib import closing
 from pathlib import Path
+from textwrap import dedent
 from unittest.mock import Mock, patch
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -294,6 +297,87 @@ class ChannelTests(Signed):
             self.assertRaisesRegex(r.Refused, "unsafe_path"),
         ):
             slots.local(self.tmp)
+
+
+class JournalTests(unittest.TestCase):
+    def setUp(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.path = directory / "journal.sqlite3"
+
+    def test_first_read_recovers_interrupted_agent_write(self):
+        with closing(Agent(self.path, Config("a" * 40, "c" * 64))) as agent:
+            token = agent.pair({"code": agent.begin_pair()})
+            owner = agent.owner
+        # Spill uncommitted pages, then exit only the disposable writer without
+        # closing SQLite. This leaves a genuine hot journal on the test database.
+        program = dedent('''
+            import os, sqlite3, sys
+            db = sqlite3.connect(sys.argv[1])
+            db.executescript("""
+                PRAGMA journal_mode=DELETE;
+                PRAGMA synchronous=FULL;
+                PRAGMA cache_size=2;
+                PRAGMA cache_spill=ON;
+                BEGIN IMMEDIATE;
+                DELETE FROM pairing;
+                CREATE TABLE spill(payload BLOB);
+            """)
+            db.executemany("INSERT INTO spill VALUES (zeroblob(4096))", [()] * 64)
+            os._exit(0)
+        ''')
+        subprocess.run(
+            [sys.executable, "-I", "-B", "-c", program, str(self.path)],
+            cwd=self.path.parent,
+            env=slots.environment(Path(sys.executable)),
+            stdin=subprocess.DEVNULL,
+            timeout=15,
+            check=True,
+        )
+        sidecar = self.path.with_name(self.path.name + "-journal")
+        self.assertTrue(sidecar.is_file())
+        with (
+            closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as db,
+            self.assertRaises(sqlite3.OperationalError),
+        ):
+            db.execute("PRAGMA user_version").fetchone()
+        sv.check_paired_journal(self.path)
+        self.assertFalse(sidecar.exists())
+        with closing(Agent(self.path, Config("a" * 40, "c" * 64))) as agent:
+            self.assertEqual(agent.owner, owner)
+            agent.authenticate("Bearer " + token)
+            self.assertFalse(
+                agent.db.execute("SELECT 1 FROM sqlite_schema WHERE name='spill'").fetchone()
+            )
+
+    def test_recovery_never_creates_or_replaces_an_unpaired_journal(self):
+        with self.assertRaises(sqlite3.OperationalError):
+            sv.check_paired_journal(self.path)
+        self.assertFalse(self.path.exists())
+        with closing(Agent(self.path, Config("a" * 40, "c" * 64))):
+            pass
+        before = self.path.read_bytes()
+        with self.assertRaisesRegex(r.Refused, "paired_journal_required"):
+            sv.check_paired_journal(self.path)
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_recovery_rejects_reparse_points_before_opening_sqlite(self):
+        real_stat = Path.lstat
+        for suffix in ("-journal", "-wal", "-shm"):
+            sidecar = self.path.with_name(self.path.name + suffix)
+
+            def lstat(path, target=sidecar):
+                if path == target:
+                    return Mock(st_mode=0, st_file_attributes=1024)
+                return real_stat(path)
+
+            with (
+                self.subTest(suffix=suffix),
+                patch.object(Path, "lstat", lstat),
+                patch.object(sqlite3, "connect") as connect,
+                self.assertRaisesRegex(r.Refused, "unsafe_path"),
+            ):
+                sv.check_paired_journal(self.path)
+            connect.assert_not_called()
 
 
 class ActivationTests(Signed):

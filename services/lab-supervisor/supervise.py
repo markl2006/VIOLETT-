@@ -14,7 +14,7 @@ import sys
 import threading
 import time
 import tomllib
-from contextlib import closing
+from contextlib import closing, suppress
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -314,6 +314,25 @@ def check_volume(root, kernel):
     )
 
 
+def check_paired_journal(journal):
+    """Called under the process lock before an agent may open the existing journal."""
+    # A crash can leave a hot rollback journal. SQLite needs write access for
+    # recovery even on the first SELECT. Never create a replacement database.
+    for suffix in ("-journal", "-wal", "-shm"):
+        with suppress(FileNotFoundError):
+            local(journal.with_name(journal.name + suffix))
+    with closing(sqlite3.connect(journal.as_uri() + "?mode=rw", uri=True)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        db.execute("PRAGMA query_only=ON")
+        check(
+            db.execute("PRAGMA user_version").fetchone() == (1,)
+            and db.execute(
+                "SELECT 1 FROM pairing WHERE slot=1 AND length(verifier)=32"
+            ).fetchone(),
+            "paired_journal_required",
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     actions = parser.add_subparsers(dest="action", required=True)
@@ -348,14 +367,7 @@ def main():
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError:
             raise Refused("agent_already_running") from None
-        with closing(sqlite3.connect(journal.as_uri() + "?mode=ro", uri=True)) as db:
-            check(
-                db.execute("PRAGMA user_version").fetchone() == (1,)
-                and db.execute(
-                    "SELECT 1 FROM pairing WHERE slot=1 AND length(verifier)=32"
-                ).fetchone(),
-                "paired_journal_required",
-            )
+        check_paired_journal(journal)
         (root / "slots").mkdir(exist_ok=True)
         slots = Slots(
             root / "slots", CONTROLLER, Path(os.environ["ProgramFiles"]) / "Git/cmd/git.exe"

@@ -1,6 +1,19 @@
 name: VIOLETT Lab
 
 on:
+  # Exercise the Windows-only worker and supervisor checks without publishing
+  # a release or opening a pull request from the installation audit branch.
+  push:
+    branches: ['codex/lab-private-updates']
+    paths:
+      - 'services/lab-agent/**'
+      - 'services/lab-supervisor/**'
+      - 'scripts/lab_agent_release.py'
+      - 'scripts/windows_tests.py'
+      - 'tests/test_lab_agent*.py'
+      - '.github/workflows/lab.yml'
+      - 'uv.lock'
+      - 'pyproject.toml'
   pull_request:
     paths:
       - 'apps/lab/**'
@@ -52,6 +65,7 @@ jobs:
           .\services\lab-supervisor\.venv\Scripts\python.exe -I -B -m unittest discover -s services/lab-supervisor/tests -v
 
   desktop:
+    if: github.event_name == 'pull_request'
     runs-on: macos-latest
     timeout-minutes: 25
     steps:
