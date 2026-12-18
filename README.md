@@ -13,8 +13,10 @@ and [acceptance checks](docs/lab/testing.md).
 
 The **Updates** sidebar item shows the Mac version and checks for approved
 releases on request. Review the [signing and first install guide](docs/lab/updates.md)
-before enabling the channel. [Windows Agent updates](docs/lab/windows-agent-updates.md)
-are separate and manual.
+before enabling the channel. Lab 0.4.0 adds [Windows Agent updates](docs/lab/windows-agent-updates.md)
+under **Tests**. Install the supervisor once, then review and confirm each
+signed Windows release from the paired Mac. Existing manual agents keep working.
+See the [implementation report and acceptance checklist](docs/development/WINDOWS_AGENT_SUPERVISOR_REPORT.md).
 
 **Intelligence Landscape** (⌘9) adds matched public IFEval and MMLU-Pro smoke
 presets, category and version comparisons, per-call efficiency, and separate

@@ -1,8 +1,9 @@
 # Set up the Windows RTX 5080 workstation
 
-Mac software updates never change this installation. See the
-[Windows Agent upgrade and recovery guide](windows-agent-updates.md) before
-changing an approved checkout or reverting to an earlier version.
+Mac software updates never change this installation. For managed Windows
+updates, complete pairing once and then use the [supervisor installation
+and recovery guide](windows-agent-updates.md). Existing paired users can go
+directly to that guide. Only one Windows launcher may run.
 
 Do this once on the PC, then launch tests from [VIOLETT Lab on the Mac](setup-macos.md).
 The [agent](../../services/lab-agent/agent.py) runs under a standard Windows account.

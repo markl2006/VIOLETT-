@@ -2,12 +2,28 @@
 
 ## Software updates
 
-Only the native [signed Mac updater](updates.md#trust-and-data-boundaries)
-can offer an installation. The application trusts a reviewed public key,
+The native [signed Mac updater](updates.md#trust-and-data-boundaries)
+handles Mac installations. The application trusts a reviewed public key,
 requires a signed version and verifies matching Apple team identities.
 Installation requires a separate native confirmation. A GitHub branch,
-PR, test plan or paired agent cannot supply an update. Windows has
-[a separate manual process](windows-agent-updates.md).
+PR, test plan or paired agent cannot supply a Mac update.
+
+The [Windows supervisor](windows-agent-updates.md) trusts a different pinned
+Ed25519 key, an immutable stable GitHub release and the account's existing
+approval. The authenticated Mac can approve a specific pending manifest ID
+after a native confirmation. A stolen bearer could also approve an offered
+release. Revoke compromised pairings immediately. No request selects a
+source, signing key, destination, installer command or Windows runtime.
+The public index and asset requests expose the PC's IP and client name to
+GitHub. They carry no pairing information. Discovery and approval are
+independent of the Development view.
+
+Signed agent code is trusted code running as the same dedicated standard
+user. The process boundary and Job Objects control lifecycle and resources.
+They do not sandbox a hostile release or protect against a compromised
+signer or local account. Protect the controller, dependencies, slots,
+anti-replay database, clock and account with the same care as the journal.
+Freeze distribution and stop the supervisor if any trust anchor is suspect.
 
 ## Local report reader
 

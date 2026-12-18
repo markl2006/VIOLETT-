@@ -6,6 +6,8 @@ From the repository root on macOS, run the following.
 
 ```sh
 uv sync --frozen --python 3.11
+uv sync --project services/lab-supervisor --locked --no-build --python 3.11
+services/lab-supervisor/.venv/bin/python -I -B -m unittest discover -s services/lab-supervisor/tests -v
 PYTHONPATH=src uv run --frozen --python 3.11 python -m unittest discover -s tests -v
 cd apps/lab
 npm ci
@@ -17,6 +19,11 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked -- --include-ignored
 npm run tauri -- build --bundles app
 open "src-tauri/target/release/bundle/macos/VIOLETT Lab.app"
 ```
+
+The supervisor tests use their own locked environment. The benchmark runtime
+has no signing dependency. See the [Windows update acceptance checklist](../development/WINDOWS_AGENT_SUPERVISOR_REPORT.md)
+for the separate physical checks and the [release guide](agent-release.md)
+for signing tests. Use the signed app for real pairing.
 
 The Rust tests check schema projection, count and median consistency, absent scores,
 unsafe paths, file size, BOM handling, duplicate imports, reopen, corruption and

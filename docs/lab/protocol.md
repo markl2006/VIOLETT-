@@ -17,7 +17,8 @@ type Health = { v:1, platform:string, python:string, cpu_pct:number|null,
   gpu:{name:string,driver:string,total_mib:number,free_mib:number,utilization_pct:number|null}|null,
   ollama:{version:string,residency:string,placement:string|null,context_length:number|null,size_vram:number|null}|null,
   error:string|null, commit:string, model:string, digest:string, contexts:number[],
-  suites: Settings['suite'][], latest:Run|null, landscape?:{v:1,ready:boolean} }
+  suites: Settings['suite'][], latest:Run|null, landscape?:{v:1,ready:boolean},
+  supervisor?:Supervisor }
 ```
 
 - POST /v1/pair {code} → {v,token} (64 lowercase hex bearer)
@@ -30,6 +31,43 @@ type Health = { v:1, platform:string, python:string, cpu_pct:number|null,
 IDs are 32 lowercase random hex, generated once by Mac. Settings use health model and
 context 8192, default configuration baseline, repeats 1, seed 313. Qualification
 allows baseline or heldout, repeats 1..5 and seed 0..2147483647.
+
+## Supervisor extension 1
+
+Lab 0.4.0 requests `X-Violett-Supervisor: 1` on the authenticated health GET.
+Only managed agents return this field. Older agents ignore the request.
+Absence keeps manual mode. Explicit null or an invalid extension fails validation.
+
+```ts
+type Offer = { id:string, signer:string, version:string, min_mac:string,
+  protocol:1, commit:string, notes:string }
+type Supervisor = { version:string, supervisor_version:string, protocol:1,
+  challenge:string, reason:string|null, offer:Offer|null,
+  phase:'idle'|'available'|'installing'|'verifying'|'rolled_back'|'error'|'disabled'|'incompatible' }
+type Proof = { challenge:string, version:string, protocol:1, commit:string, mac:string }
+```
+
+Both POSTs require the existing Serve identity and application bearer.
+The per-process challenge is 16 random bytes encoded as lowercase hex.
+The native client keeps it outside the webview. Versions are stable X.Y.Z.
+The commit is the running agent's 40-character SHA. The offer ID and
+signer are the SHA-256 of the exact signed manifest and raw public key,
+respectively. Notes are plain text limited to 2,048 UTF-8 bytes.
+
+- `POST /v1/handshake` takes exactly Proof and returns the same fields
+  plus `v:1`. Rust requires this echo on every supervised health poll,
+  including after either app restarts. A managed agent admits no new
+  experiment before the first compatible handshake.
+- `POST /v1/updates/approve` takes Proof plus `id` and `latest` (the newest
+  run ID or null). Rust checks the archive receipt and rechecks the exact
+  device, offer, challenge and latest run after native confirmation. The
+  scheduler validates approval and closes admission under the same lock
+  as run creation. The response `{v:1,id}` only acknowledges admission.
+  Do not replay a lost POST. Poll status and compare version and SHA.
+
+No URL, tag, branch, path, command, model change or replacement credential
+is accepted. A trial keeps the run gate closed until the
+[supervisor confirms the restart](windows-agent-updates.md#subsequent-updates-from-the-mac).
 
 ## Landscape extension 1
 
