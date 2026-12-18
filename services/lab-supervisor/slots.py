@@ -101,6 +101,7 @@ def files(tree):
         check(size <= 512 << 20 and len(result) < 10000, "tree_limit")
         check(re.fullmatch(rb"[A-Za-z0-9_./ -]{1,180}", raw), "unsafe_path")
         name = raw.decode("ascii")
+        check(not name.lower().endswith((".pyc", ".pyo")), "unsafe_tree")
         parts = name.split("/")
         for i, part in enumerate(parts, 1):
             check(

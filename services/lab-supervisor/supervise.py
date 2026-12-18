@@ -194,8 +194,9 @@ class Supervisor:
         check(self.state.load("good") is None and not self.state.load("trial"), "already_installed")
         check(
             hex_id(expected, 40)
-            and command(self.slots.git, CONTROLLER, "rev-parse", "HEAD").strip()
-            == expected.encode(),
+            and command(self.slots.git, self.slots.controller, "rev-parse", "HEAD").strip()
+            == expected.encode()
+            and not command(self.slots.git, self.slots.controller, "status", "--porcelain"),
             "controller_mismatch",
         )
         release = releases.discover(self.state.key)
@@ -300,6 +301,19 @@ class Supervisor:
             self.stop()
 
 
+def check_volume(root, kernel):
+    filesystem = ctypes.create_unicode_buffer(32)
+    drive = ctypes.c_wchar_p(root.anchor)
+    check(
+        kernel.GetDriveTypeW(drive) == 3  # DRIVE_FIXED
+        and kernel.GetVolumeInformationW(
+            drive, None, 0, None, None, None, filesystem, len(filesystem)
+        )
+        and filesystem.value == "NTFS",
+        "private_ntfs_required",
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     actions = parser.add_subparsers(dest="action", required=True)
@@ -318,6 +332,7 @@ def main():
 
     base = local(Path(os.environ["LOCALAPPDATA"]) / "VIOLETT")
     root = local(base / "LabSupervisor")
+    check_volume(root, ctypes.windll.kernel32)
     check(
         CONTROLLER == root / "controller" and Path(sys.prefix) == HERE / ".venv",
         "dedicated_install_required",

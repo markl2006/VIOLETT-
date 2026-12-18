@@ -197,6 +197,7 @@ class ChannelTests(Signed):
             with self.assertRaises(r.Refused):
                 slots.files(record(path))
         for item in (
+            record(b"__pycache__/code.pyc"),
             record(b"link", b"120000"),
             record(b"sub", b"160000"),
             record(b"case/F") + record(b"Case/f"),
@@ -242,7 +243,24 @@ class ChannelTests(Signed):
         store = slots.Slots(self.tmp, repo, git)
         with self.assertRaisesRegex(r.Refused, "artifact_mismatch"):
             store.stage(release, bundle[:-1])
-        name = store.stage(release, bundle)
+        with (
+            closing(State(":memory:", self.pin)) as state,
+            patch.object(r, "discover", return_value=release) as discovery,
+            patch.object(r, "download", return_value=bundle),
+        ):
+            service = sv.Supervisor(store, state)
+            with self.assertRaisesRegex(r.Refused, "controller_mismatch"):
+                service.install("main")
+            extra = repo / "extra.py"
+            extra.write_bytes(b"# untracked")
+            with self.assertRaisesRegex(r.Refused, "controller_mismatch"):
+                service.install(sha)
+            extra.unlink()
+            discovery.assert_not_called()
+            service.install(sha)
+            with self.assertRaisesRegex(r.Refused, "already_installed"):
+                service.install(sha)
+            name = state.recover().name
         path = store.verify(name, release)
         self.assertFalse(slots.command(git, path, "status", "--porcelain"))
         cache = path / "services/lab-agent/__pycache__/agent.pyc"
@@ -257,6 +275,25 @@ class ChannelTests(Signed):
         (repo / "uv.lock").write_bytes(b"new lock\n")
         with self.assertRaisesRegex(r.Refused, "runtime_update_required"):
             store.stage(release, bundle)
+
+    def test_drive_and_reparse_guards(self):
+        kernel = Mock()
+        kernel.GetDriveTypeW.return_value = 4  # mapped network drive
+        with self.assertRaisesRegex(r.Refused, "private_ntfs_required"):
+            sv.check_volume(self.tmp, kernel)
+        kernel.GetDriveTypeW.return_value = 3
+
+        def filesystem(*args):
+            args[-2].value = "NTFS"
+            return True
+
+        kernel.GetVolumeInformationW.side_effect = filesystem
+        sv.check_volume(self.tmp, kernel)
+        with (
+            patch.object(Path, "lstat", return_value=Mock(st_mode=0, st_file_attributes=1024)),
+            self.assertRaisesRegex(r.Refused, "unsafe_path"),
+        ):
+            slots.local(self.tmp)
 
 
 class ActivationTests(Signed):
