@@ -5,7 +5,7 @@ import logging
 from collections.abc import AsyncGenerator, Callable
 from contextlib import ExitStack, aclosing
 from dataclasses import dataclass, field, replace
-from time import monotonic
+from time import monotonic, perf_counter_ns
 
 from .access import Sessions
 from .actions import ActionError, ActionGateway, args_hash
@@ -40,6 +40,19 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
+class StageSample:
+    """Optional process-local timings and policy labels. No account or message data."""
+
+    stage: str
+    elapsed_ns: int | None
+    mode: Mode | None
+    policy: str | None
+    repairs: int
+    planning_stages: int | None
+    evicted_blocks: int
+
+
+@dataclass(frozen=True)
 class BrainDependencies:
     sessions: Sessions
     store: WorkStore
@@ -56,6 +69,7 @@ class BrainDependencies:
     inference: InferenceSlots = field(default_factory=InferenceSlots)
     research: bool = False
     exploration: Exploration = field(default_factory=Exploration)
+    observe_stage: Callable[[StageSample], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -77,6 +91,23 @@ class PrimeBrain:
             dependencies.inference,
             dependencies.exploration,
         )
+
+    def _observe(
+        self, job: Job, stage: str, start: int | None = None, *, evicted_blocks: int = 0
+    ) -> None:
+        if observer := self.deps.observe_stage:
+            state = job.cognition
+            observer(
+                StageSample(
+                    stage,
+                    perf_counter_ns() - start if start is not None else None,
+                    state.mode if state else None,
+                    state.policy if state else None,
+                    state.repairs if state else 0,
+                    len(state.stages) if state else None,
+                    evicted_blocks,
+                )
+            )
 
     async def shutdown(self) -> None:
         """Stop admission and close live model and tool streams. Paused work stays durable."""
@@ -305,15 +336,19 @@ class PrimeBrain:
                     or job.cognition.policy != self.deps.controller.policy_id
                 ):
                     raise ModelError("policy_changed")
-                prompt = await retrieve(
-                    user,
-                    job,
-                    self.deps.memory,
-                    self.deps.store,
-                    self.deps.actions,
-                    self.deps.personality,
-                    self.deps.procedures,
-                )
+                retrieval = perf_counter_ns()
+                try:
+                    prompt = await retrieve(
+                        user,
+                        job,
+                        self.deps.memory,
+                        self.deps.store,
+                        self.deps.actions,
+                        self.deps.personality,
+                        self.deps.procedures,
+                    )
+                finally:
+                    self._observe(job, "retrieval", retrieval)
                 record("retrieved", sources=len(job.sources))
                 authenticate()
                 current = plan(user, job.request, self.deps.skills)
@@ -421,12 +456,14 @@ class PrimeBrain:
 
             if self.deps.controller and job.cognition:
                 self.deps.controller.before_round(job, prompt.tools)
+            blocks = len(job.dialogue.background)
             current = for_round(prompt, job)
             if job.cognition:
                 current = replace(current, think=job.cognition.mode is Mode.DEEP)
             async with self.deps.inference.claim(research=self.deps.research):
                 await check_fresh(authenticate(), job, self.deps.memory, self.deps.procedures)
                 authenticate()
+                self._observe(job, "profile", evicted_blocks=blocks - len(job.dialogue.background))
                 generation = await generate(job, current, self.deps.router, record)
             await check_fresh(authenticate(), job, self.deps.memory, self.deps.procedures)
             authenticate()
@@ -448,10 +485,14 @@ class PrimeBrain:
             answer = answer_text(generation)
             if job.cognition:
                 job.cognition.candidates += 1
+            verification = perf_counter_ns()
             try:
-                check_answer(job, self.deps.actions, answer, tools=current.tools)
-                if job.cognition:
-                    CognitiveController.verify(job, answer)
+                try:
+                    check_answer(job, self.deps.actions, answer, tools=current.tools)
+                    if job.cognition:
+                        CognitiveController.verify(job, answer)
+                finally:
+                    self._observe(job, "verification", verification)
             except ActionError as exc:
                 if not CognitiveController.can_retry(job, exc.code, current.tools):
                     raise

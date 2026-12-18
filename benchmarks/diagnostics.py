@@ -18,6 +18,7 @@ import httpx
 from violett.prime.ollama import OllamaProvider
 from violett.prime.routing import ModelError
 
+from . import lab_trace
 from .diagnostics_prime import exercise
 from .local_models import _fingerprint, _metadata
 
@@ -219,6 +220,7 @@ async def _check_model(
     return {
         "tag": name,
         "context": context,
+        "advertised_context": limit,
         "quantization": quantization,
         "thinking": False,
         "template_sha256": _fingerprint(info.get("template")),
@@ -269,9 +271,17 @@ async def monitor(
         checks["version"] = version
         checks["before"] = await _snapshot(client, name, digest, provider.context, initial=True)
         model = await _check_model(client, name, provider.context, quantization)
+        advertised = model.pop("advertised_context")
         checks["model"] = {**model, "digest": digest}
+        lab_trace.emit("model_identity", advertised_context=advertised, **checks["model"])
         checks["gpu_before"] = _gpu(await read_gpu())
         _reconcile(checks["before"], checks["gpu_before"])
+        lab_trace.emit(
+            "environment_validated",
+            version=version,
+            gpu=checks["gpu_before"],
+            before=checks["before"],
+        )
 
         async def verify() -> Row:
             placement = await _snapshot(client, name, digest, provider.context)
@@ -309,11 +319,20 @@ async def diagnose(
             monitor(
                 provider, digest, checks, live=live, quantization=quantization, sample=sample
             ) as verify,
-            aclosing(exercise(provider, tool_diagnostics=trace)) as probes,
+            aclosing(
+                exercise(provider, tool_diagnostics=trace, residency=checks["before"]["residency"])
+            ) as probes,
         ):
             async for label, reading in probes:
                 checks[label] = reading
-                reading.update(await verify())
+                try:
+                    reading.update(await verify())
+                except ModelError as exc:
+                    # Preserve the cause before closing the suspended probe.
+                    if current := lab_trace.current_turn():
+                        current.error = exc.code
+                    raise
+                lab_trace.resources(reading, "after")
         report["ok"] = True
     except ModelError as exc:
         report["error"] = exc.code
@@ -321,6 +340,8 @@ async def diagnose(
         report["error"] = "ollama_unreachable"
     except (ValueError, TypeError, KeyError, RecursionError):
         report["error"] = "invalid_metadata_or_fixture"
+    if "error" in report:
+        lab_trace.run_failure(report["error"])
     return report
 
 

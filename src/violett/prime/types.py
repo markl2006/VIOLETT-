@@ -111,6 +111,8 @@ class Finish:
     output_tokens: int | None = None
     duration_ns: int | None = None
     eval_ns: int | None = None
+    load_ns: int | None = None
+    prompt_eval_ns: int | None = None
 
 
 @dataclass(frozen=True)

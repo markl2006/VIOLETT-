@@ -21,8 +21,9 @@ from violett.prime.ollama import OllamaProvider
 from violett.prime.routing import ModelError
 from violett.prime.types import Budget, Status
 
+from . import lab_trace
 from .diagnostics import GPUReader, monitor
-from .diagnostics_prime import _READY, _cancel, _turn
+from .diagnostics_prime import _PRESSURE, _READY, _cancel, _turn
 from .local_models import Row
 from .qualification_holdout import HELDOUT
 from .qualification_tasks import ARMS, TASKS, measure, prepare
@@ -186,18 +187,31 @@ async def qualify(
             checks["system_before"] = ram
             budget = Budget(context_tokens=provider.context - 2048, output_tokens=2048, seconds=180)
 
-            async def snapshot() -> Row:
+            async def snapshot(when: str = "after") -> Row:
                 verified = await verify()
                 current = _memory(read_ram)
                 if current["total_bytes"] != ram["total_bytes"]:
                     raise ModelError("system_memory_changed")
-                return {"system": current, "gpu": verified["gpu"], "provider": verified["after"]}
+                reading = {"system": current, "gpu": verified["gpu"], "provider": verified["after"]}
+                lab_trace.resources(reading, when)
+                return reading
 
             # Exclude a verified first request from the matched warm comparisons.
             with TemporaryDirectory() as base:
                 async with prepare(Path(base), "adaptive", budget) as host:
-                    checks["warmup"] = await _turn(host.deps, host.key, provider, _READY, "READY")
-                    checks["resident"] = await snapshot()
+                    with lab_trace.task(
+                        "warmup",
+                        _READY.text,
+                        "adaptive",
+                        scored=False,
+                        restricted=suite == "heldout",
+                        residency=checks["before"]["residency"],
+                    ):
+                        checks["warmup"] = await _turn(
+                            host.deps, host.key, provider, _READY, "READY"
+                        )
+                        checks["resident"] = await snapshot()
+                        lab_trace.probe(checks["warmup"])
             for i in range(repeats):
                 for arm in order:
                     with TemporaryDirectory() as base:
@@ -206,10 +220,18 @@ async def qualify(
                         ) as host:
                             for task in tasks:
                                 report["pending"] = {"arm": arm, "repeat": i + 1, "task": task.name}
-                                before = await snapshot()
-                                when = datetime.now(UTC).isoformat()
-                                outcome = await measure(provider, host, arm, task)
-                                after = await snapshot()
+                                with lab_trace.task(
+                                    task.name,
+                                    task.prompt,
+                                    arm,
+                                    i + 1,
+                                    restricted=suite == "heldout",
+                                ):
+                                    before = await snapshot("before")
+                                    when = datetime.now(UTC).isoformat()
+                                    outcome = await measure(provider, host, arm, task)
+                                    after = await snapshot()
+                                    lab_trace.qualified(outcome)
                                 rows.append(
                                     {
                                         "repeat": i + 1,
@@ -225,15 +247,38 @@ async def qualify(
                                     "repeat": i + 1,
                                     "task": "interruption",
                                 }
-                                idle = await _turn(host.deps, host.key, provider, _READY, "READY")
-                                before = await snapshot()
-                                pressure = await _cancel(host.deps, host.key, provider)
+                                with lab_trace.task(
+                                    "idle",
+                                    _READY.text,
+                                    arm,
+                                    i + 1,
+                                    scored=False,
+                                    restricted=suite == "heldout",
+                                    residency=after["provider"]["residency"],
+                                ):
+                                    idle = await _turn(
+                                        host.deps, host.key, provider, _READY, "READY"
+                                    )
+                                    before = await snapshot()
+                                    lab_trace.probe(idle)
+                                with lab_trace.task(
+                                    "interruption",
+                                    _PRESSURE,
+                                    arm,
+                                    i + 1,
+                                    scored=False,
+                                    restricted=suite == "heldout",
+                                    residency=before["provider"]["residency"],
+                                ):
+                                    pressure = await _cancel(host.deps, host.key, provider)
+                                    recovered = await snapshot()
+                                    lab_trace.probe(pressure)
                                 report["interruption"].append(
                                     {
                                         "repeat": i + 1,
                                         "idle": idle,
                                         "before": before,
-                                        "after": await snapshot(),
+                                        "after": recovered,
                                         **pressure,
                                     }
                                 )
@@ -246,6 +291,8 @@ async def qualify(
         report["error"] = "ollama_unreachable"
     except Exception:  # noqa: BLE001 - never include adapter text or private paths in errors
         report["error"] = "invalid_metadata_or_fixture"
+    if "error" in report:
+        lab_trace.run_failure(report["error"])
     report["summary"] = {arm: _summary([r for r in rows if r["arm"] == arm]) for arm in ARMS}
     report["by_task"] = {
         arm: {
