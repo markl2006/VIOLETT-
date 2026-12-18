@@ -237,7 +237,7 @@ async def evaluate(
     rows = []
     utc = datetime.now(UTC).isoformat()
     async with monitor(
-        provider, digest, checks, live=live, quantization="Q4_K_M", sample=sample
+        provider, digest, checks, live=live, quantization="Q4_K_M", sample=sample, exclusive=True
     ) as verify:
         checks["system_before"] = _memory(read_ram)
 

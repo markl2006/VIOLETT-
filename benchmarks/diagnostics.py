@@ -164,6 +164,7 @@ async def _snapshot(
     context: int,
     *,
     initial: bool = False,
+    exclusive: bool = False,
 ) -> Row:
     tags = [m for m in _models(await _metadata(client, "tags")) if m.get("name") == name]
     if len(tags) != 1:
@@ -174,6 +175,10 @@ async def _snapshot(
     if any(m["name"] == name and m["digest"] != digest for m in resident):
         raise ModelError("resident_digest_mismatch")
     matches = [m for m in resident if m["digest"] == digest]
+    # A cold start must not displace another resident model. Also check
+    # subsequent snapshots in case another client starts using Ollama.
+    if exclusive and len(matches) != len(resident):
+        raise ModelError("competing_model_resident")
     if initial and not matches:
         return {"residency": "cold"}
     if len(matches) != 1:
@@ -189,6 +194,8 @@ async def _snapshot(
         or window <= 0
     ):
         raise ModelError("invalid_placement")
+    if exclusive and window != context:
+        raise ModelError("loaded_context_mismatch")
     return {
         "size": size,
         "size_vram": gpu,
@@ -241,6 +248,7 @@ async def monitor(
     live: bool,
     quantization: str,
     sample: GPUReader | None,
+    exclusive: bool = False,
 ) -> AsyncGenerator[Probe, None]:
     """Share fail-closed inventory and hardware checks with the paired benchmark."""
     injected = provider.transport is not None or sample is not None
@@ -269,7 +277,15 @@ async def monitor(
         ):
             raise ModelError("invalid_version")
         checks["version"] = version
-        checks["before"] = await _snapshot(client, name, digest, provider.context, initial=True)
+        try:
+            checks["before"] = await _snapshot(
+                client, name, digest, provider.context, initial=True, exclusive=exclusive
+            )
+        except ModelError as exc:
+            # Before warmup there is no task trace to retain the refusal code.
+            if exclusive:
+                lab_trace.run_failure(exc.code)
+            raise
         model = await _check_model(client, name, provider.context, quantization)
         advertised = model.pop("advertised_context")
         checks["model"] = {**model, "digest": digest}
@@ -284,7 +300,9 @@ async def monitor(
         )
 
         async def verify() -> Row:
-            placement = await _snapshot(client, name, digest, provider.context)
+            placement = await _snapshot(
+                client, name, digest, provider.context, exclusive=exclusive
+            )
             gpu = _gpu(await read_gpu())
             _reconcile(placement, gpu, checks["gpu_before"])
             return {"after": placement, "gpu": gpu}

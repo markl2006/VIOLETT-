@@ -100,6 +100,48 @@ def settings(suite="ifeval", repeats=1):
 
 
 class SmokeRuntime(unittest.TestCase):
+    def test_competing_residency_blocks_warmup_or_stops_before_next_trial(self):
+        foreign = {"name": "another:local", "digest": "b" * 64}
+        approved = {
+            "name": MODEL,
+            "digest": DIGEST,
+            "context_length": 8192,
+            "size": 5 << 30,
+            "size_vram": 5 << 30,
+        }
+
+        class Inventory(Driver):
+            def __init__(self, residents, after_chats):
+                self.residents = residents
+                self.after_chats = after_chats
+                super().__init__()
+
+            def handle(self, request):
+                if request.url.path == "/api/ps" and len(self.chats) >= self.after_chats:
+                    return httpx.Response(200, json={"models": self.residents})
+                return super().handle(request)
+
+        for residents, sent, error in (
+            ([foreign], 0, "competing_model_resident"),
+            ([approved, foreign], 0, "competing_model_resident"),
+            ([{**approved, "context_length": 4096}], 0, "loaded_context_mismatch"),
+            ([approved, foreign], 2, "competing_model_resident"),
+        ):
+            driver = Inventory(residents, sent)
+            events = []
+            with self.subTest(residents=residents, sent=sent):
+                with capture(lambda k, d, log=events: log.append((k, d))):
+                    with self.assertRaisesRegex(ModelError, error):
+                        asyncio.run(injected(CONFIG, settings(), driver))
+                self.assertEqual(len(driver.chats), sent)
+                if sent == 0:
+                    self.assertEqual(
+                        events, [("error", {"error": error, "failure_source": "runtime"})]
+                    )
+        report = asyncio.run(injected(CONFIG, settings(), Inventory([approved], 0)))
+        self.assertEqual(report["checks"]["before"]["residency"], "warm")
+        self.assertEqual(len(report["rows"]), 8)
+
     def test_closed_book_rejections_are_ungraded_for_both_arms(self):
         for fault, code in (
             ("whitespace", "empty_response"),
