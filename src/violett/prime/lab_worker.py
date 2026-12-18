@@ -4,13 +4,17 @@ import ctypes
 import errno
 import json
 import os
-import resource
 import socket
 import sys
 from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
 from time import process_time
+
+if sys.platform == "win32":
+    raise ImportError("Native Windows experiment confinement is unavailable")
+
+import resource
 
 # Only trusted, installed program code loads before confinement. No site or cwd imports.
 if __name__ == "__main__":
