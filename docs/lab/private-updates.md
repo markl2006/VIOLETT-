@@ -1,4 +1,4 @@
-# Update VIOLETT Lab and the Windows Test Agent together
+# VIOLETT Lab installation guide for MacBook and Windows PC
 
 Lab 0.5.0 adds **Updates → Update Everything**. The Windows target must be a
 paired, managed Agent 1.1.0 or newer. Supervisor 1.0.0 supports this operation.
@@ -32,6 +32,69 @@ channel. Never remove quarantine, approve an exception, disable checks,
 re-sign downloaded binaries or change system trust to get past a refusal.
 A local build may prompt for Keychain access again. Check the exact build and
 account first. Unattended installation or restart cannot be guaranteed.
+
+## Configure free private signing once
+
+This section is for the release owner. For an existing configured release,
+go to [device preparation](#before-changing-either-device). The MacBook and
+Windows PC need only the public pins. Neither receiving app needs a private
+signing key or publishing token.
+
+1. In a trusted, reviewed checkout on a separate signing account, follow the
+   [Tauri key generation commands](private-release.md#establish-trust-once)
+   and the [Ed25519 key generation commands](agent-release.md#establish-trust-once).
+   Use distinct keys, strong passwords and encrypted backups. The Mac key
+   verifies the release source package. The PC verifies its own signed
+   manifest with a separate Ed25519 key. The local Mac build uses the
+   built-in `codesign` tool with an ad hoc identity. No Apple certificate,
+   Team ID, notarization credentials or paid Apple membership is involved.
+2. Run the following from the reviewed checkout root **after** key generation.
+   The checks protect existing pins. Compare both public fingerprints through
+   an independent trusted channel. Review and commit only the two public files
+   through the normal code review process. Keep the exact Mac public file
+   bytes including its original line ending.
+
+```zsh
+(
+  set -euo pipefail
+  mac=apps/lab/src-tauri/private-updater.pub
+  win=services/lab-supervisor/public-key.hex
+  test -f "$mac" && test -f "$win" || exit 1
+  test ! -s "$mac" && test ! -s "$win" || exit 1
+  test -s "$HOME/violett-private-mac-signing/private.key.pub"
+  test -s "$HOME/violett-agent-signing/public-key.hex"
+  cp "$HOME/violett-private-mac-signing/private.key.pub" "$mac"
+  cp "$HOME/violett-agent-signing/public-key.hex" "$win"
+  shasum -a 256 "$mac"
+  python3 -I -c 'import hashlib,pathlib,sys; key=bytes.fromhex(pathlib.Path(sys.argv[1]).read_text()); assert len(key)==32; print(hashlib.sha256(key).hexdigest())' "$win"
+  git diff -- "$mac" "$win"
+)
+```
+
+3. In [repository settings](https://github.com/markl2006/VIOLETT-/settings),
+   protect `main` with review and required checks, protect the two release tag
+   patterns from replacement and deletion, and enable
+   [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
+   In **Settings → Environments**, create each environment below. Select only
+   the `main` branch, with no allowed tags. Require an independent reviewer,
+   prevent self-review and disable administrator bypass. A solo maintainer
+   needs another trusted reviewer to pass the approval check. Enter the
+   values only in their matching protected environment.
+
+| Environment and release tag | Public variable | Encrypted key file content and password secrets |
+| --- | --- | --- |
+| `lab-private-release`, `lab-private-vX.Y.Z` | `LAB_PRIVATE_UPDATER_PUBLIC_KEY` receives the base64 line from `private.key.pub` | `LAB_PRIVATE_SIGNING_KEY` receives `private.key`, `LAB_PRIVATE_SIGNING_PASSWORD` receives its password |
+| `lab-agent-release`, `lab-agent-vX.Y.Z` | `LAB_AGENT_PUBLIC_KEY` receives the 64 hex characters from `public-key.hex` | `LAB_AGENT_SIGNING_KEY` receives the full encrypted `agent.pem`, `LAB_AGENT_SIGNING_PASSWORD` receives its password |
+
+4. Stop here until release publication is separately approved. Each workflow
+   requires its reviewed full protected-main SHA and an independent approval.
+   See [Mac publishing](private-release.md#review-and-dispatch) and
+   [Windows publishing](agent-release.md#review-and-publish). The Agent
+   bundle contains the complete reachable Git history. Check its contents
+   for public distribution. Confirm the correct immutable release, target
+   SHA, version, signature and asset list before distributing either SHA.
+   A development commit, a signing key alone or a passing CI run cannot be
+   used for these installation commands.
 
 ## Before changing either device
 
@@ -134,6 +197,36 @@ path is `~/Applications/VIOLETT Lab.app`.
    the exact name. Open it normally in Finder. The original bundle ID is
    `com.violett.lab`. Check **Updates** for the approved version and
    **Private · Local build**, then open a saved report.
+
+   As an alternative to the Finder move, after checking the printed build
+   path, use this separate zsh block **only when ready to install**. Paste
+   the exact review directory from step 2, without quoting it. It refuses
+   to overwrite an existing application or follow a redirected destination.
+
+```zsh
+(
+  set -euo pipefail
+  printf 'Verified review directory: '
+  read -r work </dev/tty
+  [[ "$work" == "$HOME"/VIOLETT-bootstrap.* && "${work:h}" == "$HOME" ]] || exit 1
+  test ! -L "$work"
+  native="$work/repo/apps/lab/src-tauri"
+  version="$(plutil -extract version raw -o - "$native/tauri.conf.json")"
+  printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'
+  app="$native/target/private-$version/VIOLETT Lab.app"
+  dest="$HOME/Applications/VIOLETT Lab.app"
+  test -d "$app" && test ! -L "$app" || exit 1
+  test ! -L "$HOME/Applications"
+  test ! -e "$dest" && test ! -L "$dest" || exit 1
+  /usr/bin/codesign --verify --strict --all-architectures '-R=identifier "com.violett.lab"' "$app"
+  test "$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")" = "$version"
+  mkdir -p "$HOME/Applications"
+  mv -n "$app" "$dest"
+  test ! -e "$app"
+  /usr/bin/open "$dest"
+)
+```
+
 4. Let Lab reconnect. If macOS requests Keychain access, check the origin
    before granting the verified local app access. The service stays
    `com.violett.lab.agent.v1`, account `Windows workstation`. If access
@@ -142,23 +235,105 @@ path is `~/Applications/VIOLETT Lab.app`.
 
 ## One-time Windows installation
 
-1. For a new PC use [Windows setup](setup-windows.md#fresh-install-from-main)
-   at the independently reviewed release on main. Configure the approved
-   model, private Serve route and initial pairing once. An existing paired PC
-   skips configuration and pairing. Check `tailscale serve status` with Funnel
-   off and private HTTPS 8844 forwarding to `127.0.0.1:48731`.
-2. In the original standard account follow the **complete**
-   [PowerShell installation block](windows-agent-updates.md#one-time-windows-installation).
-   It uses Git for Windows, Python 3.11 x64, uv 0.11.32 and a local NTFS
-   profile. Supply the separately approved **Windows** SHA and the SHA-256 of
-   the raw 32-byte Ed25519 public key. The block checks main ancestry, signer
-   and the locked environments, runs Supervisor tests and enrolls only the
-   approved release under `%LOCALAPPDATA%\VIOLETT\LabSupervisor`. If already
-   enrolled, keep the controller. Use **Tests → Update Windows Agent** for a
-   supported signed upgrade or stop for a reviewed local migration.
-3. With the manual launcher stopped, start only the controller in ordinary
-   PowerShell. Keep that account signed in, console open and PC awake.
-   Repeat after reboot or create the documented per-user login shortcut.
+1. Use the original, dedicated **standard user** on a trusted Windows x64 PC
+   with private local NTFS storage, at least 2 GiB free, Git for Windows at
+   `%ProgramFiles%\Git\cmd\git.exe`, Python 3.11 x64 and uv 0.11.32. Keep
+   unrelated users, production data, credentials and PRIME installations
+   outside this account. Use a short local profile path. Avoid redirected
+   folders, junctions, sync services and mapped drives.
+2. On a **new** machine, first follow [Windows setup](setup-windows.md#fresh-install-from-main)
+   using the independently reviewed, released main revision. Configure the
+   verified local model and pair once. For an **existing** paired machine
+   leave the model, approval, journal, Tailscale identity, Serve mapping and
+   Keychain item alone. Never re-pair during an upgrade.
+3. If the Supervisor already runs on this PC, skip enrollment. Check its
+   version and use **Tests → Update Windows Agent** for an approved Agent
+   upgrade. A controller or trust change needs a separate reviewed migration.
+   For a manual Agent, finish the run, verify the result in **History**, then stop
+   the idle manual Windows agent with Ctrl+C. Disable its old sign-in
+   shortcut if present. Keep the original checkout and virtual environment.
+   Make private stopped-state backups as described under
+   [preserving the pairing](windows-agent-updates.md#preserve-the-paired-installation).
+4. In ordinary PowerShell under the same Windows login, run the following
+   once. Use the full SHA of the **current signed Windows release** and the
+   SHA-256 fingerprint of the raw 32-byte public key from the maintainer.
+   The PC needs public read access to GitHub and the locked Python packages.
+   Check the output of `tailscale serve status` for private HTTPS 8844
+   forwarding to `127.0.0.1:48731` with Funnel disabled. Keep the owner-only
+   tailnet policy in [Windows setup](setup-windows.md#3-enable-private-https).
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$principal = [Security.Principal.WindowsPrincipal]::new($identity)
+if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+  throw 'Use the original standard account and a non-elevated PowerShell session'
+}
+tailscale serve status
+if ($LASTEXITCODE) { throw 'Review Tailscale Serve first' }
+if ((Read-Host 'Verified private HTTPS 8844 to 127.0.0.1:48731, Funnel off? Type YES') -cne 'YES') {
+  throw 'Stop and verify the private Serve route'
+}
+$uvVersion = uv --version
+if ($LASTEXITCODE -or $uvVersion -notmatch '^uv 0\.11\.32(\s|$)') { throw 'Check the approved uv version' }
+$env:UV_PYTHON_DOWNLOADS = 'never'
+if ($env:UV_PROJECT_ENVIRONMENT -or $env:VIRTUAL_ENV) { throw 'Use a fresh shell without a redirected environment' }
+$base = Join-Path $env:LOCALAPPDATA 'VIOLETT'
+$root = Join-Path $base 'LabSupervisor'
+$controller = Join-Path $root 'controller'
+$git = Join-Path $env:ProgramFiles 'Git\cmd\git.exe'
+if (Test-Path -LiteralPath $root) { throw 'Preserve the existing installation and inspect its state' }
+if (!(Test-Path -LiteralPath $git -PathType Leaf)) { throw 'Check Git for Windows' }
+foreach ($file in 'journal.sqlite3','approval.json','lock') {
+  if (!(Test-Path -LiteralPath (Join-Path $base "LabAgent\$file") -PathType Leaf)) {
+    throw 'Existing paired Agent data missing. Check the Windows account before proceeding'
+  }
+}
+$sha = Read-Host 'Reviewed release SHA'
+$fingerprint = Read-Host 'Independently verified signer SHA-256'
+if ($sha -cnotmatch '^[a-f0-9]{40}$' -or $fingerprint -cnotmatch '^[a-f0-9]{64}$') {
+  throw 'Expected full lowercase hex identifiers'
+}
+New-Item -ItemType Directory -Path $root -ErrorAction Stop | Out-Null
+& $git clone --no-checkout --single-branch --branch main --config core.autocrlf=false https://github.com/markl2006/VIOLETT-.git $controller
+if ($LASTEXITCODE) { throw 'Clone failed' }
+Set-Location -LiteralPath $controller -ErrorAction Stop
+& $git merge-base --is-ancestor $sha origin/main
+if ($LASTEXITCODE) { throw 'Reviewed revision missing from main' }
+& $git switch --detach $sha
+if ($LASTEXITCODE) { throw 'Cannot select reviewed revision' }
+$head = & $git rev-parse HEAD
+if ($LASTEXITCODE -or $head -cne $sha) { throw 'Wrong revision' }
+$dirty = & $git status --porcelain
+if ($LASTEXITCODE -or $dirty) { throw 'Expected a clean controller' }
+$hex = (Get-Content -Raw services/lab-supervisor/public-key.hex).Trim()
+if ($hex -cnotmatch '^[a-f0-9]{64}$') { throw 'Windows signing disabled' }
+$raw = [byte[]](0..31 | ForEach-Object { [Convert]::ToByte($hex.Substring(2 * $_, 2), 16) })
+$hash = [Security.Cryptography.SHA256]::Create().ComputeHash($raw)
+$actual = ([BitConverter]::ToString($hash)).Replace('-', '').ToLowerInvariant()
+if ($actual -cne $fingerprint) { throw 'Unexpected Windows signer' }
+uv sync --locked --no-build --python 3.11
+if ($LASTEXITCODE) { throw 'Agent environment failed' }
+uv sync --project services/lab-supervisor --locked --no-build --python 3.11
+if ($LASTEXITCODE) { throw 'Supervisor environment failed' }
+$python = Join-Path $controller 'services\lab-supervisor\.venv\Scripts\python.exe'
+& $python -I -B -m unittest discover -s services/lab-supervisor/tests -v
+if ($LASTEXITCODE) { throw 'Offline supervisor tests failed' }
+& $python -I -B services/lab-supervisor/supervise.py install --commit $sha
+if ($LASTEXITCODE) { throw 'First install refused. Check the release, clock and existing approval' }
+```
+
+If enrollment fails, stop. Keep the old manual installation, current
+journal and the partial Supervisor directory for inspection. Never delete
+anti-downgrade state to retry. The original launcher can be used only
+when enrollment did not complete and the Supervisor is stopped.
+
+5. Start the supervisor in the same ordinary account with the following block.
+   Keep the PC awake, signed in and the console open. Use this same block
+   after a reboot. Optionally create a per-user sign-in shortcut to this
+   supervisor interpreter with the same arguments and the controller as
+   **Start in**. Leave elevation disabled. No service, scheduled task, firewall
+   change or startup shortcut is created by the updater.
 
 ```powershell
 $controller = Join-Path $env:LOCALAPPDATA 'VIOLETT\LabSupervisor\controller'
@@ -166,11 +341,10 @@ Set-Location -LiteralPath $controller -ErrorAction Stop
 .\services\lab-supervisor\.venv\Scripts\python.exe -I -B services/lab-supervisor/supervise.py run
 ```
 
-4. On the Mac check **Tests** and **Updates** for the same PC, Agent version,
-   SHA, model tag, digest and v1 compatibility. Reopen history. Run Windows
-   compatibility on the test account when approved. A new Agent commit needs
-   a fresh hardware diagnostic before qualification or Landscape. Inference
-   remains a separate decision.
+6. In **Tests** check the same PC, protocol, agent version, approved SHA,
+   tag and model digest. Verify old history and run **Windows compatibility**.
+   A new source revision needs a fresh **Hardware diagnostic** before
+   qualification or Landscape. Live inference needs its own authorization.
 
 ## Routine updates
 

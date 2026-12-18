@@ -15,91 +15,12 @@ initial acceptance. Do not run these steps from a PR checkout.
 
 ## One-time Windows installation
 
-1. Use the original, dedicated **standard user** on a trusted Windows x64 PC
-   with private local NTFS storage, at least 2 GiB free, Git for Windows at
-   `%ProgramFiles%\Git\cmd\git.exe`, Python 3.11 x64 and uv 0.11.32. Keep
-   unrelated users, production data, credentials and PRIME installations
-   outside this account. Use a short local profile path. Avoid redirected
-   folders, junctions, sync services and mapped drives.
-2. On a **new** machine, first follow [Windows setup](setup-windows.md)
-   using the independently reviewed, released main revision. Configure the
-   verified local model and pair once. For an **existing** paired machine
-   leave the model, approval, journal, Tailscale identity, Serve mapping and
-   Keychain item alone. Never re-pair during an upgrade.
-3. Finish the current run, verify the result in Mac **History**, then stop
-   the idle manual Windows agent with Ctrl+C. Disable its old sign-in
-   shortcut if present. Keep the original checkout and virtual environment.
-   Make private stopped-state backups as described under
-   [preserving the pairing](#preserve-the-paired-installation).
-4. In ordinary PowerShell under the same Windows login, run the following
-   once. Use the full SHA of the **current signed Windows release** and the
-   SHA-256 fingerprint of the raw 32-byte public key from the maintainer.
-   The PC needs public read access to GitHub and the locked Python packages.
-   Check the output of `tailscale serve status` for private HTTPS 8844
-   forwarding to `127.0.0.1:48731` with Funnel disabled. Keep the owner-only
-   tailnet policy in [Windows setup](setup-windows.md#3-enable-private-https).
-
-```powershell
-$ErrorActionPreference = 'Stop'
-tailscale serve status
-if ($LASTEXITCODE) { throw 'Review Tailscale Serve first' }
-$base = Join-Path $env:LOCALAPPDATA 'VIOLETT'
-$root = Join-Path $base 'LabSupervisor'
-$controller = Join-Path $root 'controller'
-$git = Join-Path $env:ProgramFiles 'Git\cmd\git.exe'
-if (Test-Path -LiteralPath $root) { throw 'Preserve the existing installation and inspect its state' }
-if (!(Test-Path (Join-Path $base 'LabAgent\journal.sqlite3'))) { throw 'Pair the PC first' }
-$sha = Read-Host 'Reviewed release SHA'
-$fingerprint = Read-Host 'Independently verified signer SHA-256'
-if ($sha -cnotmatch '^[a-f0-9]{40}$' -or $fingerprint -cnotmatch '^[a-f0-9]{64}$') {
-  throw 'Expected full lowercase hex identifiers'
-}
-New-Item -ItemType Directory -Path $root -ErrorAction Stop | Out-Null
-& $git clone --no-checkout --single-branch --branch main --config core.autocrlf=false https://github.com/markl2006/VIOLETT-.git $controller
-if ($LASTEXITCODE) { throw 'Clone failed' }
-Set-Location -LiteralPath $controller
-& $git merge-base --is-ancestor $sha origin/main
-if ($LASTEXITCODE) { throw 'Reviewed revision missing from main' }
-& $git switch --detach $sha
-if ($LASTEXITCODE) { throw 'Cannot select reviewed revision' }
-$head = & $git rev-parse HEAD
-if ($LASTEXITCODE -or $head -cne $sha) { throw 'Wrong revision' }
-$dirty = & $git status --porcelain
-if ($LASTEXITCODE -or $dirty) { throw 'Expected a clean controller' }
-$hex = (Get-Content -Raw services/lab-supervisor/public-key.hex).Trim()
-if ($hex -cnotmatch '^[a-f0-9]{64}$') { throw 'Windows signing disabled' }
-$raw = [byte[]](0..31 | ForEach-Object { [Convert]::ToByte($hex.Substring(2 * $_, 2), 16) })
-$hash = [Security.Cryptography.SHA256]::Create().ComputeHash($raw)
-$actual = ([BitConverter]::ToString($hash)).Replace('-', '').ToLowerInvariant()
-if ($actual -cne $fingerprint) { throw 'Unexpected Windows signer' }
-uv sync --locked --no-build --python 3.11
-if ($LASTEXITCODE) { throw 'Agent environment failed' }
-uv sync --project services/lab-supervisor --locked --no-build --python 3.11
-if ($LASTEXITCODE) { throw 'Supervisor environment failed' }
-$python = Join-Path $controller 'services\lab-supervisor\.venv\Scripts\python.exe'
-& $python -I -B -m unittest discover -s services/lab-supervisor/tests -v
-if ($LASTEXITCODE) { throw 'Offline supervisor tests failed' }
-& $python -I -B services/lab-supervisor/supervise.py install --commit $sha
-if ($LASTEXITCODE) { throw 'First install refused. Check the release, clock and existing approval' }
-```
-
-5. Start the supervisor in the same ordinary account with the following block.
-   Keep the PC awake, signed in and the console open. Use this same block
-   after a reboot. Optionally create a per-user sign-in shortcut to this
-   supervisor interpreter with the same arguments and the controller as
-   **Start in**. Leave elevation disabled. No service, scheduled task, firewall
-   change or startup shortcut is created by the updater.
-
-```powershell
-$controller = Join-Path $env:LOCALAPPDATA 'VIOLETT\LabSupervisor\controller'
-Set-Location -LiteralPath $controller
-.\services\lab-supervisor\.venv\Scripts\python.exe -I -B services/lab-supervisor/supervise.py run
-```
-
-6. In **Tests** check the same PC, protocol, agent version, approved SHA,
-   tag and model digest. Verify old history and run **Windows compatibility**.
-   A new source revision needs a fresh **Hardware diagnostic** before
-   qualification or Landscape. Live inference needs its own authorization.
+Use the [complete Windows PowerShell procedure](private-updates.md#one-time-windows-installation)
+for either private or Developer ID Mac builds. The same section includes
+standard-user enrollment, independent fingerprint verification and the
+routine start command. An existing paired PC keeps the original approval,
+journal and credentials. Review [preservation](#preserve-the-paired-installation)
+before stopping a manual Agent.
 
 ## Subsequent updates from the Mac
 
