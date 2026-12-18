@@ -1,5 +1,6 @@
 """GPU subprocess policy tests use synthetic readings and no installed driver."""
 
+import json
 import os
 import subprocess
 import sys
@@ -78,6 +79,28 @@ class GPUEnvironmentTests(unittest.TestCase):
                     _windows_gpu_environment({key: value})
 
     if sys.platform == "win32":
+
+        def test_windows_child_receives_only_controlled_environment(self):
+            _, env = _gpu_command()
+            with patch.dict(
+                os.environ, {"VIOLETT_OLLAMA_TOKEN": "private", "NVML_INJECTION64_PATH": "private"}
+            ):
+                child = subprocess.run(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-c",
+                        "import json, os; print(json.dumps(dict(os.environ)))",
+                    ],
+                    env=env,
+                    cwd=env["SystemRoot"],
+                    check=True,
+                    timeout=5,
+                    capture_output=True,
+                    text=True,
+                )
+            received = {key.upper(): value for key, value in json.loads(child.stdout).items()}
+            self.assertEqual(received, {key.upper(): value for key, value in env.items()})
 
         def test_windows_absolute_selection_and_fixed_search_path(self):
             source = {**os.environ, "PATH": r"C:\untrusted", "NVML_INJECTION64_PATH": "private"}

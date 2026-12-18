@@ -16,7 +16,7 @@ The five-second timeout, nonzero exit handling and all GPU, VRAM, utilization an
 
 The read-only [environment probe](../scripts/windows_gpu_environment.py) uses the same trusted command, installation directory and timeout as the sampler. It tests the original SystemRoot-only block, each single addition, the controlled block, and sequential removal of optional entries. It then reconfirms the reduced and full controlled blocks. SystemRoot and the constructed PATH remain fixed during removal trials.
 
-This is a deletion experiment on one driver, under a fixed working directory. It reports an inclusion-minimal successful set in its trial order when results are stable. Alternative sufficient sets and driver-version dependencies remain possible. The probe emits variable names and pass/fail results, never values or raw child errors. A failed controlled block or final confirmation exits nonzero.
+This is a deletion experiment on one driver, under a fixed working directory. It reports a reduced successful set in its trial order when results are stable. Alternative sufficient sets and driver-version dependencies remain possible. The probe emits variable names and pass/fail results, never values or raw child errors. A failed controlled block or final confirmation exits nonzero.
 
 After PR review and merge, use ordinary PowerShell from the PC checkout.
 

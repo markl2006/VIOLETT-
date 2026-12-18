@@ -1,4 +1,4 @@
-"""Identify an inclusion-minimal working NVIDIA-SMI environment on this Windows host.
+"""Investigate a reduced working NVIDIA-SMI environment on this Windows host.
 
 Queries telemetry only. No inference, downloads, GPU changes or service changes.
 Run from the checkout with PYTHONPATH=src. JSON contains variable names and
