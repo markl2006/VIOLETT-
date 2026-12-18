@@ -175,8 +175,14 @@ class ActionGateway:
             if self._grant(user, t)
         )
 
-    def definitions(self, user: UserContext) -> tuple[dict[str, object], ...]:
-        return tuple(self._tools[name].definition() for name in self.describe(user))
+    def definitions(
+        self, user: UserContext, *, allowed: tuple[str, ...] | None = None
+    ) -> tuple[dict[str, object], ...]:
+        return tuple(
+            self._tools[name].definition()
+            for name in self.describe(user)
+            if allowed is None or name in allowed
+        )
 
     def consequential(self, call: ToolCall) -> bool:
         """Classify a proposed operation independently of its caller's authority."""

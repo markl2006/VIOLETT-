@@ -49,6 +49,26 @@ class CognitiveState:
         if issue not in self.uncertainties:
             self.uncertainties.append(issue)
 
+    def include_board(self, job: "Job", recent: tuple["Job", ...]) -> bool:
+        """Keep scoped work and explicit actions. For unscoped chat, look for tracking intent."""
+        if job.request.project or job.plan.route is not Route.ANSWER:
+            return True
+        if job.dialogue.initialized:
+            # Never change the menu because another turn completed during a pause.
+            return "skip_project_state" not in self.decisions
+        text = job.request.text
+        if _WORK_STATUS.search(text):
+            return True
+        if recent and _FOLLOW_UP.search(text):
+            last = recent[0]
+            if last.dialogue.revision == job.dialogue.revision and (
+                _WORK_STATUS.search(last.request.text)
+                or any(s.call.name == "project_state" and s.result for s in last.dialogue.steps)
+            ):
+                return True
+        self.decisions.append("skip_project_state")
+        return False
+
     def progress(self, job: "Job") -> None:
         """Derive progress only from durable observations, including after a restart."""
         verified = {step.call.name for step in job.dialogue.steps if step.result}
@@ -74,12 +94,20 @@ class CognitiveState:
         if self.decisions and job.status.value == "succeeded":
             self.decisions.append("stop_accepted")
 
-    def instruction(self) -> str:
+    def instruction(self, *, confirmed_source: bool = False) -> str:
         if self.mode is Mode.INSTANT:
             return "Answer briefly. No tools. Ask if essential information is missing."
         if self.mode is Mode.THOUGHTFUL:
             return "Check relevant sources and assumptions. Use only necessary tools."
-        pending = [s.criterion for s in self.stages if s.key not in self.completed]
+        # A supplied record can satisfy a lookup, but its relevance still needs checking.
+        # Keep this hint bounded by the original criterion used when packing the prompt.
+        pending = [
+            "Check the supplied evidence."
+            if s.key == "sources" and confirmed_source
+            else s.criterion
+            for s in self.stages
+            if s.key not in self.completed
+        ]
         guidance = "Check each dependency. " + " ".join(pending)
         if self.repairs:
             guidance += f" Last check failed ({self.uncertainties[-1]}). Correct it using evidence."
@@ -92,6 +120,20 @@ _SIMPLE = re.compile(
 )
 _EVIDENCE = re.compile(
     r"\b(?:notes?|ledger|records?|sources?|files?|project|find|look up|retrieve|search)\b",
+    re.IGNORECASE,
+)
+_WORK_STATUS = re.compile(
+    r"\b(?:project_state|(?:project|task|job) (?:ids?|board|list|queue|state|going)|"
+    r"(?:list|show|check|which|what|any) (?:me )?(?:(?:the|my|our|recent|active) )?"
+    r"(?:projects?|tasks?|jobs?)|agenda|backlog|to[ -]?dos?|"
+    r"status(?:es)?|progress|pending|blocked|blockers?|waiting on|awaiting|outstanding|"
+    r"overdue|unfinished|incomplete|paused|queued|approvals?|checkpoints?|"
+    r"(?:still|anything|what(?:['’]s| is)) (?:open|running|left)|what remains|leave off|"
+    r"[0-9a-f]{32})\b",
+    re.IGNORECASE,
+)
+_FOLLOW_UP = re.compile(
+    r"\b(?:again|others?|more|those|these|they|them|it|that|what about|how about)\b",
     re.IGNORECASE,
 )
 _MATH = re.compile(
