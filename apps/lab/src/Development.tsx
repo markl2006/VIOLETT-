@@ -1,6 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useState } from 'react'
 import { GitBranch, GitPullRequest, RefreshCw, ShieldCheck } from 'lucide-react'
+import { CandidatePlan } from './CandidatePlan'
+import type { Entry } from './library'
 import './development.css'
 
 type Branch = { name: string; sha: string }
@@ -101,7 +103,7 @@ function Details({ data, isPull }: { data: Revision; isPull: boolean }) {
   )
 }
 
-export function Development() {
+export function Development({ entries = [] }: { entries?: Entry[] }) {
   const [repo, setRepo] = useState<Repository>()
   const [pulls, setPulls] = useState(true)
   const [selected, setSelected] = useState<Branch | Pull>()
@@ -225,7 +227,12 @@ export function Development() {
                 </p>
               )}
               {busy && <p role="status">Reading files and checks…</p>}
-              {revision && <Details data={revision} isPull={'number' in selected} />}
+              {revision && (
+                <>
+                  <CandidatePlan key={revision.sha} sha={revision.sha} entries={entries} />
+                  <Details data={revision} isPull={'number' in selected} />
+                </>
+              )}
             </div>
           ) : (
             <div className="empty">

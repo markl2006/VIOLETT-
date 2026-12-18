@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { Development } from './Development'
+import { preparePlan } from './CandidatePlan'
+import { example } from './library'
 
 // Illustrative GitHub metadata only. Never use a developer's credentials in tests.
 const sha = 'e'.repeat(40)
@@ -72,4 +74,47 @@ it('rejects a changed head and clears stale evidence on a failed refresh', async
   expect(await screen.findByText('GitHub disconnected')).toBeTruthy()
   expect(screen.queryByText('example.py')).toBeNull()
   expect(screen.queryByText(/sensitive/)).toBeNull()
+})
+
+it('requires review of both exact identifiers and the supported qualification contract', () => {
+  const source = { ...example, id: 'd'.repeat(64), report: structuredClone(example.report) }
+  const review = { candidate: sha, baseline: source.id }
+  expect(preparePlan(sha, source)).toBeNull()
+  expect(preparePlan(sha, source, { ...review, baseline: 'changed' })).toBeNull()
+  expect(preparePlan('a'.repeat(40), source, review)).toBeNull()
+  expect(preparePlan('main', source, { ...review, candidate: 'main' })).toBeNull()
+  expect(preparePlan(sha, source, review)?.baseline.archiveSha256).toBe(source.id)
+  source.report.checks.model!.digest = 'unknown'
+  expect(preparePlan(sha, source, review)).toBeNull()
+  source.report = { ...example.report, complete: false }
+  expect(preparePlan(sha, source, review)).toBeNull()
+})
+
+it('binds local planning review to one selected SHA and never submits a job', async () => {
+  const read = vi.fn().mockResolvedValueOnce(repo).mockResolvedValueOnce(details)
+  mockIPC((cmd, args) => read(cmd, args))
+  render(<Development />)
+  click('Load from GitHub')
+  await screen.findByText(/Branches 1/)
+  click(/#9/)
+  fireEvent.click(await screen.findByText('Plan a qualification'))
+  fireEvent.change(screen.getByLabelText('Planning baseline'), { target: { value: 'example' } })
+  const button = await screen.findByRole('button', { name: 'Prepare local plan' })
+  expect(button.hasAttribute('disabled')).toBe(true)
+  fireEvent.click(screen.getByRole('checkbox'))
+  fireEvent.click(button)
+  const json = screen.getByText(/qualification-proposal/).textContent!
+  expect(JSON.parse(json)).toMatchObject({
+    version: 1,
+    execution: 'blocked',
+    candidate: { sha, provenance: 'public-unverified' },
+    baseline: { archiveSha256: null, scope: 'injected', engineSha: null },
+    qualification: { suite: 'baseline', context: 8192, scheduled: 49, seed: 313 },
+  })
+  expect(json).not.toMatch(/<img|review_text|prompt_submitted|example.py/)
+  fireEvent.click(screen.getByRole('checkbox'))
+  expect(screen.queryByText(/qualification-proposal/)).toBeNull()
+  click(/Branches 1/)
+  expect(screen.queryByText('Plan a qualification')).toBeNull()
+  expect(read.mock.calls.map(([cmd]) => cmd)).toEqual(['github_repository', 'github_revision'])
 })

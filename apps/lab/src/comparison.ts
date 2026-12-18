@@ -56,7 +56,7 @@ const sameChecks = (a: Row, b: Row) => scores.every((k) => typeof a[k] === typeo
 
 // Matches qualification_review.validate. Both generations use the same baseline prompt set.
 const baselinePromptHash = '15834e96b196506950ecd0b36ba8a7787d80a195e983485e58f574f51c1c618d'
-function knownPrompts(r: Report) {
+export function knownPrompts(r: Report) {
   return r.prompts_sha256 === (r.suite === 'heldout' ? heldoutPromptHash : baselinePromptHash)
 }
 
@@ -67,7 +67,7 @@ function placement(p: Placement | { residency: 'cold' }) {
 }
 
 // Exclude utilization and free memory from the controls. Those are measurements.
-function stableEnvironment({ checks: c, rows, interruption, repeats }: Report) {
+export function stableEnvironment({ checks: c, rows, interruption, repeats }: Report) {
   const resident = c.resident
   if (!resident || !c.gpu_before || !c.system_before || !c.model) return false
   const { name, driver, total_mib } = c.gpu_before

@@ -335,7 +335,7 @@ export function App() {
                 />
               )
             ))}
-          {page === 'Development' && <Development />}
+          {page === 'Development' && <Development entries={entries} />}
           {page === 'Compare' && ready && <Compare entries={entries} />}
           {page === 'Tests' && <Tests agent={agent} monitor={monitor} archived={archived} open={open} />}
           {page === 'Live inspector' && (

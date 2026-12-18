@@ -16,3 +16,9 @@
 .revision .bar > :last-child { white-space: nowrap; }
 .ci-results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
 @media (max-width: 1150px) { .ci-results { grid-template-columns: 1fr; gap: 0; } }
+.candidate-plan { padding: 12px 0; margin: 14px 0; border-block: 1px solid var(--edge); }
+.candidate-plan p { margin: 10px 0; }
+.candidate-plan .select, .candidate-plan select { max-width: 100%; text-overflow: ellipsis; }
+.candidate-plan dl > div { flex-wrap: wrap; gap: 4px 12px; }
+.review-plan { display: flex; align-items: center; gap: 7px; margin-bottom: 12px; }
+.review-plan input { appearance: auto; accent-color: var(--violet); }
