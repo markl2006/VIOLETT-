@@ -2,7 +2,9 @@ mod agent;
 mod archive;
 mod github;
 mod protocol;
+mod release;
 mod report;
+mod updates;
 
 use archive::{Archive, Entry, Imported, STORAGE_ERROR};
 use tauri::{AppHandle, Manager};
@@ -16,9 +18,11 @@ async fn with_archive<T: Send + 'static>(
     operation: impl FnOnce(Archive) -> Result<T> + Send + 'static,
 ) -> Result<T> {
     let root = app.path().app_data_dir().map_err(|_| STORAGE_ERROR)?;
-    tauri::async_runtime::spawn_blocking(move || operation(Archive::open(&root)?))
-        .await
-        .map_err(|_| STORAGE_ERROR)?
+    tauri::async_runtime::spawn_blocking(move || {
+        updates::foreground(|| operation(Archive::open(&root)?))
+    })
+    .await
+    .map_err(|_| STORAGE_ERROR)?
 }
 
 #[tauri::command]
@@ -80,7 +84,7 @@ async fn append_reference(
 async fn background<T: Send + 'static>(
     f: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Result<T> {
-    tauri::async_runtime::spawn_blocking(f)
+    tauri::async_runtime::spawn_blocking(move || updates::foreground(f))
         .await
         .map_err(|_| "Agent operation failed.")?
 }
@@ -102,13 +106,20 @@ async fn forget_agent() -> Result<()> {
 
 #[tauri::command]
 async fn agent_health(app: AppHandle) -> Result<Option<agent::Status>> {
-    with_archive(app, |archive| agent::status(&archive)).await
+    with_archive(app, |archive| {
+        let status = agent::status(&archive)?;
+        updates::pending_run(status.as_ref().is_some_and(agent::Status::needs_sync));
+        Ok(status)
+    })
+    .await
 }
 
 #[tauri::command]
 async fn start_run(app: AppHandle, settings: protocol::Settings) -> Result<protocol::Run> {
     with_archive(app, move |archive| {
-        agent::Link::paired()?.start(settings, &archive)
+        let run = agent::Link::paired()?.start(settings, &archive)?;
+        updates::pending_run(true);
+        Ok(run)
     })
     .await
 }
@@ -142,7 +153,11 @@ async fn github_revision(sha: String, pull: Option<github::Selection>) -> Result
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
+            updates::update_status,
+            updates::check_update,
+            updates::install_update,
             import_report,
             list_reports,
             load_report,
@@ -161,6 +176,18 @@ fn main() {
             cancel_run,
             sync_run
         ])
-        .run(tauri::generate_context!())
-        .expect("Could not start VIOLETT Lab");
+        .build(tauri::generate_context!())
+        .expect("Could not start VIOLETT Lab")
+        .run(|_, event| {
+            if updates::replacing() {
+                match event {
+                    tauri::RunEvent::ExitRequested { api, .. } => api.prevent_exit(),
+                    tauri::RunEvent::WindowEvent {
+                        event: tauri::WindowEvent::CloseRequested { api, .. },
+                        ..
+                    } => api.prevent_close(),
+                    _ => {}
+                }
+            }
+        });
 }

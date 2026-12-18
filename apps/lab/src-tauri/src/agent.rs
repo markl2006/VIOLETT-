@@ -202,6 +202,15 @@ pub struct Status {
     synced: bool,
 }
 
+impl Status {
+    pub fn needs_sync(&self) -> bool {
+        self.health
+            .latest
+            .as_ref()
+            .is_some_and(|run| !run.terminal() || !self.synced)
+    }
+}
+
 #[derive(Serialize)]
 pub struct Progress {
     run: Run,
