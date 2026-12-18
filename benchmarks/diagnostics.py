@@ -289,6 +289,7 @@ async def diagnose(
     live: bool,
     quantization: str = "Q4_K_M",
     sample: Callable[[], Awaitable[str]] | None = None,
+    tool_diagnostics: bool = False,
 ) -> Row:
     """Injected runs need both fakes. A real run requires an explicit opt-in and both devices."""
     injected = provider.transport is not None or sample is not None
@@ -300,12 +301,15 @@ async def diagnose(
         "ok": False,
         "checks": checks,
     }
+    trace: Row | None = {} if tool_diagnostics else None
+    if trace is not None:
+        report["tool_diagnostics"] = trace
     try:
         async with (
             monitor(
                 provider, digest, checks, live=live, quantization=quantization, sample=sample
             ) as verify,
-            aclosing(exercise(provider)) as probes,
+            aclosing(exercise(provider, tool_diagnostics=trace)) as probes,
         ):
             async for label, reading in probes:
                 checks[label] = reading
@@ -349,11 +353,18 @@ def main(argv: Sequence[str] | None = None) -> None:
     mode.add_argument("--investigation", action="store_true")
     parser.add_argument("--digest", metavar="APPROVED_SHA256")
     parser.add_argument("--quantization")
+    parser.add_argument(
+        "--tool-diagnostics",
+        action="store_true",
+        help="Report redacted tool outcomes for the synthetic Deep scenario",
+    )
     args = parser.parse_args(argv)
     if args.live and not args.digest:
         parser.error("--live requires an independently approved --digest")
-    if args.investigation and (args.digest is not None or args.quantization is not None):
-        parser.error("--investigation does not use any model")
+    if args.investigation and (
+        args.digest is not None or args.quantization is not None or args.tool_diagnostics
+    ):
+        parser.error("--investigation does not accept model or tool diagnostic options")
     try:
         if args.investigation:
             report = asyncio.run(investigation())
@@ -363,6 +374,7 @@ def main(argv: Sequence[str] | None = None) -> None:
                     OllamaProvider.from_env(),
                     args.digest,
                     live=True,
+                    tool_diagnostics=args.tool_diagnostics,
                     quantization=args.quantization if args.quantization is not None else "Q4_K_M",
                 )
             )

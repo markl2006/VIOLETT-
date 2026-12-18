@@ -222,7 +222,10 @@ def project_tools(memory: Memory, store: WorkStore) -> tuple[Tool, ...]:
         ),
         Tool(
             "calculate",
-            "Calculate with integers. percent_change goes from left to right.",
+            "Calculate with integers. For percent_change, left is the earlier observed "
+            "value and right is the current observed value. Returns the signed percentage "
+            "100 * (right - left) / left, expressed in percentage units. Use sourced values and report "
+            "the returned percentage with its direction.",
             {"operation": _OPERATIONS, "left": int, "right": int},
             _calculate,
             _verify_calculation,

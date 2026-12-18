@@ -292,6 +292,8 @@ class DiagnosticCLI(unittest.TestCase):
                 ["--li", "--digest", DIGEST],
                 ["--investigation", "--live"],
                 ["--investigation", "--digest", DIGEST],
+                ["--investigation", "--tool-diagnostics"],
+                ["--tool-diagnostics"],
             ):
                 with self.assertRaises(SystemExit) as exc:
                     main(args)
