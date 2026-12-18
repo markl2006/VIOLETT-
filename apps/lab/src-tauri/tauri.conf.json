@@ -35,6 +35,7 @@
           "permissions": [
             "allow-history",
             "allow-agent",
+            "allow-github-discovery",
             "core:window:allow-start-dragging",
             "core:window:allow-internal-toggle-maximize"
           ]

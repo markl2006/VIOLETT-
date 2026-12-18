@@ -1,0 +1,18 @@
+.repository { display: grid; grid-template-columns: minmax(244px, 32%) 1fr; min-height: 380px; }
+.repository > div:first-child { border-right: 1px solid var(--edge); }
+.repository .tabs { padding: 6px 16px 0; }
+.repository .empty, .development .empty { text-align: center; }
+.refs { padding: 9px; max-height: calc(100vh - 265px); overflow-y: auto; }
+.refs > p { padding: 10px; }
+.refs button { width: 100%; padding: 11px; justify-content: flex-start; gap: 10px; }
+.refs button:hover { background: #ffffff09; }
+.refs button[aria-pressed=true] { background: #302842; color: #c4aeff; }
+.refs small { display: block; margin-top: 4px; }
+.revision { padding: 20px; min-width: 0; }
+.revision h2, .repository bdi, .revision code { overflow-wrap: anywhere; }
+.revision > p { margin-top: 5px; }
+.revision h3 { margin: 20px 0 7px; }
+.revision .bar { border-top: 1px solid var(--edge); padding: 8px 0; color: var(--body); }
+.revision .bar > :last-child { white-space: nowrap; }
+.ci-results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+@media (max-width: 1150px) { .ci-results { grid-template-columns: 1fr; gap: 0; } }

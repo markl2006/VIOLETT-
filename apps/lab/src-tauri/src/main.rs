@@ -1,5 +1,6 @@
 mod agent;
 mod archive;
+mod github;
 mod protocol;
 mod report;
 
@@ -108,6 +109,20 @@ async fn sync_run(app: AppHandle, id: String, after: u32) -> Result<agent::Progr
     .await
 }
 
+#[tauri::command]
+async fn github_repository() -> Result<github::Repository> {
+    tauri::async_runtime::spawn_blocking(github::repository)
+        .await
+        .map_err(|_| github::OFFLINE)?
+}
+
+#[tauri::command]
+async fn github_revision(sha: String, pull: Option<github::Selection>) -> Result<github::Revision> {
+    tauri::async_runtime::spawn_blocking(move || github::revision(sha, pull))
+        .await
+        .map_err(|_| github::OFFLINE)?
+}
+
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -117,6 +132,8 @@ fn main() {
             remove_report,
             save_metadata,
             export_report,
+            github_repository,
+            github_revision,
             discover_agents,
             pair_agent,
             forget_agent,

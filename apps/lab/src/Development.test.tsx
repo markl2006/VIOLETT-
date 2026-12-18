@@ -1,0 +1,75 @@
+// @vitest-environment jsdom
+import { mockIPC, clearMocks } from '@tauri-apps/api/mocks'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { App } from './App'
+import { Development } from './Development'
+
+// Illustrative GitHub metadata only. Never use a developer's credentials in tests.
+const sha = 'e'.repeat(40)
+const pull = { number: 9, baseSha: 'a'.repeat(40) }
+const repo = {
+  pulls: [{ ...pull, branch: 'example:patch', base: 'main', sha, title: '<img src=x>', draft: true }],
+  branches: [{ name: 'main', sha }],
+  branchesLimited: true,
+}
+const details = {
+  sha,
+  files: [{ name: 'example.py', status: 'modified', additions: 3, deletions: 1 }],
+  filesLimited: true,
+  checks: [{ name: 'Offline tests', status: 'completed', conclusion: 'failure' }],
+  statuses: null,
+}
+
+afterEach(() => {
+  clearMocks()
+  cleanup()
+})
+
+function click(name: string | RegExp) {
+  fireEvent.click(screen.getByRole('button', { name }))
+}
+
+it('opens disconnected, loads only on demand and pins inert PR text and CI to the selected SHA', async () => {
+  const read = vi.fn().mockResolvedValueOnce(repo).mockResolvedValueOnce(details)
+  mockIPC((cmd, args) => (cmd === 'list_reports' ? [] : cmd === 'agent_health' ? null : read(cmd, args)))
+  render(<App />)
+  click('Development')
+  expect(screen.getByText('GitHub disconnected')).toBeTruthy()
+  expect(read).not.toHaveBeenCalled()
+  click('Load from GitHub')
+  expect((await screen.findByText('<img src=x>')).tagName).toBe('BDI')
+  click(/#9/)
+  expect(await screen.findByText('example.py')).toBeTruthy()
+  expect(screen.getByText('failure')).toBeTruthy()
+  expect(screen.getByText('Unavailable')).toBeTruthy()
+  expect(screen.getByText(/Partial list/)).toBeTruthy()
+  expect(screen.getByText(sha)).toBeTruthy()
+  expect(read.mock.calls.map(([cmd]) => cmd)).toEqual(['github_repository', 'github_revision'])
+  expect(read).toHaveBeenLastCalledWith('github_revision', { sha, pull })
+})
+
+it('rejects a changed head and clears stale evidence on a failed refresh', async () => {
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce(repo)
+    .mockResolvedValueOnce({ ...details, sha: 'b'.repeat(40) })
+    .mockResolvedValueOnce({ ...details, checks: [], statuses: [{ name: 'build', state: 'pending' }] })
+    .mockRejectedValueOnce(new Error('sensitive network detail'))
+  mockIPC((cmd, args) => read(cmd, args))
+  render(<Development />)
+  click('Load from GitHub')
+  await screen.findByText(/Branches 1/)
+  click(/Branches 1/)
+  click(/main/)
+  expect((await screen.findByRole('alert')).textContent).toMatch(/Revision changed/)
+  expect(screen.queryByText('example.py')).toBeNull()
+  click(/main/)
+  expect(await screen.findByText('pending')).toBeTruthy()
+  expect(screen.getByText('None reported')).toBeTruthy()
+  expect(read).toHaveBeenLastCalledWith('github_revision', { sha, pull: null })
+  click('Refresh GitHub')
+  expect(await screen.findByText('GitHub disconnected')).toBeTruthy()
+  expect(screen.queryByText('example.py')).toBeNull()
+  expect(screen.queryByText(/sensitive/)).toBeNull()
+})

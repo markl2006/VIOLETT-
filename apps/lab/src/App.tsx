@@ -7,6 +7,7 @@ import {
   FileJson,
   FileUp,
   FlaskConical,
+  GitBranch,
   History,
   LayoutDashboard,
   Monitor,
@@ -15,6 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { Dashboard } from './Dashboard'
+import { Development } from './Development'
 import { Experiments } from './Experiments'
 import { Inspector } from './Inspector'
 import { RunDetails } from './RunDetails'
@@ -35,11 +37,20 @@ const views = {
   'Task inspector': ScanSearch,
   Experiments: ChartNoAxesCombined,
   History,
+  Development: GitBranch,
 }
 type View = keyof typeof views
 const pages = Object.keys(views) as View[]
 // Retain the original reader's four navigation shortcuts.
-const shortcuts: View[] = ['Dashboard', 'Task inspector', 'Experiments', 'History', 'Tests', 'Live inspector']
+const shortcuts: View[] = [
+  'Dashboard',
+  'Task inspector',
+  'Experiments',
+  'History',
+  'Tests',
+  'Live inspector',
+  'Development',
+]
 
 function Logo() {
   return (
@@ -85,7 +96,7 @@ export function App() {
   const archived = latest ? entries.find((e) => e.remoteId === latest.id) : undefined
   const active = running(latest)
   const monitor = () => navigate('Live inspector')
-  const displayReport = page !== 'Live inspector' && page !== 'Tests'
+  const displayReport = page !== 'Live inspector' && page !== 'Tests' && page !== 'Development'
   const isExample = id === example.id
 
   function navigate(view: View) {
@@ -320,6 +331,7 @@ export function App() {
                 />
               )
             ))}
+          {page === 'Development' && <Development />}
           {page === 'Tests' && <Tests agent={agent} monitor={monitor} archived={archived} open={open} />}
           {page === 'Live inspector' && (
             <div className="inspector live">
