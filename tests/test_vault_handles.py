@@ -96,6 +96,12 @@ class PinnedVaultTests(unittest.TestCase):
 
     if os.name == "nt":
 
+        def test_windows_concurrent_writer_blocks_the_read(self):
+            with (self.prime / "safe.md").open("r+b"), self.assertRaises(OSError) as context:
+                _vault_files(self.root)
+            self.assertEqual(context.exception.winerror, 32)  # ERROR_SHARING_VIOLATION
+            self.assertEqual(_vault_files(self.root), [("Prime/safe.md", b"public")])
+
         def test_windows_unprivileged_link_still_exercises_real_alias(self):
             denial = OSError(1, "Symbolic link privilege unavailable", None, 1314)
             alias = self.folder / "alias.md"
