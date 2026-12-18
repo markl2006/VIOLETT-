@@ -12,7 +12,7 @@ from typing import Any
 from violett.prime.access import TestSessions, provision
 from violett.prime.brain import BrainDependencies, PrimeBrain
 from violett.prime.builtins import project_gateway
-from violett.prime.demo import QUESTION, FixtureNotes
+from violett.prime.demo import FixtureNotes
 from violett.prime.knowledge import KnowledgeMemory
 from violett.prime.memory import Note
 from violett.prime.ollama import OllamaProvider
@@ -20,6 +20,7 @@ from violett.prime.routing import Inference, ModelError, ModelRouter
 from violett.prime.types import BrainRequest, Budget, EventKind, Finish, Mode, Status, ToolCall
 from violett.prime.work import SQLiteWorkStore
 
+from .diagnostics_tools import ToolDiagnostics
 from .local_models import Meter, _score
 
 _ACCOUNTS = ("lab", "peer")
@@ -54,8 +55,10 @@ async def _turn(
     provider: OllamaProvider,
     request: BrainRequest,
     expected: str,
+    tool_diagnostics: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    meter = Meter(provider)
+    meter = ToolDiagnostics(provider) if tool_diagnostics is not None else Meter(provider)
+    job = None
     brain = PrimeBrain(replace(deps, router=ModelRouter((meter,))))
     try:
         reply = None
@@ -67,9 +70,11 @@ async def _turn(
                 if event.response is not None:
                     reply = event.response
         report = meter.report()
+        if reply:
+            job = brain.inspect(key, reply.task_id)
         if not reply or reply.status != Status.SUCCEEDED:
             raise ModelError(reply.error if reply and reply.error else "turn_failed")
-        job = brain.inspect(key, reply.task_id)
+        assert job is not None
         if job.provider != provider.name or not job.cognition or job.cognition.mode != request.mode:
             raise ModelError("wrong_provider_or_profile")
         if meter.first is None or meter.visible is None or not meter.rounds:
@@ -92,7 +97,17 @@ async def _turn(
         if expected == "Juniper Hall" and _HALL.source not in reply.sources:
             raise ModelError("missing_memory_source")
         return {**report, "mode": request.mode}
+    except ModelError as exc:
+        if tool_diagnostics is not None and isinstance(meter, ToolDiagnostics):
+            tool_diagnostics.update(meter.finish(job, exc.code))
+        raise
     finally:
+        if (
+            tool_diagnostics is not None
+            and not tool_diagnostics
+            and isinstance(meter, ToolDiagnostics)
+        ):
+            tool_diagnostics.update(meter.finish(job))
         await brain.shutdown()
 
 
@@ -137,6 +152,8 @@ async def _cancel(deps: BrainDependencies, key: str, provider: OllamaProvider) -
 
 async def exercise(
     provider: OllamaProvider,
+    *,
+    tool_diagnostics: dict[str, Any] | None = None,
 ) -> AsyncGenerator[tuple[str, dict[str, Any]], None]:
     """Keep one throwaway host store across exchanges to exercise history and cancellation."""
     sessions = TestSessions(_ACCOUNTS)
@@ -188,15 +205,30 @@ async def exercise(
                 (
                     "tools",
                     BrainRequest(
-                        QUESTION
-                        + " Reply only with the percentage followed by increase or decrease.",
+                        "Find the throughput figures in my project notes using search_notes. "
+                        "If the excerpt is truncated, use read_note for the complete figures. "
+                        "Calculate the percentage change using calculate with operation percent_change, "
+                        "left set to the earlier "
+                        "observed value and right to the current observed value. "
+                        "After the verified result, reply only with the percentage followed "
+                        "by increase or decrease.",
                         "line",
                         mode=Mode.DEEP,
                     ),
                     "25% increase",
                 ),
             ):
-                yield label, await _turn(deps, key, provider, request, answer)
+                yield (
+                    label,
+                    await _turn(
+                        deps,
+                        key,
+                        provider,
+                        request,
+                        answer,
+                        tool_diagnostics if label == "tools" else None,
+                    ),
+                )
             label = "cancellation"
             yield label, await _cancel(deps, key, provider)
         except ModelError as exc:
