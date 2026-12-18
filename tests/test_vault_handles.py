@@ -96,6 +96,16 @@ class PinnedVaultTests(unittest.TestCase):
 
     if os.name == "nt":
 
+        def test_windows_unprivileged_link_still_exercises_real_alias(self):
+            denial = OSError(1, "Symbolic link privilege unavailable", None, 1314)
+            alias = self.folder / "alias.md"
+            target = self.peer / "secret.md"
+            with patch.object(Path, "symlink_to", side_effect=denial), file_link(alias, target):
+                self.assertTrue(alias.samefile(target))
+                self.assertEqual(alias.stat().st_nlink, 2)
+                self.assertEqual(_vault_files(self.root), [("Prime/safe.md", b"public")])
+            self.assertEqual(target.stat().st_nlink, 1)
+
         def test_windows_swapped_ordinary_account_is_never_read(self):
             memory = VaultMemory({"owner": self.root, "peer": self.peer})
             (self.peer / "vault/Prime").mkdir(parents=True)

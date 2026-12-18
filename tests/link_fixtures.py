@@ -28,10 +28,13 @@ def directory_link(link: Path, target: Path) -> Generator[None, None, None]:
 
 @contextmanager
 def file_link(link: Path, target: Path) -> Generator[None, None, None]:
-    if sys.platform == "win32":
-        link.hardlink_to(target)
-    else:
+    try:
         link.symlink_to(target)
+    except OSError as exc:
+        # Still exercise a real alias on stock Windows without SeCreateSymbolicLinkPrivilege.
+        if sys.platform != "win32" or getattr(exc, "winerror", None) != 1314:
+            raise
+        link.hardlink_to(target)
     try:
         yield
     finally:
