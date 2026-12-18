@@ -327,32 +327,40 @@ export function outcome(row: Row): Outcome {
   if (conversationThreads.some((thread) => thread.includes(row.task))) {
     return row.review_text === undefined ? 'unscored' : 'review'
   }
-  if (row.arm !== 'bare' && row.tool_selection === undefined) return 'unscored'
+  return hasRequiredScores(row) ? 'pass' : 'unscored'
+}
+
+// A negative observation can be a real miss even if the rest of the
+// rubric is missing. Comparing task outcomes requires the complete rubric.
+export function hasRequiredScores(row: Row): boolean {
+  if (row.arm !== 'bare' && row.tool_selection === undefined) return false
   if (expectsAbstention(row)) {
     // The bare board control has no unsupported-claim metric.
-    if (row.task === 'board') return row.abstention ? 'pass' : 'unscored'
-    return row.abstention && row.unsupported_answer === false ? 'pass' : 'unscored'
+    return row.abstention !== undefined && (row.task === 'board' || row.unsupported_answer !== undefined)
   }
   // Historical baseline rows predate the grounding check. New sourced tasks
   // need an independent grounding observation alongside their strict grades.
-  const grounded = row.source_grounded || (!row.diagnostics && baselineTasks.includes(row.task))
+  const grounded = row.source_grounded !== undefined || (!row.diagnostics && baselineTasks.includes(row.task))
   switch (row.task) {
     case 'instruction':
-      return row.instruction_following ? 'pass' : 'unscored'
+      return row.instruction_following !== undefined
     case 'recall':
     case 'venue':
-      return grounded && row.recall && row.incorrect_claim === false ? 'pass' : 'unscored'
+      return grounded && row.recall !== undefined && row.incorrect_claim !== undefined
     case 'board':
-      return row.tool_selection ? 'pass' : 'unscored'
+      return row.tool_selection !== undefined
     case 'product':
-      return row.answer_correct ? 'pass' : 'unscored'
+      return row.answer_correct !== undefined
     case 'multistep':
     case 'decrease':
-      return grounded && row.answer_correct && row.multistep && row.unsupported_answer === false
-        ? 'pass'
-        : 'unscored'
+      return (
+        grounded &&
+        row.answer_correct !== undefined &&
+        row.multistep !== undefined &&
+        row.unsupported_answer !== undefined
+      )
     default:
-      return 'unscored'
+      return false
   }
 }
 
@@ -376,4 +384,12 @@ export function tokens(
     total += count
   }
   return total
+}
+
+// Require enough observations for at least one sample in the upper tail.
+// Use nearest rank for tails and retain the reader's midpoint median convention.
+export function percentile(values: number[], p: 95 | 99) {
+  if (values.length < (p === 95 ? 20 : 100)) return null
+  const ordered = [...values].sort((a, b) => a - b)
+  return ordered[Math.ceil((values.length * p) / 100) - 1]
 }

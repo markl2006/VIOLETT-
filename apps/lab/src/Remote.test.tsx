@@ -5,7 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { type Health, type Run, type Observation } from './agent'
 import { emptyMetadata, example, type Entry } from './library'
-import { percentile, summarize } from './Efficiency'
+import { summarize } from './Efficiency'
+import { percentile } from './report'
 
 const utc = '2026-04-02T09:20:04.002Z'
 const id = 'b'.repeat(64)

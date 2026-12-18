@@ -8,6 +8,7 @@ import {
   FileUp,
   FlaskConical,
   GitBranch,
+  GitCompareArrows,
   History,
   LayoutDashboard,
   Monitor,
@@ -16,6 +17,7 @@ import {
   X,
 } from 'lucide-react'
 import { Dashboard } from './Dashboard'
+import { Compare } from './Compare'
 import { Development } from './Development'
 import { Experiments } from './Experiments'
 import { Inspector } from './Inspector'
@@ -36,6 +38,7 @@ const views = {
   'Live inspector': Activity,
   'Task inspector': ScanSearch,
   Experiments: ChartNoAxesCombined,
+  Compare: GitCompareArrows,
   History,
   Development: GitBranch,
 }
@@ -50,6 +53,7 @@ const shortcuts: View[] = [
   'Tests',
   'Live inspector',
   'Development',
+  'Compare',
 ]
 
 function Logo() {
@@ -96,7 +100,7 @@ export function App() {
   const archived = latest ? entries.find((e) => e.remoteId === latest.id) : undefined
   const active = running(latest)
   const monitor = () => navigate('Live inspector')
-  const displayReport = page !== 'Live inspector' && page !== 'Tests' && page !== 'Development'
+  const displayReport = !['Live inspector', 'Tests', 'Development', 'Compare'].includes(page)
   const isExample = id === example.id
 
   function navigate(view: View) {
@@ -332,6 +336,7 @@ export function App() {
               )
             ))}
           {page === 'Development' && <Development />}
+          {page === 'Compare' && ready && <Compare entries={entries} />}
           {page === 'Tests' && <Tests agent={agent} monitor={monitor} archived={archived} open={open} />}
           {page === 'Live inspector' && (
             <div className="inspector live">
@@ -446,6 +451,10 @@ export function App() {
           <p>
             Select a point on the latency chart or a result in the task grid to open the inspector. A complete
             schedule may include failed turns. A successful turn can still miss a scoring condition.
+          </p>
+          <p>
+            Compare two archived qualifications or explore the illustrative pair. Development reads public
+            GitHub metadata on demand. Neither view starts an experiment.
           </p>
           <p>
             Open Tests to pair with your private Windows agent and run an approved benchmark. The Live

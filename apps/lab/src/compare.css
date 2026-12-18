@@ -1,0 +1,18 @@
+.pair { padding: 16px 19px 12px; }
+.pair-controls, .pair-columns { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 18px; }
+.pair-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 44px; align-items: start; }
+.source-picker .select, .source-picker select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.source-picker .select { margin: 7px 0; }
+.source-picker p, .provenance, .analysis-options, .metric-list p { font-size: 12px; }
+.provenance { border-top: 1px solid var(--edge); margin-top: 11px; padding-top: 10px; }
+.provenance dl > div { flex-wrap: wrap; gap: 4px 10px; }
+.provenance dd { text-align: left; }
+.analysis-options { margin: 15px 0; }
+.analysis-options p { margin: 8px 0; }
+.metric-list .bar { padding: 15px 18px 5px; }
+.metric-list > p { padding: 0 18px 14px; }
+.metric-list tbody th { white-space: normal; width: 34%; }
+.metric-list summary { color: var(--body); }
+.metric-list summary:hover, .metric-list details[open] summary { color: var(--violet); }
+.metric-list td small { display: block; font-size: 11px; }
+.metric-list td:last-child { padding-right: 12px; }

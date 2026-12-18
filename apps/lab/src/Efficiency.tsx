@@ -1,18 +1,10 @@
 import { useState } from 'react'
 import type { Observation } from './agent'
-import { median, armLabels, type Arm } from './report'
+import { median, percentile, armLabels, type Arm } from './report'
 import { duration, fmt, pct, Select } from './shared'
 import { number, text } from './Trace'
 
 type Measurement = Observation['data']
-
-// Require enough observations for at least one sample in the upper tail.
-// Use nearest rank for tails and retain the reader's midpoint median convention.
-export function percentile(values: number[], p: 95 | 99) {
-  if (values.length < (p === 95 ? 20 : 100)) return null
-  const ordered = [...values].sort((a, b) => a - b)
-  return ordered[Math.ceil((values.length * p) / 100) - 1]
-}
 
 export function summarize(rows: Measurement[]) {
   const total = (field: string) => {
