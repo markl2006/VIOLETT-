@@ -6,6 +6,13 @@ The standalone macOS Tauri 2 app packages a React and TypeScript interface. The 
 host owns the private SQLite archive, native file dialogs, Keychain and HTTPS client.
 Offline import, inspection and comparisons work without a workstation.
 
+[Intelligence Landscape](../specifications/PHASE_D_INTELLIGENCE_LANDSCAPE.md)
+adds two negotiated smoke presets to the same client, scheduler and archive.
+The desktop renders a public prompt catalog and reads measurements only from
+validated agent envelopes. Examples require explicit selection. A separate
+bounded SQLite revision log holds reviewed citations and tariffs. No IPC
+operation can promote an external result to a paired measurement.
+
 1. [Tests](../../apps/lab/src/Tests.tsx) discovers Windows peers via a fixed local
    Tailscale status call. [Rust](../../apps/lab/src-tauri/src/agent.rs) resolves the
    chosen peer again, authenticates the agent over private HTTPS and keeps the

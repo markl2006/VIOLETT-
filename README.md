@@ -11,6 +11,12 @@ The B.1 completion fix still requires a live rerun with the updated agent. See t
 [architecture](docs/lab/architecture.md), [security boundaries](docs/lab/security.md)
 and [acceptance checks](docs/lab/testing.md).
 
+**Intelligence Landscape** (⌘9) adds matched public IFEval and MMLU-Pro smoke
+presets, category and version comparisons, per-call efficiency, and separate
+reviewed citations. Select **Explore fixture** for offline inspection. These
+scripted trials cannot qualify the Windows host. See the [Phase D checklist](docs/specifications/PHASE_D_INTELLIGENCE_LANDSCAPE.md)
+and [installation and acceptance report](docs/development/PHASE_D_COMPLETION_REPORT.md).
+
 On the [Phase C branch](docs/specifications/PHASE_C_GITHUB_INTEGRATION.md),
 open **Compare** to inspect two archived qualifications or the injected examples.
 **Development** reads public GitHub metadata on demand and can prepare a local

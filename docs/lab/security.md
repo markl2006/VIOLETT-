@@ -64,14 +64,15 @@ for this plan. Never route it into the paired run protocol.
   predefined operation but has no shell, SQL, network or arbitrary path API.
 - The [agent](../../services/lab-agent/lab_agent/agent.py) checks closed settings,
   owner, one concurrent run, model approval and a prior successful matching
-  diagnostic before qualification. The [supervisor](../../services/lab-agent/lab_agent/supervisor.py)
+  diagnostic before qualification or Landscape. The [supervisor](../../services/lab-agent/lab_agent/supervisor.py)
   verifies a clean checkout against the approved SHA before and after execution.
   An isolated Python worker joins a Windows Job Object before benchmark imports.
   Limits cover 32 processes, 4 GiB committed job memory and 15 minutes for
-  diagnostics, 30 minutes for compatibility or four hours for qualification.
+  diagnostics, 30 minutes for compatibility, 90 minutes for either standardized
+  smoke preset or four hours for qualification.
   A cancellation closes the job. The separate Ollama service and GPU allocation
   are outside that job. The UI never treats cancellation as proof of GPU release.
-- Only reviewed synthetic fixtures run. Private reasoning, raw provider frames,
+- Only reviewed synthetic fixtures and pinned public smoke samples run. Private reasoning, raw provider frames,
   reviewer keys, production stores, Windows logs and exception messages stay out
   of the protocol. See [telemetry](telemetry.md) for disclosure limits. Treat
   approved visible model text as untrusted. Use the packaged build for pairing.

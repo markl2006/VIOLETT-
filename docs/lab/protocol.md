@@ -6,7 +6,7 @@ snake_case, strict requests. All responses include v=1. Errors are non-2xx
 No supplied paths, commands, environment, model URLs or Git refs.
 
 ```ts
-type Settings = { suite: 'compatibility'|'diagnostic'|'qualification',
+type Settings = { suite: 'compatibility'|'diagnostic'|'qualification'|'ifeval'|'mmlu_pro',
   model: string, context: number, configuration: 'baseline'|'heldout',
   repeats: number, seed: number }
 type Run = { id: string, status: 'running'|'cancelling'|'succeeded'|'failed'|'cancelled'|'interrupted',
@@ -17,7 +17,7 @@ type Health = { v:1, platform:string, python:string, cpu_pct:number|null,
   gpu:{name:string,driver:string,total_mib:number,free_mib:number,utilization_pct:number|null}|null,
   ollama:{version:string,residency:string,placement:string|null,context_length:number|null,size_vram:number|null}|null,
   error:string|null, commit:string, model:string, digest:string, contexts:number[],
-  suites: Settings['suite'][], latest:Run|null }
+  suites: Settings['suite'][], latest:Run|null, landscape?:{v:1,ready:boolean} }
 ```
 
 - POST /v1/pair {code} → {v,token} (64 lowercase hex bearer)
@@ -28,8 +28,29 @@ type Health = { v:1, platform:string, python:string, cpu_pct:number|null,
 - GET /v1/runs/{id}/result → {v,run:Run,report:object|null} (terminal only, existing benchmark JSON, sanitized counts for compatibility, null when aborted)
 
 IDs are 32 lowercase random hex, generated once by Mac. Settings use health model and
-context 8192, default configuration baseline, repeats 1, seed 313. Only qualification
-allows other values for configuration, repeats (1..5) and seed (0..2147483647).
+context 8192, default configuration baseline, repeats 1, seed 313. Qualification
+allows baseline or heldout, repeats 1..5 and seed 0..2147483647.
+
+## Landscape extension 1
+
+The authenticated health GET opts in with `X-Violett-Landscape: 1`. Older
+agents ignore this header. Without it, the original three suites are returned
+and a latest standardized run appears as null. A negotiated response advertises
+both `ifeval` and `mmlu_pro` and includes `landscape`. Its ready flag reports
+the last matching diagnostic for the current owner, SHA, tag, digest and context.
+The native client checks health again before submitting. Windows independently
+enforces approval and job limits on every new request. The header grants no
+execution rights. Finish syncing before changing clients.
+
+Each suite maps to one [pinned smoke preset](../specifications/PHASE_D_INTELLIGENCE_LANDSCAPE.md).
+The original six settings still apply. Use baseline, seed 313, 8192 and repeats
+1..3. Dataset, source, prompts, scorer, arm order and budgets are fixed locally.
+Expect one unscored warmup and eight scored attempts per repeat. Text and tool
+arguments are restricted. A successful terminal event includes qualification-style
+outcome counts. Misses count false strict IFEval or false MMLU-Pro answer grades
+on successful turns. The report includes the verified method, checks and ordered
+rows with all call attempts. A stopped run can retain events without a final
+report. The Mac stores the same version 2 envelope as other agent runs.
 
 ## Terminal events since Lab 0.2.1
 
