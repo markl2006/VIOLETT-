@@ -25,7 +25,9 @@ import { Experiments } from './Experiments'
 import { Inspector } from './Inspector'
 import { RunDetails } from './RunDetails'
 import { Modal } from './shared'
-import { SoftwareUpdates, useUpdateStatus } from './Updates'
+import { SoftwareUpdates } from './Updates'
+import { useUpdateStatus } from './updatePlan'
+import { updateSignal } from './AgentUpdates'
 import { example, library, type Entry, type Selection } from './library'
 
 import { running, useAgent } from './agent'
@@ -86,9 +88,10 @@ export function App() {
   const [trace, setTrace] = useState<string>()
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(true)
+  const [working, setBusy] = useState(true)
   const [writingReference, setWritingReference] = useState(false)
   const updates = useUpdateStatus(ready)
+  const busy = working || updates.installing
   const main = useRef<HTMLElement>(null)
   const { id, report, remote } = selection
   const selected = entries.find((e) => e.id === id)
@@ -103,11 +106,19 @@ export function App() {
     } catch (e) {
       setError(typeof e === 'string' ? e : 'Could not reopen the saved run.')
     }
-  })
+  }, updates.installing)
   const { health, progress } = agent
   const latest = progress?.run ?? health?.latest
   const archived = latest ? entries.find((e) => e.remoteId === latest.id) : undefined
   const active = running(latest)
+  const agentNotice = active ? '' : updateSignal(agent)
+  const connection = health
+    ? active
+      ? 'Running'
+      : 'Connected'
+    : agent.warning
+      ? 'Reconnecting'
+      : 'Disconnected'
   const monitor = () => navigate('Live inspector')
   const displayReport = ![
     'Live inspector',
@@ -207,7 +218,7 @@ export function App() {
 
   return (
     <div className="shell">
-      <aside>
+      <aside inert={updates.installing}>
         <div className="traffic" data-tauri-drag-region="" />
         <Logo />
         <nav aria-label="Workspace">
@@ -263,6 +274,9 @@ export function App() {
           >
             <RefreshCw size={16} />
             Updates
+            {updates.info?.recovery && (
+              <i className="dot warn" aria-label="Update report available" title="Review the last update" />
+            )}
             {updates.info && (
               <small id="installed-version" title={updates.info.version}>
                 {'v' + updates.info.version}
@@ -273,25 +287,22 @@ export function App() {
             <CircleHelp size={16} />
             Help & shortcuts<kbd>⌘/</kbd>
           </button>
-          <button className="connection" onClick={() => navigate('Tests')}>
+          <button className="connection" title="Manage Windows agent in Tests" onClick={() => navigate('Tests')}>
             <Monitor size={19} />
             <span>
-              Windows agent
-              <small className={health ? 'good' : agent.warning ? 'warn' : ''}>
+              Windows agent{' '}
+              <small
+                aria-live="polite"
+                className={agentNotice ? 'review' : health ? 'good' : agent.warning ? 'warn' : ''}
+              >
                 <i className="dot" />
-                {health
-                  ? active
-                    ? 'Running'
-                    : 'Connected'
-                  : agent.warning
-                    ? 'Reconnecting'
-                    : 'Disconnected'}
+                {agentNotice || connection}
               </small>
             </span>
           </button>
         </div>
       </aside>
-      <div className="workspace">
+      <div className="workspace" inert={updates.installing}>
         <header data-tauri-drag-region="">
           <strong>{page}</strong>
           <div className="spacer" data-tauri-drag-region="" />
@@ -330,6 +341,12 @@ export function App() {
             Import JSON<kbd>⌘O</kbd>
           </button>
         </header>
+        {updates.info?.recovery && modal !== 'updates' && (
+          <div className="notice neutral update-recovery" role="status">
+            <span>{updates.info.recovery}</span>
+            <button className="link" onClick={() => setModal('updates')}>Review update</button>
+          </div>
+        )}
         {error && !editing && (
           <div className="error" role="alert">
             {error}
@@ -393,7 +410,16 @@ export function App() {
               </div>
             ))}
           {page === 'Compare' && ready && <Compare entries={entries} />}
-          {page === 'Tests' && <Tests agent={agent} monitor={monitor} archived={archived} open={open} />}
+          {page === 'Tests' && (
+            <Tests
+              agent={agent}
+              monitor={monitor}
+              archived={archived}
+              open={open}
+              mac={updates.info?.version}
+              busy={!ready || busy || writingReference}
+            />
+          )}
           {page === 'Live inspector' && (
             <div className="inspector live">
               <ConnectionNotice agent={agent} />
@@ -502,6 +528,10 @@ export function App() {
         <SoftwareUpdates
           local={updates}
           agent={agent}
+          manageAgent={() => {
+            setModal(null)
+            navigate('Tests')
+          }}
           busy={!ready || busy || writingReference}
           close={() => setModal(null)}
         />

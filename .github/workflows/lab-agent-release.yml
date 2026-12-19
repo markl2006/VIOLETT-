@@ -1,0 +1,102 @@
+name: VIOLETT Windows Lab Agent release
+run-name: Release Windows Lab Agent at ${{ github.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Full reviewed commit SHA at the tip of protected main
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lab-agent-release
+  cancel-in-progress: false
+
+env:
+  APPROVED_SHA: ${{ inputs.approved_sha }}
+
+jobs:
+  preflight:
+    if: >-
+      github.repository == 'markl2006/VIOLETT-' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.sha == inputs.approved_sha && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check the release policy with disposable offline fixtures
+        run: python3 -B -m unittest discover -s tests -p 'test_lab_agent_release.py' -v
+      - name: Confirm exact protected main SHA, public key and release version
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/lab_agent_release.py preflight
+
+  sign:
+    needs: preflight
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: lab-agent-release
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require independent approval and prepare the exact full-history HEAD bundle
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          LAB_AGENT_PUBLIC_KEY: ${{ vars.LAB_AGENT_PUBLIC_KEY }}
+        run: python3 -I scripts/lab_agent_release.py prepare
+      - name: Sign only the reviewed agent manifest
+        env:
+          LAB_AGENT_SIGNING_KEY: ${{ secrets.LAB_AGENT_SIGNING_KEY }}
+          LAB_AGENT_SIGNING_PASSWORD: ${{ secrets.LAB_AGENT_SIGNING_PASSWORD }}
+        run: python3 -I scripts/lab_agent_release.py sign
+      - name: Check detached signature, manifest, Git history and dependency pins
+        run: python3 -I scripts/lab_agent_release.py verify
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-windows-agent
+          path: ${{ runner.temp }}/agent-release/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    needs: sign
+    if: github.run_attempt == 1 && needs.sign.outputs.artifact != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/agent-release
+          digest-mismatch: error
+      - name: Recheck approval and signed assets, publish a new draft without changing Latest
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/lab_agent_release.py publish

@@ -1,6 +1,8 @@
 mod agent;
 mod archive;
 mod github;
+mod local_build;
+mod private;
 mod protocol;
 mod release;
 mod report;
@@ -41,7 +43,13 @@ async fn import_report(app: AppHandle) -> Result<Option<Imported>> {
 
 #[tauri::command]
 async fn list_reports(app: AppHandle) -> Result<Vec<Entry>> {
-    with_archive(app, |archive| archive.list()).await
+    let root = app.path().app_data_dir().map_err(|_| STORAGE_ERROR)?;
+    with_archive(app, move |archive| {
+        let entries = archive.list()?;
+        updates::launched(&root);
+        Ok(entries)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -95,31 +103,63 @@ async fn discover_agents() -> Result<Vec<agent::Device>> {
 }
 
 #[tauri::command]
-async fn pair_agent(id: String, code: String) -> Result<()> {
-    background(move || agent::pair(id, code)).await
+async fn pair_agent(app: AppHandle, id: String, code: String) -> Result<()> {
+    let root = app.path().app_data_dir().map_err(|_| STORAGE_ERROR)?;
+    background(move || {
+        let _transaction = updates::transaction(&root)?;
+        agent::pair(id, code)?;
+        updates::pairing_changed(&root)
+    })
+    .await
 }
 
 #[tauri::command]
-async fn forget_agent() -> Result<()> {
-    background(agent::forget).await
+async fn forget_agent(app: AppHandle) -> Result<()> {
+    let root = app.path().app_data_dir().map_err(|_| STORAGE_ERROR)?;
+    background(move || {
+        let _transaction = updates::transaction(&root)?;
+        agent::forget()?;
+        updates::pairing_changed(&root)
+    })
+    .await
 }
 
 #[tauri::command]
 async fn agent_health(app: AppHandle) -> Result<Option<agent::Status>> {
-    with_archive(app, |archive| {
-        let status = agent::status(&archive)?;
-        updates::pending_run(status.as_ref().is_some_and(agent::Status::needs_sync));
-        Ok(status)
+    let root = app.path().app_data_dir().map_err(|_| STORAGE_ERROR)?;
+    with_archive(app, move |archive| {
+        updates::agent_control(|| {
+            let status = agent::status(&archive)?;
+            if let Some(current) = &status {
+                updates::connected(&root, current);
+            }
+            updates::pending_run(status.as_ref().is_some_and(agent::Status::blocks_restart));
+            Ok(status)
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn approve_agent_update(app: AppHandle, id: String) -> Result<()> {
+    let root = app.path().app_data_dir().map_err(|_| STORAGE_ERROR)?;
+    with_archive(app, move |archive| {
+        let _transaction = updates::transaction(&root)?;
+        updates::agent_update(|| agent::approve_agent_update(&archive, &id))
     })
     .await
 }
 
 #[tauri::command]
 async fn start_run(app: AppHandle, settings: protocol::Settings) -> Result<protocol::Run> {
+    let root = app.path().app_data_dir().map_err(|_| STORAGE_ERROR)?;
     with_archive(app, move |archive| {
-        let run = agent::Link::paired()?.start(settings, &archive)?;
-        updates::pending_run(true);
-        Ok(run)
+        let _transaction = updates::transaction(&root)?;
+        updates::agent_control(|| {
+            let run = agent::Link::paired()?.start(settings, &archive)?;
+            updates::pending_run(true);
+            Ok(run)
+        })
     })
     .await
 }
@@ -158,6 +198,9 @@ fn main() {
             updates::update_status,
             updates::check_update,
             updates::install_update,
+            updates::update_everything,
+            updates::update_progress,
+            updates::dismiss_recovery,
             import_report,
             list_reports,
             load_report,
@@ -172,6 +215,7 @@ fn main() {
             pair_agent,
             forget_agent,
             agent_health,
+            approve_agent_update,
             start_run,
             cancel_run,
             sync_run

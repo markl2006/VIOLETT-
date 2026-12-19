@@ -158,7 +158,7 @@ class WorkerTests(unittest.TestCase):
             "print('ready', flush=True); sys.stdin.readline()"
         )
         child = subprocess.Popen(
-            [sys.executable, "-I", "-c", program, str(SERVICE), job.name],
+            [sys.executable, "-I", "-B", "-c", program, str(SERVICE), job.name],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
         )

@@ -38,6 +38,8 @@ def verify_checkout(config: Config) -> None:
     if not git or not Path(git).is_absolute() or Path(git).resolve().is_relative_to(ROOT):
         raise Fault("git_required")
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    if os.environ.get("GIT_CONFIG_NOSYSTEM") == "1":
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
 
     def check(*args: str) -> bytes:
         try:
@@ -98,7 +100,7 @@ def execute(config: Config, settings: Settings, emit: Callable, stop: threading.
     require(not stop.is_set(), "cancelled")
     require(shutil.disk_usage(ROOT).free >= 512 << 20, "storage_limit")
     with subprocess.Popen(
-        [sys.executable, "-I", "-u", str(ROOT / "services/lab-agent/worker.py")],
+        [sys.executable, "-I", "-B", "-u", str(ROOT / "services/lab-agent/worker.py")],
         cwd=ROOT,
         env=worker_environment(),
         stdin=subprocess.PIPE,

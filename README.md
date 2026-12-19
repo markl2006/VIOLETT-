@@ -11,10 +11,12 @@ The B.1 completion fix still requires a live rerun with the updated agent. See t
 [architecture](docs/lab/architecture.md), [security boundaries](docs/lab/security.md)
 and [acceptance checks](docs/lab/testing.md).
 
-The **Updates** sidebar item shows the Mac version and checks for approved
-releases on request. Review the [signing and first install guide](docs/lab/updates.md)
-before enabling the channel. [Windows Agent updates](docs/lab/windows-agent-updates.md)
-are separate and manual.
+Lab 0.5.0 adds **Updates → Update Everything**. The [private installation guide](docs/lab/private-updates.md)
+covers the free local Mac build and one-time [Windows Supervisor setup](docs/lab/windows-agent-updates.md).
+One confirmation authorizes the exact releases. Windows must restart and
+authenticate before Lab can replace the Mac app. Separate signing keys and
+protected releases are required. The [Developer ID channel](docs/lab/updates.md)
+remains available. See the [implementation and acceptance report](docs/development/PRIVATE_UPDATES_REPORT.md).
 
 **Intelligence Landscape** (⌘9) adds matched public IFEval and MMLU-Pro smoke
 presets, category and version comparisons, per-call efficiency, and separate

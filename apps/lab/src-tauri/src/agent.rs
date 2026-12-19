@@ -1,8 +1,11 @@
 //! macOS transport. Only this module talks to the tailnet. No renderer-supplied
 //! hostname, address, TLS override, redirect, proxy or command line.
+mod plan;
+mod supervisor;
 use crate::archive::Archive;
 use crate::protocol::{hex_id, Event, Health, Run, Settings, INVALID, MAX_EVENTS};
 use crate::Result;
+pub use plan::{ready_for_mac, recovery_matches, reserve_mac_restart, UpdatePlan};
 use reqwest::{blocking::Client, redirect::Policy};
 use security_framework::passwords::{
     delete_generic_password, get_generic_password, set_generic_password,
@@ -17,6 +20,7 @@ use std::{
     sync::Mutex,
     time::Duration,
 };
+pub use supervisor::approve_agent_update;
 
 const SERVICE: &str = "com.violett.lab.agent.v1";
 const ACCOUNT: &str = "Windows workstation";
@@ -25,6 +29,8 @@ const TAILSCALE: &str = "Open Tailscale on this Mac and check your private netwo
 const OFFLINE: &str =
     "Cannot reach the paired PC. Check Tailscale, HTTPS Serve and the Windows agent.";
 const UNPAIRED: &str = "Pair the Windows workstation in Tests.";
+const SESSION_CHANGED: &str =
+    "The Windows agent changed or requires a newer Mac app. Check both versions.";
 const LIMIT: u64 = 64 * 1024;
 static PAIRING: Mutex<()> = Mutex::new(());
 
@@ -93,18 +99,50 @@ pub fn discover() -> Result<Vec<Device>> {
     .into_iter()
     .find(|path| Path::new(path).is_file())
     .ok_or(TAILSCALE)?;
-    let output = Command::new(cli)
+    let mut child = Command::new(cli)
         .args(["status", "--json"])
         .env_clear()
         .env("TAILSCALE_BE_CLI", "1")
         .stdin(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .output()
+        .spawn()
         .map_err(|_| TAILSCALE)?;
-    if !output.status.success() || output.stdout.len() > 8 * 1024 * 1024 {
-        return Err(TAILSCALE);
+    let result = read_devices(&mut child);
+    if result.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
     }
-    devices(&serde_json::from_slice(&output.stdout).map_err(|_| TAILSCALE)?)
+    result
+}
+
+fn read_devices(child: &mut std::process::Child) -> Result<Vec<Device>> {
+    // The native update loop re-resolves its peer. Bound both output and
+    // process lifetime so a stalled local CLI cannot hold the restart lock.
+    const MAX: usize = 8 * 1024 * 1024;
+    const TIMEOUT: Duration = Duration::from_secs(5);
+    let start = std::time::Instant::now();
+    let stdout = child.stdout.take().ok_or(TAILSCALE)?;
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .spawn(move || {
+            let mut bytes = Vec::new();
+            if stdout.take(MAX as u64 + 1).read_to_end(&mut bytes).is_ok() && bytes.len() <= MAX {
+                let _ = send.send(bytes);
+            }
+        })
+        .map_err(|_| TAILSCALE)?;
+    let bytes = receive.recv_timeout(TIMEOUT).map_err(|_| TAILSCALE)?;
+    while start.elapsed() < TIMEOUT {
+        if let Some(exit) = child.try_wait().map_err(|_| TAILSCALE)? {
+            if exit.success() {
+                return devices(&serde_json::from_slice(&bytes).map_err(|_| TAILSCALE)?);
+            }
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    Err(TAILSCALE)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -203,11 +241,13 @@ pub struct Status {
 }
 
 impl Status {
-    pub fn needs_sync(&self) -> bool {
-        self.health
-            .latest
-            .as_ref()
-            .is_some_and(|run| !run.terminal() || !self.synced)
+    pub fn blocks_restart(&self) -> bool {
+        self.health.updating()
+            || self
+                .health
+                .latest
+                .as_ref()
+                .is_some_and(|run| !run.terminal() || !self.synced)
     }
 }
 
@@ -264,9 +304,13 @@ impl Link {
     ) -> Result<T> {
         let url = format!("{}{path}", self.origin);
         let mut request = match body {
-            // Existing v1 agents ignore the opt-in header and keep the original
-            // three-suite health response. Only v1 Landscape advertises presets.
-            None if path == "/health" => self.client.get(url).header("X-Violett-Landscape", "1"),
+            // Older agents ignore unsupported opt-ins. No update is inferred
+            // from a missing extension or attempted without a fresh offer.
+            None if path == "/health" => self
+                .client
+                .get(url)
+                .header("X-Violett-Landscape", "1")
+                .header("X-Violett-Supervisor", "1"),
             None => self.client.get(url),
             Some(v) => self.client.post(url).json(&v),
         };
@@ -285,6 +329,10 @@ impl Link {
                 )
             }
             403 => return Err("Use private Tailscale Serve from a user-owned Mac."),
+            409 if path == "/handshake" => return Err(SESSION_CHANGED),
+            409 if matches!(path, "/updates/approve" | "/updates/restart") => {
+                return Err("The Windows update or run changed. Check the workstation again.")
+            }
             409 => {
                 if let Ok(detail) = serde_json::from_reader::<_, Value>(response.take(1024)) {
                     if detail["error"] == "diagnostic_required" {
@@ -322,14 +370,6 @@ impl Link {
             return Err(INVALID);
         }
         Ok(data.token)
-    }
-
-    fn health(&self) -> Result<Health> {
-        let h: Health = self.request("/health", None, LIMIT)?;
-        if !h.valid() {
-            return Err(INVALID);
-        }
-        Ok(h)
     }
 
     fn submit(&self, id: &str, settings: &Settings) -> Result<Run> {

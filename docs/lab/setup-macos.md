@@ -1,6 +1,8 @@
 # VIOLETT Lab on macOS
 
-For 0.3.0 and later, follow the [signed Mac installation and update guide](updates.md).
+For Lab 0.5.0, use the [private Mac installation guide](private-updates.md#one-time-mac-installation)
+to build locally and manage both devices without an Apple distribution account.
+For a Developer ID installation, follow the [signed Mac installation and update guide](updates.md).
 Earlier builds need a one-time manual installation of the first official
 signed release. An unsigned source build cannot replace a signed installation
 through the in-app updater. Keep these builds in separate locations.

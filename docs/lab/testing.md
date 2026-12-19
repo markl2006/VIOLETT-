@@ -6,6 +6,8 @@ From the repository root on macOS, run the following.
 
 ```sh
 uv sync --frozen --python 3.11
+uv sync --project services/lab-supervisor --locked --no-build --python 3.11
+services/lab-supervisor/.venv/bin/python -I -B -m unittest discover -s services/lab-supervisor/tests -v
 PYTHONPATH=src uv run --frozen --python 3.11 python -m unittest discover -s tests -v
 cd apps/lab
 npm ci
@@ -17,6 +19,11 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked -- --include-ignored
 npm run tauri -- build --bundles app
 open "src-tauri/target/release/bundle/macos/VIOLETT Lab.app"
 ```
+
+The supervisor tests use their own locked environment. The benchmark runtime
+has no signing dependency. See the [Windows update acceptance checklist](../development/WINDOWS_AGENT_SUPERVISOR_REPORT.md)
+for the separate physical checks and the [release guide](agent-release.md)
+for signing tests. Use the signed app for real pairing.
 
 The Rust tests check schema projection, count and median consistency, absent scores,
 unsafe paths, file size, BOM handling, duplicate imports, reopen, corruption and
@@ -34,14 +41,32 @@ without Apple, GitHub or updater credentials.
 
 ```sh
 python3 -m unittest discover -s tests -p 'test_lab_release*.py' -v
+python3 -m unittest discover -s tests -p 'test_lab_private_release.py' -v
+python3 -m unittest discover -s tests -p 'test_lab_agent_release.py' -v
 bash -n scripts/lab_release_macos.sh
 cargo test --locked --manifest-path apps/lab/src-tauri/Cargo.toml updates::tests
+cargo test --locked --manifest-path apps/lab/src-tauri/Cargo.toml --features private-updates -- --include-ignored --skip public_repository_smoke
 (cd apps/lab && npm test -- Updates.test.tsx)
 ```
 
 Use Python 3.11 or later. The [release runbook](updates.md#recovery-and-acceptance)
 covers signing, a real two-version update, testing on both architectures and
 preservation of data and pairing. A fixture pass does not establish these.
+For the private channel follow the [two-device acceptance checklist](../development/PRIVATE_UPDATES_REPORT.md#physical-acceptance).
+The [readiness audit](../development/PRIVATE_UPDATES_REPORT.md#verification-evidence)
+also ran both complete native suites from the repository root using the existing
+dependency cache. The opt-in smoke test reads public GitHub metadata. The two
+agent contracts run against a local fixture and require the root Python environment.
+
+```sh
+VIOLETT_LAB_PUBLIC_SMOKE=1 cargo test --offline --locked --manifest-path apps/lab/src-tauri/Cargo.toml -- --include-ignored
+VIOLETT_LAB_PUBLIC_SMOKE=1 cargo test --offline --locked --manifest-path apps/lab/src-tauri/Cargo.toml --features private-updates -- --include-ignored
+```
+
+Pushes that change Windows update inputs or the installation guide on
+`codex/lab-private-updates` run the Windows test matrix with read-only permissions.
+These jobs use disposable GitHub runners. The desktop CI job runs on pull
+requests. All three release workflows remain manual.
 
 ## Generate fresh private test files
 

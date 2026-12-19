@@ -331,7 +331,7 @@ fn verify_qualification_history(db: Archive, root: &Path, id: &str, loaded: &Val
     assert!(!envelope.legacy_completion());
 }
 
-struct Fixture(Child);
+pub(super) struct Fixture(Child);
 impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = self.0.kill();
@@ -384,9 +384,7 @@ fn verify_landscape_history(db: &Archive, loaded: &Value, settings: &Settings) {
 
 // This test-only HTTP client and Python fixture cannot be selected in the app.
 // No Tailscale reconfiguration, Keychain write, persistent report or live model.
-#[test]
-#[ignore = "requires the Python test environment at the repository root"]
-fn private_agent_contract() {
+pub(super) fn fixture(options: &[&str]) -> (Fixture, Link) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../..")
         .canonicalize()
@@ -396,6 +394,7 @@ fn private_agent_contract() {
             .current_dir(&root)
             .env("PYTHONPATH", "services/lab-agent:src:tests:.")
             .args(["-u", "apps/lab/src-tauri/tests/contract.py"])
+            .args(options)
             .stdout(Stdio::piped())
             .spawn()
             .unwrap(),
@@ -411,6 +410,7 @@ fn private_agent_contract() {
         client: Client::builder()
             .no_proxy()
             .default_headers(headers)
+            .retry(reqwest::retry::never())
             .timeout(Duration::from_secs(5))
             .build()
             .unwrap(),
@@ -420,10 +420,27 @@ fn private_agent_contract() {
     assert!(link.health().is_err());
     link.token = Some(link.exchange(code).unwrap());
     assert!(link.exchange(code).is_err());
-    assert!(link.health().unwrap().latest.is_none());
+    (server, link)
+}
+
+#[test]
+#[ignore = "requires the Python test environment at the repository root"]
+fn private_agent_contract() {
+    let (_server, link) = fixture(&[]);
+    let initial = link.health().unwrap();
+    let offer_id = "a".repeat(64);
+    assert!(initial.latest.is_none() && initial.compatible_offer(&offer_id).is_some());
+    let wire = json!(initial);
+    assert_eq!(wire["supervisor"]["phase"], "available");
+    assert!(wire["supervisor"].get("challenge").is_none());
     let dir = workdir();
     {
         let db = Archive::open(dir.path()).unwrap();
+        assert_eq!(
+            link.approve(&db, &offer_id, |_| false, || panic!("approval sent"))
+                .unwrap_err(),
+            "Windows agent update cancelled."
+        );
         let config = settings(Suite::Ifeval);
         assert!(!link.health().unwrap().allows(&config));
         assert!(link.start(config.clone(), &db).is_err());
@@ -504,11 +521,20 @@ fn private_agent_contract() {
                 .json()
                 .unwrap();
             assert!(legacy.valid() && legacy.latest.is_none() && !legacy.allows(&config));
+            assert!(legacy.handshake().is_none());
         }
     }
     let mut db = Archive::open(dir.path()).unwrap();
     let start = link.start(settings(Suite::Compatibility), &db).unwrap();
     assert!(link.start(settings(Suite::Compatibility), &db).is_err());
+    assert!(link
+        .approve(
+            &db,
+            &offer_id,
+            |_| panic!("busy"),
+            || panic!("approval sent")
+        )
+        .is_err());
     link.cancel(&start.id).unwrap();
     for _ in 0..100 {
         let page = link.sync(&mut db, &start.id, 0).unwrap();
@@ -517,6 +543,21 @@ fn private_agent_contract() {
             db.remove(&id).unwrap();
             assert!(link.sync(&mut db, &start.id, 0).unwrap().removed);
             assert_eq!(db.list().unwrap().len(), count);
+            let pending = std::cell::Cell::new(false);
+            link.approve(
+                &db,
+                &offer_id,
+                |offer| {
+                    assert_eq!(offer.version, "1.1.0");
+                    assert_eq!(offer.commit, "d".repeat(40));
+                    true
+                },
+                || pending.set(true),
+            )
+            .unwrap();
+            assert!(pending.get());
+            let updating = link.health().unwrap();
+            assert!(updating.updating() && !updating.allows(&settings(Suite::Compatibility)));
             return;
         }
         std::thread::sleep(Duration::from_millis(10));

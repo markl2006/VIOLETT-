@@ -69,6 +69,9 @@ fn refuses_tampering_wrong_signatures_and_untrusted_key_material() {
     let key = parse_key(public).unwrap();
     let data = f["manifest"].as_str().unwrap();
     let signature = f["signature"].as_str().unwrap();
+    let mut envelope = STANDARD.decode(signature).unwrap();
+    envelope[0] = b'x';
+    assert!(Release::read(&key, data.as_bytes(), STANDARD.encode(envelope).as_bytes()).is_err());
     let bytes = STANDARD.decode(f["archive"].as_str().unwrap()).unwrap();
     let mut r = release();
     assert!(Release::read(
@@ -133,12 +136,13 @@ fn rejects_unsafe_remote_fields_even_after_authentication() {
 #[test]
 fn offer_must_be_new_unchanged_unexpired_and_used_only_once() {
     let mut slot = None;
-    for v in [VERSION, "0.0.1"] {
-        let mut old = release();
-        old.version = v.into();
-        assert!(offer(&mut slot, old, b"").unwrap().is_none());
-        assert!(slot.is_none());
-    }
+    let mut same = release();
+    same.version = VERSION.into();
+    assert!(offer(&mut slot, same, b"").unwrap().is_none());
+    let mut old = release();
+    old.version = "0.0.1".into();
+    assert!(matches!(offer(&mut slot, old, b""), Err(OLDER)));
+    assert!(slot.is_none());
     let first = offer(&mut slot, release(), b"preview").unwrap().unwrap();
     assert!(Ticket::consume(&mut slot, "untrusted").is_err());
     assert!(Ticket::consume(&mut slot, &first.token).is_err());
@@ -151,6 +155,16 @@ fn offer_must_be_new_unchanged_unexpired_and_used_only_once() {
     ticket.issued -= TTL;
     assert!(!ticket.matches(b"preview"));
     assert!(Ticket::consume(&mut Some(ticket), &next.token).is_err());
+}
+
+#[test]
+fn restart_safety_budget_applies_only_to_actual_windows_reservations() {
+    assert_eq!(check_lease(None), Ok(()));
+    assert_eq!(check_lease(Some(Instant::now())), Ok(()));
+    assert_eq!(
+        check_lease(Some(Instant::now() - Duration::from_secs(20))),
+        Err(LEASE_STALE)
+    );
 }
 
 #[test]
@@ -202,8 +216,12 @@ fn only_native_update_commands_available_and_identity_unchanged() {
     assert_eq!(plugin["endpoints"], json!([FEED]));
     assert_ne!(plugin["pubkey"], vector()["public"]);
     assert_eq!(
-        update_status().configured,
-        !plugin["pubkey"].as_str().unwrap().is_empty()
+        active_key().is_ok(),
+        if PRIVATE {
+            !private::PIN.trim().is_empty()
+        } else {
+            !plugin["pubkey"].as_str().unwrap().is_empty()
+        }
     );
     let grants = &config["app"]["security"]["capabilities"][0]["permissions"];
     assert!(grants
@@ -218,6 +236,15 @@ fn only_native_update_commands_available_and_identity_unchanged() {
 
 #[test]
 fn never_replace_during_writes_or_pending_agent_work() {
+    let slot = PENDING.lock().unwrap();
+    assert!(agent_update(|| panic!("concurrent approval")).is_err());
+    drop(slot);
+    agent_update(|| {
+        assert!(PENDING.try_lock().is_err());
+        assert!(AGENT.try_lock().is_err());
+        Ok(())
+    })
+    .unwrap();
     pending_run(true);
     assert!(replacement_guard().is_err());
     pending_run(false);
@@ -231,4 +258,44 @@ fn never_replace_during_writes_or_pending_agent_work() {
         Ok(())
     })
     .unwrap();
+}
+
+#[test]
+fn one_consent_and_confirmed_windows_health_gate_mac_activation() {
+    use std::cell::RefCell;
+    let calls = RefCell::new(Vec::new());
+    let result = sequence(
+        false,
+        || panic!("cancelled windows"),
+        || panic!("cancelled mac"),
+    );
+    assert_eq!(result, Ok(Outcome::Cancelled));
+    for failure in [
+        "offline",
+        "mismatch",
+        "rollback",
+        "interrupted",
+        "auth",
+        "busy",
+    ] {
+        assert_eq!(
+            sequence(true, || Err(failure), || panic!("Windows failed")),
+            Err(failure)
+        );
+    }
+    assert_eq!(
+        sequence(
+            true,
+            || {
+                calls.borrow_mut().push("verified Windows");
+                Ok(())
+            },
+            || {
+                calls.borrow_mut().push("activate Mac");
+                Ok(Outcome::Restart)
+            }
+        ),
+        Ok(Outcome::Restart)
+    );
+    assert_eq!(*calls.borrow(), vec!["verified Windows", "activate Mac"]);
 }

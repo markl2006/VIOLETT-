@@ -50,6 +50,7 @@ class Handler(BaseHTTPRequestHandler):
             "Content-Length",
             "Content-Type",
             "X-Violett-Landscape",
+            "X-Violett-Supervisor",
         ):
             require(len(self.headers.get_all(name, [])) <= 1)
         require(
@@ -73,6 +74,10 @@ class Handler(BaseHTTPRequestHandler):
             body = decode(raw)
             if pairing:
                 return {"token": agent.pair(body)}
+            if agent.management and self.path == "/v1/updates/restart":
+                return agent.management.reserve_restart(body)
+            if agent.management and self.path in ("/v1/handshake", "/v1/updates/approve"):
+                return agent.management.exchange(body, approve=self.path == "/v1/updates/approve")
             if self.path == "/v1/runs":
                 return {"run": agent.start(body)}
             if match := re.fullmatch(r"/v1/runs/([0-9a-f]{32})/cancel", self.path):
@@ -81,7 +86,13 @@ class Handler(BaseHTTPRequestHandler):
         else:
             require(int(length) == 0)
             if self.path == "/v1/health":
-                return dict(agent.health(landscape=self.headers.get("X-Violett-Landscape") == "1"))
+                with agent.lock:
+                    health: Row = dict(
+                        agent.health(landscape=self.headers.get("X-Violett-Landscape") == "1")
+                    )
+                    if agent.management and self.headers.get("X-Violett-Supervisor") == "1":
+                        health["supervisor"] = agent.management.health()
+                    return health
             if match := re.fullmatch(r"/v1/runs/([0-9a-f]{32})/result", self.path):
                 return agent.result(match[1])
             if match := re.fullmatch(
@@ -107,10 +118,18 @@ class Server(ThreadingMixIn, HTTPServer):
     allow_reuse_address = False
     request_queue_size = 8
 
-    def __init__(self, agent: Agent, port: int = 48731):
+    def __init__(self, agent: Agent, port: int = 48731, *, listener: socket.socket | None = None):
         self.agent = agent
         self.slots = threading.BoundedSemaphore(16)
-        super().__init__(("127.0.0.1", port), Handler)
+        address = ("127.0.0.1", port)
+        if listener is None:
+            super().__init__(address, Handler)
+        else:
+            require(listener.getsockname() == address, "invalid_listener")
+            super().__init__(address, Handler, bind_and_activate=False)
+            self.socket.close()
+            self.socket = listener
+            self.server_name, self.server_port = address
 
     def server_bind(self) -> None:
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):

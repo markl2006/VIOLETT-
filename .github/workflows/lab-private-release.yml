@@ -1,0 +1,203 @@
+name: VIOLETT Lab private Mac source release
+run-name: Release private Lab source at ${{ github.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Full reviewed commit SHA at the tip of protected main
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lab-private-release
+  cancel-in-progress: false
+
+env:
+  APPROVED_SHA: ${{ inputs.approved_sha }}
+
+jobs:
+  build:
+    if: >-
+      github.repository == 'markl2006/VIOLETT-' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.sha == inputs.approved_sha && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.frontend.outputs.digest }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - name: Require the reviewed main commit and an unused private version
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python -I scripts/lab_private_release.py preflight
+      - name: Exercise the release policy offline
+        run: python -B -m unittest discover -s tests -p 'test_lab_private_release.py' -v
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Test and compile the frontend without signing credentials
+        working-directory: apps/lab
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test
+          npm run build
+          git diff --exit-code -- package.json package-lock.json
+      - name: Bind the compiled frontend and source blobs to this build
+        id: frontend
+        run: python -I scripts/lab_private_release.py frontend
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: private-frontend
+          path: apps/lab/dist/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  sign:
+    needs: build
+    if: github.run_attempt == 1 && needs.build.outputs.artifact != '' && needs.build.outputs.digest != ''
+    environment: lab-private-release
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/frontend
+          digest-mismatch: error
+      - name: Install the locked signer with lifecycle scripts disabled
+        working-directory: apps/lab
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify current main, independent approval, private key pin and exact build
+        id: prepare
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          LAB_PRIVATE_UPDATER_PUBLIC_KEY: ${{ vars.LAB_PRIVATE_UPDATER_PUBLIC_KEY }}
+          EXPECTED_DIGEST: ${{ needs.build.outputs.digest }}
+        run: python -I scripts/lab_private_release.py prepare
+      - name: Sign the source archive with its exact app version
+        env:
+          VERSION: ${{ steps.prepare.outputs.version }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.LAB_PRIVATE_SIGNING_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.LAB_PRIVATE_SIGNING_PASSWORD }}
+        run: |
+          : "${TAURI_SIGNING_PRIVATE_KEY:?}" "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:?}"
+          apps/lab/node_modules/.bin/tauri signer sign --app-version "$VERSION" "$RUNNER_TEMP/signed/VIOLETT-Lab-source.tar.gz"
+      - name: Create metadata without credentials
+        run: python -I scripts/lab_private_release.py metadata
+      - name: Sign the private metadata with its exact app version
+        env:
+          VERSION: ${{ steps.prepare.outputs.version }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.LAB_PRIVATE_SIGNING_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.LAB_PRIVATE_SIGNING_PASSWORD }}
+        run: |
+          : "${TAURI_SIGNING_PRIVATE_KEY:?}" "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:?}"
+          apps/lab/node_modules/.bin/tauri signer sign --app-version "$VERSION" "$RUNNER_TEMP/signed/lab-private.json"
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-private-source
+          path: ${{ runner.temp }}/signed/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  verify:
+    needs: [build, sign]
+    if: github.run_attempt == 1 && needs.sign.outputs.artifact != ''
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/frontend
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/signed
+          digest-mismatch: error
+      - name: Compare every archive byte with the build and authenticate both signatures
+        env:
+          EXPECTED_DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          python -I scripts/lab_private_release.py verify
+          cd apps/lab/src-tauri
+          rustup toolchain install stable --profile minimal
+          cargo +stable fetch --locked --target "$(rustc +stable -vV | awk '/^host:/ {print $2}')"
+          cargo +stable run --frozen --features private-updates --example verify-private -- "$RUNNER_TEMP/signed" "$GITHUB_SHA" --build-local
+
+  publish:
+    needs: [build, sign, verify]
+    if: github.run_attempt == 1 && needs.sign.outputs.artifact != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/frontend
+          digest-mismatch: error
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/signed
+          digest-mismatch: error
+      - name: Recheck approval, reserve a new tag and publish without changing Latest
+        env:
+          EXPECTED_DIGEST: ${{ needs.build.outputs.digest }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python -I scripts/lab_private_release.py publish

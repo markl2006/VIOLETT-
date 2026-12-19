@@ -1,10 +1,96 @@
-# Windows Agent updates
+# Windows Test Agent updates
 
-**Windows updates are manual.** A Mac app update leaves the Windows checkout,
-approval, model and running jobs alone. Keep a working, compatible agent
-when updating only the Mac. The current [Lab protocol](protocol.md) has no
-update command. The [signed Windows workflow](#proposed-signed-windows-workflow)
-below is a design for future review.
+Lab 0.5.0 adds [Update Everything](private-updates.md#routine-updates) to
+**Updates**. Agent 1.1.0 and Supervisor 1.0.0 speak Lab v1. Each has its
+own version. Existing manual agents stay manual. A Mac **Update & Restart**
+leaves Windows alone. **Tests** retains Windows-only approval.
+
+**Distribution is disabled in this development tree.** The maintainer must
+complete [Windows release setup](agent-release.md), publish an approved
+immutable release and provide the reviewed main SHA and signer fingerprint
+independently. Install the [private Mac build](private-updates.md#one-time-mac-installation)
+or [Developer ID app](updates.md) with the supervisor
+extension before switching the PC. Use a disposable paired test account for
+initial acceptance. Do not run these steps from a PR checkout.
+
+## One-time Windows installation
+
+Use the [complete Windows PowerShell procedure](private-updates.md#one-time-windows-installation)
+for either private or Developer ID Mac builds. The same section includes
+standard-user enrollment, independent fingerprint verification and the
+routine start command. An existing paired PC keeps the original approval,
+journal and credentials. Review [preservation](#preserve-the-paired-installation)
+before stopping a manual Agent.
+
+## Subsequent updates from the Mac
+
+- Windows checks the public [GitHub releases index](https://docs.github.com/en/rest/releases/releases#list-releases)
+  on startup and hourly. It inspects the first 100 entries for the highest
+  stable `lab-agent-vX.Y.Z`. A malformed highest release blocks offers.
+  No eligible entry means no offer. An offline or expired feed leaves the
+  last good agent available. Discovery never downloads the bundle.
+- Use [Update Everything](private-updates.md#routine-updates) to review both
+  releases together. For Agent-only maintenance choose **Windows agent → Tests**
+  when the sidebar says **Update available**.
+  Review the notes, version, signer fingerprint, SHA and minimum Mac version.
+  Finish syncing. Click **Update Windows Agent**, then approve that release
+  in the native Mac dialog. Cancel leaves the agent running. There is no
+  separate Windows approval prompt or command for routine updates.
+- Keep Lab open and the PC awake. Windows rechecks the same offer and
+  verifies the package, stages it in a new slot, then stops only the idle
+  supervised agent. The app shows installation, reconnection, verification
+  and the resulting status. A lost reply never triggers an automatic retry.
+- An authenticated Mac must confirm the new process twice, at least four
+  seconds apart within 120 seconds of the health check starting. Windows
+  also checks the journal and receives a final readiness acknowledgement
+  before making the slot current. Look for the new version and SHA in
+  **Tests**. This proves application compatibility and reconnection.
+  GPU, model performance and benchmark correctness require separate checks.
+
+## Managed recovery and storage
+
+The controller keeps its own `supervisor.sqlite3` beside `controller` and
+`slots` under `%LOCALAPPDATA%\VIOLETT\LabSupervisor`. The signed active
+commit is selected here. The original `LabAgent\approval.json` stays
+untouched, including its manual checkout SHA. The managed child combines
+the selected commit with the original model and digest in memory. Both
+modes use the same `LabAgent\journal.sqlite3`, pairing owner and verifier.
+
+An invalid package, insufficient space or changed dependency lock leaves
+the original process running. Failure after handoff restores the last good
+slot. A power interruption with a pending trial selects that same good
+slot on the next `run`. A failed trial remains quarantined even after
+rollback. The next offer must have a higher version. Replacing Python,
+dependencies, the signing anchor or the supervisor requires a separate
+reviewed local maintenance procedure. A downloaded agent cannot request it.
+
+| Symptom | Operator action |
+| --- | --- |
+| `agent_already_running` | Wait for any running job to finish. Stop the other launcher normally. Keep the lock file. |
+| `signing_disabled`, `bad_signature`, `artifact_mismatch` or `release_changed` | Stop the rollout. Verify the protected release and independent key before retrying. |
+| `release_expired` | Check the PC clock and obtain a freshly reviewed higher release. |
+| `runtime_update_required` | Keep serving with the prior runtime. Arrange separate local review of dependency changes. |
+| `handshake_timeout` or `rolled_back` | Check Tailscale, Mac version and account access. Verify that the prior version reconnects. Inspect the local audit trail. |
+| `checkout_changed`, `unsafe_path` or journal failure | Stop and preserve evidence. Inspect the private installation before starting any launcher. |
+
+To inspect the activation audit after stopping the idle supervisor, change to
+the controller as above. This query opens only the update database, read-only.
+
+```powershell
+.\services\lab-supervisor\.venv\Scripts\python.exe -I -B -c "import sqlite3; c=sqlite3.connect('file:../supervisor.sqlite3?mode=ro',uri=True); print(c.execute('SELECT role,name FROM slots').fetchall()); print(c.execute('SELECT utc,operation,slot,version,reason FROM audit ORDER BY rowid DESC LIMIT 20').fetchall())"
+```
+
+Slots are retained for inspection, including incomplete staging directories.
+Monitor free space. During offline maintenance, back up compatibility logs,
+keep all slots listed by the database and the previous known-good slot,
+and review any orphan individually before removal. Never clear replay state,
+edit the journal, restore an old verifier or re-pair to repair an update.
+If initial setup fails before activation, the original manual checkout and
+approval are still available. A managed rollback never invokes the manual
+launcher.
+
+The following compatibility and manual migration notes apply to **unsupervised**
+installations. Keep one launcher active at a time.
 
 ## Check compatibility first
 
@@ -128,41 +214,3 @@ Prefer the D reader for D archives. An older app cannot open those results.
   return the original bearer. A new pairing creates a different owner without
   access to old Windows runs. Existing Mac archives remain. For deliberate
   credential replacement follow [revocation and recovery](setup-windows.md#restart-recover-or-revoke).
-
-## Proposed signed Windows workflow
-
-This proposal requires a separate implementation and review. Keep Windows
-release authority independent of Mac signing, GitHub discovery, the Lab
-pairing credential and the benchmark process.
-
-1. **Publish a reviewed Windows release.** Sign a versioned manifest with a
-   dedicated release key held outside the repository, apps and test hosts.
-   Bind the product, channel, Windows architecture, increasing release number,
-   expiry, full reviewed Git SHA, artifact length and SHA-256, lockfile hash,
-   Python requirement, supported wire extensions and journal read/write versions.
-   Include a reviewed Git bundle so the installed checkout retains the existing
-   commit and clean-tree checks.
-2. **Verify locally before execution.** An operator starts a separate Windows
-   tool under the standard account. Use a fixed approved distribution origin
-   and pinned verification key. Reject invalid signatures, expired or replayed
-   releases, redirects, unexpected sizes, mismatched hashes and incompatible
-   schemas before unpacking. Keep the highest accepted release number outside
-   the checkout. Require independent verification of replacement keys and
-   support revocation. Never trust a key supplied by the same download.
-3. **Stage and approve.** Show old and proposed versions, SHA, signer, changes
-   and compatibility. Require local approval of the reviewed revision. Prepare
-   a fresh checkout with verified locked dependencies and disposable offline
-   tests. No update request, URL, path, command or script crosses Lab v1.
-   Never update model weights, copy pairing secrets or widen network access.
-4. **Activate only while idle.** Drain and sync, stop the old process, take the
-   exclusive lock and verify recoverable state. Preserve the old installation.
-   Validate any required migration on a private copy first. Refuse an upgrade
-   without a tested recovery path. Switch the approved checkout and launch
-   target together, then verify pairing, old reports and new run replay.
-5. **Recover explicitly.** On failure retain the prior approved installation,
-   journal and diagnostics for inspection. Require local authorization for
-   a specific safe rollback without lowering the replay protection threshold.
-   Record release identifiers, decisions and outcomes without credentials or
-   benchmark content. Test interrupted staging, stale signatures, disk pressure,
-   locked or incompatible journals, lost connections and restart recovery
-   before enabling distribution.

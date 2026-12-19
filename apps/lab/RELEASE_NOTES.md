@@ -1,7 +1,7 @@
-VIOLETT Lab 0.3.0
+VIOLETT Lab 0.5.0
 
-Open Updates in the sidebar to check for signed Mac releases and review the changes before restarting. Lab now shows Windows agent compatibility and waits for active benchmark work to finish.
+Updates now shows both devices and their compatibility. Choose Update Everything to review both releases in one confirmation. Lab waits for a healthy, authenticated Windows reconnection before replacing the Mac app.
 
-Your reports, annotations, experiment history and paired workstation stay in place. The Windows agent is managed separately.
+The optional private channel rebuilds Lab locally from signed release sources. It needs a prepared Rust toolchain and offline dependencies. Keep Lab open while it works.
 
-This is the first updater-enabled version. Earlier installations require a manual upgrade to this signed build.
+Existing history, annotations, model approvals and pairing remain in place. macOS may request Keychain access after a local rebuild.

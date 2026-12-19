@@ -1,8 +1,13 @@
-# Signed VIOLETT Lab updates for macOS
+# Developer ID updates for VIOLETT Lab on macOS
+
+Lab 0.5.0 also supports [Update Everything and private local builds](private-updates.md).
+This guide covers the separate Developer ID channel. Each build uses one
+channel, with no automatic fallback or trust transfer.
 
 ## What is enabled
 
-Lab 0.3.0 introduces the signed updater. A blank public key deliberately
+Lab 0.3.0 introduced the signed Mac updater. Lab 0.4.0 adds support for
+[supervised Windows updates](windows-agent-updates.md). A blank Mac public key deliberately
 disables checks and the release job. There is no production key or release
 in this change. Existing 0.2.1 and development installs need a
 [first signed installation](#first-signed-installation). Later releases can
@@ -15,7 +20,8 @@ update in place. Keep the application named `VIOLETT Lab.app` under
 2. Read the signed notes and the Windows protocol notice. A disconnected PC
    has unknown compatibility. A v1 agent without Landscape supports the three
    original suites. A protocol mismatch can prevent remote operations.
-   [Windows changes](windows-agent-updates.md) remain a separate local decision.
+   [Windows changes](windows-agent-updates.md) require either the combined
+   **Update Everything** confirmation or a Windows-only approval in Tests.
 3. Save edits, wait for active work to complete and let reports sync. Select
    **Update & Restart**, then approve the version in the native confirmation.
    Canceling leaves the app in place. A failed or expired selection requires
@@ -29,7 +35,7 @@ update in place. Keep the application named `VIOLETT Lab.app` under
 ## Trust and data boundaries
 
 The [native commands](../../apps/lab/src-tauri/src/updates.rs) are the
-only update operations available to the main window. There are no plugin
+only Mac update operations available to the main window. There are no plugin
 updater, process, shell, network or filesystem permissions for the renderer.
 The existing CSP still blocks direct web requests. GitHub discovery, candidate
 plans, the agent bearer and updater authority are separate.
@@ -66,8 +72,8 @@ plans, the agent bearer and updater authority are separate.
   `~/Library/Application Support/com.violett.lab/` and the Keychain item
   `com.violett.lab.agent.v1` / `Windows workstation`. Native replacement
   excludes concurrent archive and pairing operations, checks observed
-  pending work again and prevents ordinary quit during the swap. The Mac
-  cannot guarantee a disconnected PC is idle. The agent retains its journal
+  pending work again and prevents ordinary quit during the swap. A disconnected
+  paired PC blocks the update. The agent retains its journal
   and continues independently. Existing [recovery rules](security.md) apply.
 
 ## One-time maintainer setup
