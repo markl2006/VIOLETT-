@@ -21,6 +21,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS annotations (id TEXT PRIMARY KEY, fields TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS report_batches (id TEXT PRIMARY KEY, batch TEXT NOT NULL);
+         CREATE INDEX IF NOT EXISTS report_members ON report_batches(batch);
          CREATE TABLE IF NOT EXISTS remote_index (
             remote_id TEXT PRIMARY KEY, local_id TEXT UNIQUE, revision TEXT, digest TEXT,
             status TEXT, repeats INTEGER
@@ -46,7 +47,16 @@ impl Archive {
              JOIN reports r ON r.id=x.local_id
              JOIN reports initial ON initial.id=first.local_id
              WHERE x.local_id=?1 AND initial.suite='compatibility'
+               AND x.repeats=1
+               AND json_extract(r.artifact,'$.run.settings.seed')=313
+               AND json_extract(r.artifact,'$.run.settings.model')=json_extract(initial.artifact,'$.run.settings.model')
                AND (?1=?2 OR EXISTS (SELECT 1 FROM report_batches WHERE id=?2 AND batch=?2))
+               AND (r.suite IN ('compatibility','diagnostic') OR EXISTS (
+                 SELECT 1 FROM report_batches b
+                 JOIN reports d ON d.id=b.id AND d.suite='diagnostic'
+                 JOIN remote_index proof ON proof.local_id=b.id
+                 WHERE b.batch=?2 AND proof.status='succeeded'
+                   AND proof.digest=x.digest AND proof.revision=x.revision))
                AND NOT EXISTS (
                  SELECT 1 FROM report_batches b
                  JOIN remote_index prev ON prev.local_id=b.id
@@ -58,7 +68,7 @@ impl Archive {
             )
             .map_err(|_| STORAGE_ERROR)?;
         if rows != 1 {
-            return Err("The archived run does not match this report's revision, model or suite.");
+            return Err("Check the report's saved diagnostic, revision, model and schedule.");
         }
         Ok(())
     }
@@ -211,8 +221,9 @@ impl Archive {
         let run = &remote.run;
         let settings = &run.settings;
         let report = &remote.report;
+        let digest = remote.events[0].data["digest"].as_str();
         let (scope, model) = if settings.suite == Suite::Compatibility {
-            ("offline", None)
+            ("offline", digest.map(|_| settings.model.as_str()))
         } else {
             ("live", Some(settings.model.as_str()))
         };
@@ -232,7 +243,6 @@ impl Archive {
         };
         let json = serde_json::to_string(&remote).map_err(|_| INVALID)?;
         let id = hex::encode(Sha256::digest(json.as_bytes()));
-        let digest = remote.events[0].data["digest"].as_str();
         tx.execute(
             "INSERT INTO reports
             (id, imported_at, utc, model, scope, complete, attempts, version, artifact, suite)

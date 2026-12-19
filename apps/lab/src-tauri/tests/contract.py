@@ -65,7 +65,9 @@ def fixture(config, settings, emit, stop):
 if __name__ == "__main__":
     agent = Agent(":memory:", Config("c" * 40, DIGEST, MODEL), runner=fixture)
     # Exercise the actual authenticated manager routes without touching a checkout.
-    development = Development(agent, lambda target: development.publish("ready", target))
+    development = Development(
+        agent, lambda target, attempt: development.publish("ready", target, attempt)
+    )
     server = Server(agent, port=0)
     print(server.server_port, agent.begin_pair(), flush=True)
     server.serve_forever()

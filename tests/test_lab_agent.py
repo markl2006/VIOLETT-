@@ -405,6 +405,20 @@ class AgentTests(unittest.TestCase):
             ):
                 updated.start(request("4" * 32, suite="qualification"))
 
+    def test_missing_latest_diagnostic_proof_cannot_fall_back_to_older_run(self):
+        for name in (ID, "2" * 32):
+            self.api("runs", request(name))
+            self.wait()
+        headers = {"X-Violett-Landscape": "1"}
+        self.assertTrue(self.api("health", **headers)["landscape"]["ready"])
+        # Simulate a damaged newest event in this test's disposable journal only.
+        with self.agent.db:
+            self.agent.db.execute("DELETE FROM events WHERE run=? AND seq=1", ("2" * 32,))
+        self.assertFalse(self.api("health", **headers)["landscape"]["ready"])
+        for suite in ("qualification", "ifeval", "mmlu_pro"):
+            blocked = self.api("runs", request("3" * 32, suite=suite), 409)
+            self.assertEqual(blocked["error"], "diagnostic_required")
+
     def test_paging_malformed_event_limit_and_private_exception_redaction(self):
         def many(config, settings, emit, stop):
             for count in range(160):

@@ -241,7 +241,7 @@ pub struct Progress {
     removed: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Expected {
     pub commit: String,
@@ -295,7 +295,11 @@ impl Link {
         let mut request = match body {
             // Existing v1 agents ignore the opt-in header and keep the original
             // three-suite health response. Only v1 Landscape advertises presets.
-            None if path == "/health" => self.client.get(url).header("X-Violett-Landscape", "1"),
+            None if path == "/health" => self
+                .client
+                .get(url)
+                .header("X-Violett-Landscape", "1")
+                .header("X-Violett-Report", "1"),
             None => self.client.get(url),
             Some(v) => self.client.post(url).json(&v),
         };
@@ -319,6 +323,9 @@ impl Link {
             }
             409 => {
                 if let Ok(detail) = serde_json::from_reader::<_, Value>(response.take(1024)) {
+                    if detail["error"] == "revision_mismatch" {
+                        return Err("The Windows revision or model changed. Start a new report.");
+                    }
                     if detail["error"] == "diagnostic_required" {
                         return Err(
                             "Run a successful diagnostic for this revision and model first.",
@@ -364,12 +371,15 @@ impl Link {
         Ok(h)
     }
 
-    fn submit(&self, id: &str, settings: &Settings) -> Result<Run> {
+    fn submit(&self, id: &str, settings: &Settings, expected: Option<&Expected>) -> Result<Run> {
         if !hex_id(id, 32) || !settings.valid() {
             return Err("Select approved benchmark settings.");
         }
-        let response: Accepted =
-            self.request("/runs", Some(json!({"id":id,"settings":settings})), LIMIT)?;
+        let mut body = json!({"id":id,"settings":settings});
+        if let Some(pin) = expected {
+            body["expected"] = json!(pin);
+        }
+        let response: Accepted = self.request("/runs", Some(body), LIMIT)?;
         if response.v != 1
             || response.run.id != id
             || &response.run.settings != settings
@@ -402,7 +412,13 @@ impl Link {
         }
         let mut bytes = [0u8; 16];
         getrandom::fill(&mut bytes).map_err(|_| "Could not create a run ID.")?;
-        let run = self.submit(&hex::encode(bytes), &settings)?;
+        // The versioned Agent also enforces this pin under its scheduler lock.
+        // A legacy manual Agent accepts only id and settings.
+        let run = self.submit(
+            &hex::encode(bytes),
+            &settings,
+            expected.filter(|_| health.report_v == Some(1)),
+        )?;
         if run.commit != health.commit {
             return Err("The Windows revision changed while starting. Check the live run.");
         }

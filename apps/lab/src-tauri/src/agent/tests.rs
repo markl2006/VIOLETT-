@@ -355,7 +355,9 @@ fn verify_landscape_history(db: &Archive, loaded: &Value, settings: &Settings) {
     assert_eq!(r["rows"][0]["error"], "output_limit");
     assert_eq!(r["rows"][0]["calls"][0]["completed"], false);
     let events = remote["events"].as_array().unwrap();
-    assert!(events.len() > 128); // force at least two event pages
+    if settings.repeats == 2 {
+        assert!(events.len() > 128);
+    } // force at least two event pages
     let terminal = &events.last().unwrap()["data"];
     assert_eq!(terminal["execution_status"], "completed");
     assert_eq!(terminal["outcomes"]["runtime_failures"], 1);
@@ -426,11 +428,12 @@ fn private_agent_contract() {
     {
         let db = Archive::open(dir.path()).unwrap();
         let initial = link.idle_checkout(&db).unwrap();
-        link.update_checkout(&initial.commit).unwrap();
-        link.verify_checkout(&initial.commit, &initial.digest)
-            .unwrap();
+        let attempt = "d".repeat(32);
+        link.update_checkout(&initial.commit, &attempt).unwrap();
+        link.confirm_attempt(&initial.commit, &attempt).unwrap();
+        assert!(link.confirm_attempt(&"b".repeat(40), &attempt).is_err());
         assert!(link
-            .verify_checkout(&"b".repeat(40), &initial.digest)
+            .confirm_attempt(&initial.commit, &"a".repeat(32))
             .is_err());
         let wrong = Expected {
             commit: initial.commit,
@@ -442,28 +445,51 @@ fn private_agent_contract() {
         let config = settings(Suite::Ifeval);
         assert!(!link.health().unwrap().allows(&config));
         assert!(link.start(config.clone(), &db, None).is_err());
-        assert!(link.submit(&"a".repeat(32), &config).is_err());
+        assert!(link.submit(&"a".repeat(32), &config, None).is_err());
         assert!(link.health().unwrap().latest.is_none());
     }
+    let health = link.health().unwrap();
+    assert_eq!(health.report_v, Some(1));
+    let expected = Expected {
+        commit: health.commit,
+        digest: health.digest,
+    };
+    let wrong = Expected {
+        commit: expected.commit.clone(),
+        digest: "0".repeat(64),
+    };
+    assert!(link
+        .submit(
+            &"e".repeat(32),
+            &settings(Suite::Compatibility),
+            Some(&wrong)
+        )
+        .is_err());
+    assert!(link.health().unwrap().latest.is_none());
     let mut count = 0;
     let mut group = None;
-    for (suite, conf) in [
-        (Suite::Compatibility, "baseline"),
-        (Suite::Diagnostic, "baseline"),
-        (Suite::Qualification, "baseline"),
-        (Suite::Qualification, "heldout"),
-        (Suite::Ifeval, "baseline"),
-        (Suite::MmluPro, "baseline"),
+    for (suite, conf, repeats) in [
+        (Suite::Compatibility, "baseline", 1),
+        (Suite::Diagnostic, "baseline", 1),
+        (Suite::Qualification, "baseline", 1),
+        (Suite::Qualification, "heldout", 1),
+        (Suite::Ifeval, "baseline", 1),
+        (Suite::MmluPro, "baseline", 1),
+        (Suite::Ifeval, "baseline", 2),
+        (Suite::MmluPro, "baseline", 2),
     ] {
         let mut config = settings(suite);
         config.configuration = conf.into();
         if suite.landscape() {
-            config.repeats = 2;
+            config.repeats = repeats;
             assert!(link.health().unwrap().allows(&config));
         }
         let mut db = Archive::open(dir.path()).unwrap();
-        let start = link.start(config.clone(), &db, None).unwrap();
-        assert_eq!(link.submit(&start.id, &config).unwrap().id, start.id);
+        let start = link.start(config.clone(), &db, Some(&expected)).unwrap();
+        assert_eq!(
+            link.submit(&start.id, &config, Some(&expected)).unwrap().id,
+            start.id
+        );
         let mut after = 0;
         let mut restarted = false;
         let mut saved = None;
@@ -489,15 +515,23 @@ fn private_agent_contract() {
         let db = Archive::open(dir.path()).unwrap();
         let id = saved.unwrap();
         let batch = group.get_or_insert_with(|| id.clone());
-        db.group_run(&id, batch).unwrap();
-        db.group_run(&id, batch).unwrap();
-        assert!(db.group_run(&id, &"0".repeat(64)).is_err());
+        if repeats == 1 {
+            db.group_run(&id, batch).unwrap();
+            db.group_run(&id, batch).unwrap();
+            assert!(db.group_run(&id, &"0".repeat(64)).is_err());
+        } else {
+            assert!(db.group_run(&id, batch).is_err());
+        }
         let entries = serde_json::to_value(db.list().unwrap()).unwrap();
         assert!(entries
             .as_array()
             .unwrap()
             .iter()
-            .all(|e| e["batch"] == *batch));
+            .all(|e| if e["repeats"] == 1 {
+                e["batch"] == *batch && e["digest"] == expected.digest
+            } else {
+                e["batch"].is_null()
+            }));
         let loaded = serde_json::to_value(db.load(&id).unwrap()).unwrap();
         assert_eq!(loaded["remote"]["run"]["id"], start.id);
         assert_eq!(loaded["report"].is_object(), suite == Suite::Qualification);
@@ -535,7 +569,12 @@ fn private_agent_contract() {
                 assert!(replay.archived.is_none());
             }
             assert_eq!(serde_json::to_value(db.load(&id).unwrap()).unwrap(), loaded);
-            assert_eq!(link.submit(&start.id, &config).unwrap().status, "succeeded");
+            assert_eq!(
+                link.submit(&start.id, &config, Some(&expected))
+                    .unwrap()
+                    .status,
+                "succeeded"
+            );
             // No header: a Phase B client must not receive a new enum or field.
             let legacy: Health = link
                 .client

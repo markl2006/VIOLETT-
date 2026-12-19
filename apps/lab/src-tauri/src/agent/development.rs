@@ -1,6 +1,9 @@
-//! The development manager shares the existing private, authenticated v1 transport.
+//! Managed updates share the existing private, authenticated v1 transport.
 use super::*;
 use std::time::Instant;
+
+const UPGRADE: &str =
+    "The Windows manager or Agent is incompatible. Run Windows maintenance before updating.";
 
 #[derive(Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -14,8 +17,12 @@ enum Phase {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Development {
+struct Development {
     v: u8,
+    protocol: u8,
+    manager: u8,
+    agent: u8,
+    attempt: Option<String>,
     commit: String,
     target: Option<String>,
     phase: Phase,
@@ -23,28 +30,34 @@ pub struct Development {
 }
 
 impl Development {
-    fn valid(&self) -> bool {
-        self.v == 1
-            && hex_id(&self.commit, 40)
-            && self.target.as_ref().is_none_or(|s| hex_id(s, 40))
-            && self.error.as_ref().is_none_or(|s| {
-                !s.is_empty()
-                    && s.len() <= 160
-                    && s.bytes().all(|b| b.is_ascii_graphic() || b == b' ')
-            })
-            && match self.phase {
-                Phase::Idle => self.target.is_none() && self.error.is_none(),
-                Phase::Staging | Phase::Restarting => self.target.is_some() && self.error.is_none(),
-                Phase::Ready => self.target.as_ref() == Some(&self.commit) && self.error.is_none(),
-                Phase::Failed => self.error.is_some(),
+    fn validate(&self) -> Result<()> {
+        if (self.protocol, self.manager, self.agent) != (1, 1, 1) {
+            return Err(UPGRADE);
+        }
+        let identified = self.attempt.as_ref().is_some_and(|s| hex_id(s, 32))
+            && self.target.as_ref().is_some_and(|s| hex_id(s, 40));
+        if self.v != 1
+            || !hex_id(&self.commit, 40)
+            || (self.phase == Phase::Failed) != self.error.is_some()
+            || self.error.as_ref().is_some_and(|s| !crate::report::code(s))
+            || !match self.phase {
+                Phase::Idle => self.target.is_none() && self.attempt.is_none(),
+                Phase::Staging | Phase::Restarting | Phase::Failed => identified,
+                Phase::Ready => identified && self.target.as_ref() == Some(&self.commit),
             }
+        {
+            return Err(INVALID);
+        }
+        Ok(())
     }
 
-    fn done(&self, target: &str) -> std::result::Result<bool, String> {
-        if self.target.as_deref() != Some(target) {
-            return Err("Windows reported a different target. Check the manager on the PC.".into());
-        }
+    fn done(&self, target: &str, attempt: &str) -> std::result::Result<bool, String> {
+        self.validate()?;
         match self.phase {
+            Phase::Idle => Err("Windows has no active deployment record. Review both revisions.".into()),
+            _ if self.target.as_deref() != Some(target) || self.attempt.as_deref() != Some(attempt) => {
+                Err("Windows did not confirm this deployment ID and target. Check the manager on the PC.".into())
+            }
             Phase::Failed => Err(format!(
                 "Windows could not activate {target}. {}. Check the development manager.",
                 self.error
@@ -52,9 +65,8 @@ impl Development {
                     .unwrap_or("Unknown error")
                     .replace('_', " ")
             )),
-            Phase::Ready if self.commit == target => Ok(true),
+            Phase::Ready => Ok(true),
             Phase::Staging | Phase::Restarting => Ok(false),
-            _ => Err("Windows did not verify the requested commit.".into()),
         }
     }
 }
@@ -64,14 +76,19 @@ impl Development {
 struct AcceptedCommit {
     v: u8,
     commit: String,
+    attempt: String,
 }
 
 impl Link {
     fn development(&self) -> Result<Development> {
-        let state: Development = self.request("/development", None, 2048)?;
-        if !state.valid() {
-            return Err(INVALID);
-        }
+        let state: Development = self.request("/development", None, 2048).map_err(|e| {
+            if e == INVALID {
+                UPGRADE
+            } else {
+                e
+            }
+        })?;
+        state.validate()?;
         Ok(state)
     }
 
@@ -93,27 +110,27 @@ impl Link {
         Ok(health)
     }
 
-    pub fn verify_checkout(&self, target: &str, digest: &str) -> Result<()> {
-        let current = self.development()?;
-        let health = self.health()?;
-        if current.commit != target
-            || health.commit != target
-            || health.digest != digest
-            || !matches!(current.phase, Phase::Ready | Phase::Idle)
-        {
+    pub fn confirm_attempt(&self, target: &str, attempt: &str) -> std::result::Result<(), String> {
+        if !self.development()?.done(target, attempt)? {
             return Err(
-                "Windows health did not confirm the requested revision and original model.",
+                "Windows is still changing checkouts. Wait for the manager to finish.".into(),
             );
         }
         Ok(())
     }
 
-    pub fn update_checkout(&self, target: &str) -> std::result::Result<(), String> {
-        let response: Result<AcceptedCommit> =
-            self.request("/development/update", Some(json!({"commit":target})), 1024);
+    pub fn update_checkout(&self, target: &str, attempt: &str) -> std::result::Result<(), String> {
+        if !hex_id(target, 40) || !hex_id(attempt, 32) {
+            return Err(INVALID.into());
+        }
+        let response: Result<AcceptedCommit> = self.request(
+            "/development/update",
+            Some(json!({"commit":target,"attempt":attempt})),
+            1024,
+        );
         // A restart can interrupt the acknowledgment. Read status, never replay the POST.
         match response {
-            Ok(a) if a.v == 1 && a.commit == target => (),
+            Ok(a) if a.v == 1 && a.commit == target && a.attempt == attempt => (),
             Ok(_) => return Err(INVALID.into()),
             Err(OFFLINE) => (),
             Err(e) => return Err(e.into()),
@@ -122,7 +139,7 @@ impl Link {
         loop {
             match self.development() {
                 Ok(state) => {
-                    if state.done(target)? {
+                    if state.done(target, attempt)? {
                         return Ok(());
                     }
                 }
@@ -140,27 +157,37 @@ impl Link {
 #[cfg(test)]
 mod tests {
     use super::*;
-
     #[test]
-    fn only_matching_ready_state_completes_an_update() {
+    fn only_compatible_matching_ready_state_completes_the_same_attempt() {
         let target = "a".repeat(40);
+        let id = "c".repeat(32);
         let mut s = Development {
             v: 1,
+            protocol: 1,
+            agent: 1,
+            manager: 1,
+            attempt: Some(id.clone()),
             commit: "b".repeat(40),
             target: Some(target.clone()),
             phase: Phase::Staging,
             error: None,
         };
-        assert!(s.valid() && !s.done(&target).unwrap());
-        assert!(s.done(&s.commit).is_err());
+        assert!(!s.done(&target, &id).unwrap());
+        assert!(s.done(&s.commit, &id).is_err());
         s.phase = Phase::Ready;
-        assert!(!s.valid() && s.done(&target).is_err());
+        assert!(s.done(&target, &id).is_err());
         s.commit = target.clone();
-        assert!(s.valid() && s.done(&target).unwrap());
+        assert!(s.done(&target, &id).unwrap());
+        assert!(s.done(&target, &"d".repeat(32)).is_err());
+        for (protocol, manager, agent) in [(0, 1, 1), (1, 2, 1), (1, 1, 2)] {
+            (s.protocol, s.manager, s.agent) = (protocol, manager, agent);
+            assert_eq!(s.done(&target, &id).unwrap_err(), UPGRADE);
+        }
+        (s.protocol, s.manager, s.agent) = (1, 1, 1);
         s.phase = Phase::Failed;
         s.error = Some("main_changed".into());
-        assert!(s.valid() && s.done(&target).unwrap_err().contains("main changed"));
+        assert!(s.done(&target, &id).unwrap_err().contains("main changed"));
         s.target = Some("origin/main".into());
-        assert!(!s.valid());
+        assert!(s.validate().is_err());
     }
 }

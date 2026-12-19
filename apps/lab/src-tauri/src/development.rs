@@ -1,15 +1,15 @@
 //! Update only the dedicated development pair. The webview cannot select a
 //! checkout, path, executable, peer, ref or command line.
+mod journal;
 use crate::{agent::Link, archive::Archive, github, protocol::hex_id};
+use journal::{Attempt, Phase};
 use rfd::{MessageButtons, MessageDialog, MessageDialogResult};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
-    os::unix::{
-        fs::{MetadataExt, OpenOptionsExt},
-        process::CommandExt,
-    },
+    os::unix::{fs::MetadataExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{self, Command, Stdio},
     sync::Mutex,
@@ -20,7 +20,9 @@ use tauri::{ipc::Channel, AppHandle, Manager};
 
 const COMMIT: &str = env!("LAB_COMMIT");
 const HELPER: &str = "lab_mac_helper.py";
-const PENDING: &str = "pending-check";
+const MAINTENANCE: &str =
+    "The Mac helper and Lab are incompatible. Run Mac maintenance from reviewed main.";
+const RETRY: &str = "Keep both installations. Reconnect the manager, review the revisions, then choose Update Everything again.";
 const SETUP: &str = "Open the dedicated app in ~/VIOLETT-Lab-Dev. See the one-time Mac setup in docs/lab/development-macos.md.";
 const STORAGE: &str = "Check the Mac development folder, permissions and available space.";
 static OPERATION: Mutex<()> = Mutex::new(());
@@ -40,15 +42,38 @@ pub fn exclusive<T, E: From<&'static str>>(
 pub struct Outcome {
     status: &'static str,
     message: String,
+    attempt: Option<Attempt>,
+    windows: Option<String>,
 }
 
 impl Outcome {
-    fn success(target: &str) -> Self {
+    fn new(status: &'static str, message: String) -> Self {
         Self {
-            status: "success",
-            message: format!("Mac Lab and the paired Windows Agent verified at {target}."),
+            status,
+            message,
+            attempt: None,
+            windows: None,
         }
     }
+
+    fn stopped(attempt: &Attempt, mac: &str, windows: Option<String>, reason: String) -> Self {
+        let status = match &windows {
+            None => "unverified",
+            Some(pc) if (pc == &attempt.target) != (mac == attempt.target) => "partial",
+            _ => "failure",
+        };
+        Self {
+            status,
+            message: format!("{reason} {RETRY}"),
+            attempt: Some(attempt.clone()),
+            windows,
+        }
+    }
+}
+
+fn owner() -> u32 {
+    // SAFETY: geteuid takes no arguments and has no failure mode.
+    unsafe { libc::geteuid() }
 }
 
 #[derive(Deserialize)]
@@ -65,6 +90,10 @@ fn root() -> Option<PathBuf> {
     let tool = root.join(HELPER).symlink_metadata().ok()?;
     if root.canonicalize().ok()? != root
         || !dir.is_dir()
+        || dir.uid() != owner()
+        || dir.uid() == 0
+        || exe.canonicalize().ok()? != exe
+        || tool.nlink() != 1
         || dir.mode() & 0o777 != 0o700
         || !tool.is_file()
         || tool.uid() != dir.uid()
@@ -78,27 +107,17 @@ fn root() -> Option<PathBuf> {
 }
 
 fn read_state(root: &Path) -> Result<State> {
-    let file = fs::File::open(root.join("state.json")).map_err(|_| STORAGE)?;
-    serde_json::from_reader(file.take(2048)).map_err(|_| STORAGE.into())
-}
-
-fn write_marker(root: &Path, name: &str, value: &str) -> Result<()> {
-    let tmp = root.join(format!(".{name}-{}", process::id()));
-    let write = || -> std::io::Result<()> {
-        let mut file = fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
-            .open(&tmp)?;
-        file.write_all(value.as_bytes())?;
-        file.sync_all()?;
-        fs::rename(&tmp, root.join(name))
-    };
-    write().map_err(|_| STORAGE.into())
+    let raw = journal::read(root, "state.json")?.ok_or(STORAGE)?;
+    let state: State = serde_json::from_str(&raw).map_err(|_| STORAGE)?;
+    if !hex_id(&state.target, 40) {
+        return Err(STORAGE.into());
+    }
+    Ok(state)
 }
 
 fn helper(root: &Path) -> Command {
-    let mut cmd = Command::new(root.join(HELPER));
+    let mut cmd = Command::new("/usr/bin/python3");
+    cmd.args(["-I", "-B"]).arg(root.join(HELPER));
     cmd.current_dir(root)
         .stdin(Stdio::null())
         .env_clear()
@@ -107,7 +126,34 @@ fn helper(root: &Path) -> Command {
     cmd
 }
 
+fn compatible(manifest: &[u8]) -> bool {
+    let expected = serde_json::json!({"protocol":1,"mac_helper":1,"manager":1,"agent":1,"lab":1});
+    serde_json::from_slice::<serde_json::Value>(manifest).is_ok_and(|v| v == expected)
+}
+
+fn check_helper(root: &Path) -> Result<()> {
+    // A local receipt detects a damaged or interrupted replacement. The approved
+    // source, private account and its build tools remain the trust boundary.
+    let contents = journal::read_bounded(root, HELPER, 128 * 1024)?.ok_or(MAINTENANCE)?;
+    let receipt = journal::read(root, "helper.sha256")?.ok_or(MAINTENANCE)?;
+    if hex::encode(Sha256::digest(contents.as_bytes())) != receipt {
+        return Err(MAINTENANCE.into());
+    }
+    let reply = helper(root)
+        .arg("version")
+        .output()
+        .map_err(|_| MAINTENANCE)?;
+    if !reply.status.success()
+        || !compatible(&reply.stdout)
+        || !compatible(include_bytes!("../../../../lab-development.json"))
+    {
+        return Err(MAINTENANCE.into());
+    }
+    Ok(())
+}
+
 fn stage(root: &Path, target: &str) -> Result<()> {
+    check_helper(root)?;
     let output = helper(root)
         .args(["stage", target])
         .output()
@@ -129,6 +175,7 @@ fn stage(root: &Path, target: &str) -> Result<()> {
 }
 
 fn handoff(root: &Path, target: &str) -> Result<()> {
+    check_helper(root)?;
     let mut child = helper(root)
         .args(["switch", target, &process::id().to_string()])
         .process_group(0)
@@ -136,15 +183,25 @@ fn handoff(root: &Path, target: &str) -> Result<()> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| SETUP)?;
-    let mut line = String::new();
-    let read = BufReader::new(child.stdout.take().unwrap().take(512)).read_line(&mut line);
-    if read.is_ok() && line.trim() == "READY" {
+    let (send, receive) = std::sync::mpsc::channel();
+    let pipe = child.stdout.take().unwrap();
+    let reader = thread::Builder::new().spawn(move || {
+        let mut line = String::new();
+        if BufReader::new(pipe.take(512)).read_line(&mut line).is_ok() {
+            let _ = send.send(line);
+        }
+    });
+    if reader.is_ok()
+        && receive
+            .recv_timeout(Duration::from_secs(30))
+            .is_ok_and(|line| line.trim() == "READY")
+    {
         // The helper waits for this PID to disappear before touching the active bundle.
         return Ok(());
     }
     let _ = child.kill();
     let _ = child.wait();
-    Err("The Mac helper declined the restart. Windows is updated. Quit extra copies of Lab and retry.".into())
+    Err("The Mac helper declined the restart. Quit extra copies of Lab before retrying.".into())
 }
 
 fn confirm(target: &str, windows: &str) -> bool {
@@ -160,8 +217,100 @@ fn confirm(target: &str, windows: &str) -> bool {
         == MessageDialogResult::Custom("Update development copies".into())
 }
 
+// A matching commit without a matching manager acknowledgment, model and
+// authenticated Agent is insufficient (including after an ambiguous POST).
+fn verified_pc(pc: &Link, attempt: &Attempt) -> Result<()> {
+    pc.confirm_attempt(&attempt.target, &attempt.id)?;
+    let health = pc.health()?;
+    if health.commit != attempt.target
+        || health.digest != attempt.digest
+        || health.model != attempt.model
+    {
+        return Err("The running Windows revision or model differs from the approval.".into());
+    }
+    Ok(())
+}
+
+fn finish(
+    root: &Path,
+    mac: &str,
+    attempt: &mut Attempt,
+    verify: impl FnOnce(&Attempt) -> Result<()>,
+) -> Result<Outcome> {
+    if attempt.phase == Phase::Preparing {
+        return Err("Staging stopped before the Windows update request.".into());
+    }
+    if mac != attempt.target || !matches!(attempt.phase, Phase::Windows | Phase::Mac) {
+        return Err("Mac activation was interrupted or restored to its previous revision.".into());
+    }
+    verify(attempt)?;
+    attempt.advance(root, Phase::Verified)?;
+    Ok(Outcome {
+        status: "success",
+        message: format!(
+            "Mac Lab and the paired Windows Agent verified at {}.",
+            attempt.target
+        ),
+        windows: Some(attempt.target.clone()),
+        attempt: Some(attempt.clone()),
+    })
+}
+
+fn deploy(
+    root: &Path,
+    db: &Archive,
+    pc: &Link,
+    attempt: &mut Attempt,
+    tell: impl Fn(&str),
+) -> Result<Outcome> {
+    if attempt.target != COMMIT {
+        tell("Building Mac Lab from locked dependencies");
+        stage(root, &attempt.target)?;
+    }
+    // Recheck after staging. Nothing on the PC changes until this record is durable.
+    check_helper(root)?;
+    if github::approved_head()? != attempt.target {
+        return Err("GitHub main moved. Review the new target and retry.".into());
+    }
+    let current = pc.idle_checkout(db)?;
+    if current.commit != attempt.previous_windows
+        || current.digest != attempt.digest
+        || current.model != attempt.model
+    {
+        return Err("The Windows checkout or model changed during staging.".into());
+    }
+    attempt.advance(root, Phase::Windows)?;
+    tell(if current.commit == attempt.target {
+        "Checking the current Windows development checkout"
+    } else {
+        "Staging and restarting the Windows development Agent"
+    });
+    pc.update_checkout(&attempt.target, &attempt.id)?;
+    tell("Verifying the paired Windows Agent");
+    if attempt.target == COMMIT {
+        return finish(root, COMMIT, attempt, |pin| verified_pc(pc, pin));
+    }
+    verified_pc(pc, attempt)?;
+    attempt.advance(root, Phase::Mac)?;
+    tell("Windows verified. Restarting Mac Lab");
+    handoff(root, &attempt.target)?;
+    Ok(Outcome::new(
+        "restarting",
+        "Waiting for the new Mac app.".into(),
+    ))
+}
+
 fn update(app: &AppHandle, progress: Channel<String>) -> Result<Outcome> {
     let root = root().ok_or(SETUP)?;
+    let _lock = journal::lock(&root)?;
+    if journal::read(&root, "maintenance-pending.json")?.is_some() {
+        return Err("Mac helper maintenance was interrupted. Quit Lab and follow recover-helper in the Mac guide.".into());
+    }
+    check_helper(&root)?;
+    if read_state(&root)?.phase == "restarting" {
+        return Err("A Mac restart is incomplete. Follow Mac recovery before updating.".into());
+    }
+    Attempt::latest(&root)?; // Preserve an unreadable recovery record for inspection.
     let db = Archive::open(&app.path().app_data_dir().map_err(|_| STORAGE)?)?;
     let target = github::approved_head()?;
     let tell = |step: &str| {
@@ -171,48 +320,33 @@ fn update(app: &AppHandle, progress: Channel<String>) -> Result<Outcome> {
     let pc = Link::paired()?;
     let prior = pc.idle_checkout(&db)?;
     if !confirm(&target, &prior.commit) {
-        return Ok(Outcome {
-            status: "cancelled",
-            message: "Cancelled before making changes.".into(),
-        });
+        return Ok(Outcome::new(
+            "cancelled",
+            "Cancelled before making changes.".into(),
+        ));
     }
-    if target != COMMIT {
-        tell("Building Mac Lab from locked dependencies");
-        stage(&root, &target)?;
+    let mut attempt = Attempt::begin(
+        &root,
+        COMMIT,
+        &prior.commit,
+        &target,
+        &prior.model,
+        &prior.digest,
+    )?;
+    match deploy(&root, &db, &pc, &mut attempt, tell) {
+        Ok(outcome) => {
+            if outcome.status == "restarting" {
+                app.exit(0);
+            }
+            Ok(outcome)
+        }
+        Err(reason) => Ok(Outcome::stopped(
+            &attempt,
+            COMMIT,
+            pc.health().ok().map(|h| h.commit),
+            reason,
+        )),
     }
-    // The Mac build can take minutes. Check both the approved head and the
-    // paired journal again just before asking the manager to change anything.
-    if github::approved_head()? != target {
-        return Err("GitHub main moved. Review the new target and retry.".into());
-    }
-    let current = pc.idle_checkout(&db)?;
-    if current.commit != prior.commit || current.digest != prior.digest {
-        return Err("The Windows checkout or model changed. Review it before retrying.".into());
-    }
-    tell(if current.commit == target {
-        "Checking the current Windows development checkout"
-    } else {
-        "Staging and restarting the Windows development Agent"
-    });
-    pc.update_checkout(&target)?;
-    tell("Verifying the paired Windows Agent");
-    pc.verify_checkout(&target, &prior.digest)?;
-    if target == COMMIT {
-        let _ = fs::remove_file(root.join(PENDING));
-        return Ok(Outcome::success(&target));
-    }
-    // Only these public provenance fields survive the app restart.
-    write_marker(&root, PENDING, &format!("{target} {}", prior.digest))?;
-    tell("Windows verified. Restarting Mac Lab");
-    if let Err(error) = handoff(&root, &target) {
-        let _ = fs::remove_file(root.join(PENDING));
-        return Err(error);
-    }
-    app.exit(0);
-    Ok(Outcome {
-        status: "restarting",
-        message: "Waiting for the new Mac app.".into(),
-    })
 }
 
 #[tauri::command]
@@ -229,61 +363,108 @@ pub struct Startup {
     outcome: Option<Outcome>,
 }
 
-fn resume(
-    root: &Path,
-    commit: &str,
-    verify: impl FnOnce(&str, &str) -> crate::Result<()>,
-) -> Result<Option<Outcome>> {
-    let mut state = read_state(root)?;
-    if state.phase == "restarting" && state.target == commit {
-        write_marker(root, "healthy", &format!("{commit} {}\n", process::id()))?;
+fn acknowledge(root: &Path, commit: &str, state: &State) -> Result<bool> {
+    if state.phase != "restarting" || state.target != commit {
+        return Ok(false);
     }
-    let marker = root.join(PENDING);
-    let pending = match fs::read_to_string(&marker) {
-        Ok(pending) => pending,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(_) => return Err(STORAGE.into()),
-    };
-    let (target, digest) = pending
-        .split_once(' ')
-        .filter(|(sha, d)| hex_id(sha, 40) && hex_id(d, 64))
-        .ok_or(STORAGE)?;
-    for _ in 0..50 {
-        if state.phase != "restarting" {
-            break;
-        }
-        thread::sleep(Duration::from_millis(200));
-        state = read_state(root)?;
-    }
-    if target != commit || state.target != target || state.phase != "ready" {
-        if state.phase == "failed" {
-            let _ = fs::remove_file(marker);
-        }
-        return Err(state.error.unwrap_or_else(|| "Mac activation was interrupted. Verify the Windows revision and run the Mac recovery steps.".into()));
-    }
-    verify(target, digest)?;
-    fs::remove_file(marker).map_err(|_| STORAGE)?;
-    Ok(Some(Outcome::success(target)))
+    journal::write(root, "healthy", &format!("{commit} {}\n", process::id()))?;
+    Ok(true)
 }
 
-// Called after the UI mounts and the local archive can be opened. Ordinary
-// manual builds neither run a helper nor access its private state.
+fn reconcile(
+    root: &Path,
+    mac: &str,
+    state: &State,
+    mut attempt: Attempt,
+    inspect: impl FnOnce(&Attempt) -> (Option<String>, Result<()>),
+) -> Outcome {
+    let (windows, check) = inspect(&attempt);
+    let result = finish(root, mac, &mut attempt, |_| {
+        if state.phase != "ready" || state.target != mac {
+            return Err(
+                "The Mac helper did not confirm activation. Check the Mac recovery guide.".into(),
+            );
+        }
+        if windows.as_deref() != Some(mac) {
+            return Err("The Windows revision is different or unavailable.".into());
+        }
+        check
+    });
+    result.unwrap_or_else(|reason| {
+        let detail = state
+            .error
+            .as_ref()
+            .filter(|_| state.target == attempt.target)
+            .cloned()
+            .unwrap_or(reason);
+        Outcome::stopped(&attempt, mac, windows, detail)
+    })
+}
+
+// A restart may have replaced only one host. Observe and report the exact
+// outcome. Never replay a POST, switch a bundle or initiate a rollback here.
+fn resume(root: &Path) -> Result<Option<Outcome>> {
+    check_helper(root)?;
+    let mut state = read_state(root)?;
+    if acknowledge(root, COMMIT, &state)? {
+        for _ in 0..50 {
+            thread::sleep(Duration::from_millis(200));
+            state = read_state(root)?;
+            if state.phase != "restarting" {
+                break;
+            }
+        }
+    }
+    // Offline maintenance starts its new app while holding this lock. Let
+    // the controller commit the verified replacement before reconciling.
+    for _ in 0..20 {
+        if journal::read(root, "maintenance-pending.json")?.is_none() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    if journal::read(root, "maintenance-pending.json")?.is_some() {
+        return Err("Mac helper maintenance is incomplete. Quit Lab and follow recover-helper in the Mac guide.".into());
+    }
+    let _lock = journal::lock(root)?;
+    let Some(attempt) = Attempt::latest(root)? else {
+        return Ok(None);
+    };
+    if attempt.phase == Phase::Verified {
+        return Ok(None);
+    }
+    Ok(Some(reconcile(root, COMMIT, &state, attempt, |pin| {
+        let pc = match Link::paired() {
+            Err(reason) => return (None, Err(reason.into())),
+            Ok(pc) => pc,
+        };
+        let check = verified_pc(&pc, pin);
+        let revision = if check.is_ok() {
+            Some(pin.target.clone())
+        } else {
+            pc.health().ok().map(|h| h.commit)
+        };
+        (revision, check)
+    })))
+}
+
+// Called only after the UI mounts and the local archive can be opened.
 #[tauri::command]
 pub async fn development_startup(app: AppHandle) -> Result<Startup> {
     tauri::async_runtime::spawn_blocking(move || {
-        let dir = root();
-        let outcome = if let Some(root) = &dir {
-            Archive::open(&app.path().app_data_dir().map_err(|_| STORAGE)?)?;
-            resume(root, COMMIT, |target, digest| {
-                Link::paired()?.verify_checkout(target, digest)
-            })?
-        } else {
-            None
-        };
-        Ok(Startup {
-            commit: COMMIT,
-            managed: dir.is_some(),
-            outcome,
+        exclusive(|| {
+            let dir = root();
+            let outcome = if let Some(root) = &dir {
+                Archive::open(&app.path().app_data_dir().map_err(|_| STORAGE)?)?;
+                resume(root).unwrap_or_else(|e| Some(Outcome::new("failure", e)))
+            } else {
+                None
+            };
+            Ok(Startup {
+                commit: COMMIT,
+                managed: dir.is_some(),
+                outcome,
+            })
         })
     })
     .await
@@ -291,59 +472,4 @@ pub async fn development_startup(app: AppHandle) -> Result<Startup> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn state(dir: &Path, phase: &str, target: &str) {
-        let data = serde_json::json!({"phase":phase, "target":target, "error":null});
-        write_marker(dir, "state.json", &data.to_string()).unwrap();
-    }
-
-    #[test]
-    fn initial_install_acknowledges_only_the_matching_process_and_revision() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let sha = "a".repeat(40);
-        state(root, "restarting", &sha);
-        resume(root, &"b".repeat(40), |_, _| unreachable!()).unwrap();
-        assert!(!root.join("healthy").exists());
-        assert!(resume(root, &sha, |_, _| unreachable!()).unwrap().is_none());
-        assert_eq!(
-            fs::read_to_string(root.join("healthy")).unwrap(),
-            format!("{sha} {}\n", process::id())
-        );
-    }
-
-    #[test]
-    fn both_hosts_must_attest_before_reporting_success() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let sha = "a".repeat(40);
-        let digest = "d".repeat(64);
-        state(root, "ready", &sha);
-        write_marker(root, PENDING, &format!("{sha} {digest}")).unwrap();
-        assert!(resume(root, &"c".repeat(40), |_, _| unreachable!()).is_err());
-        assert!(resume(root, &sha, |_, _| Err("offline")).is_err());
-        assert!(root.join(PENDING).exists());
-        let result = resume(root, &sha, |target, model| {
-            assert_eq!(target, sha);
-            assert_eq!(model, digest);
-            Ok(())
-        })
-        .unwrap()
-        .unwrap();
-        assert_eq!(result.status, "success");
-        assert!(!root.join(PENDING).exists());
-    }
-
-    #[test]
-    fn rollback_cannot_report_success_or_replay_a_pending_update() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let target = "a".repeat(40);
-        state(root, "failed", &target);
-        write_marker(root, PENDING, &format!("{target} {}", "b".repeat(64))).unwrap();
-        assert!(resume(root, &"c".repeat(40), |_, _| unreachable!()).is_err());
-        assert!(!root.join(PENDING).exists());
-    }
-}
+mod tests;

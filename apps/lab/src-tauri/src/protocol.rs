@@ -15,7 +15,7 @@ pub fn hex_id(value: &str, len: usize) -> bool {
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
-fn approved(model: &str) -> bool {
+pub(crate) fn approved(model: &str) -> bool {
     matches!(model, "qwen3.5:9b" | "qwen3.5:9b-q4_K_M")
 }
 
@@ -144,6 +144,8 @@ struct Landscape {
 #[serde(deny_unknown_fields)]
 pub struct Health {
     v: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub report_v: Option<u8>,
     platform: String,
     python: String,
     cpu_pct: Option<f64>,
@@ -152,7 +154,7 @@ pub struct Health {
     ollama: Option<Ollama>,
     error: Option<String>,
     pub commit: String,
-    model: String,
+    pub model: String,
     pub digest: String,
     contexts: Vec<u32>,
     suites: Vec<Suite>,
@@ -172,6 +174,7 @@ impl Health {
 
     pub fn valid(&self) -> bool {
         self.v == 1
+            && self.report_v.is_none_or(|v| v == 1)
             && approved(&self.model)
             && self.landscape.as_ref().is_none_or(|l| l.v == 1)
             && [Suite::Ifeval, Suite::MmluPro]
@@ -306,11 +309,8 @@ impl Event {
                     && d["commit"] == run.commit
                     && serde_json::from_value::<Suite>(d["suite"].clone()).ok()
                         == Some(run.settings.suite)
-                    && if run.settings.suite == Suite::Compatibility {
-                        d["digest"].is_null()
-                    } else {
-                        d["digest"].as_str().is_some_and(|id| hex_id(id, 64))
-                    }
+                    && (d["digest"].as_str().is_some_and(|id| hex_id(id, 64))
+                        || (run.settings.suite == Suite::Compatibility && d["digest"].is_null()))
             }
             "run_completed" => {
                 run.terminal()

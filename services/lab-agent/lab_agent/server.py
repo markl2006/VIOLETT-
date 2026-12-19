@@ -50,6 +50,7 @@ class Handler(BaseHTTPRequestHandler):
             "Content-Length",
             "Content-Type",
             "X-Violett-Landscape",
+            "X-Violett-Report",
         ):
             require(len(self.headers.get_all(name, [])) <= 1)
         require(
@@ -85,7 +86,12 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/v1/development" and agent.development:
                 return agent.development.status()
             if self.path == "/v1/health":
-                return dict(agent.health(landscape=self.headers.get("X-Violett-Landscape") == "1"))
+                status: Row = dict(
+                    agent.health(landscape=self.headers.get("X-Violett-Landscape") == "1")
+                )
+                if self.headers.get("X-Violett-Report") == "1":
+                    status["report_v"] = 1
+                return status
             if match := re.fullmatch(r"/v1/runs/([0-9a-f]{32})/result", self.path):
                 return agent.result(match[1])
             if match := re.fullmatch(

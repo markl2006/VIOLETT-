@@ -1,14 +1,14 @@
-"""Per-user Windows development manager. Install a stable copy outside all checkouts."""
+"""Per-user Windows development manager. Only external, offline maintenance changes this file."""
 
 import argparse
 import ctypes
+import hashlib
 import http.client
 import json
 import os
 import queue
 import re
 import secrets
-import shutil
 import socket
 import subprocess
 import sys
@@ -20,6 +20,12 @@ from pathlib import Path
 ORIGIN = "https://github.com/markl2006/VIOLETT-.git"
 ADDRESS = ("127.0.0.1", 48731)
 AGENT = Path("services/lab-agent/agent.py")
+CONTROLLER = AGENT.with_name("manager.py")
+PYTHON = Path(".venv/Scripts/python.exe")
+CONTRACT = {"protocol": 1, "mac_helper": 1, "manager": 1, "agent": 1, "lab": 1}
+WIRE = {key: CONTRACT[key] for key in ("protocol", "manager", "agent")}
+# The one unversioned manager shipped by #21, normalized to LF. Only for offline migration.
+LEGACY = "585ab76b095659b14bbfd48625234c8af40095d1cb6ade4e90b938989efaab23"
 
 
 class Failure(Exception):
@@ -32,8 +38,32 @@ def commit(value):
     return value
 
 
-def environment():
-    # Ignore inherited Git overrides, credentials, Python search paths and uv redirects.
+def local(path):
+    """Reject symlinks, junctions and redirects, including any redirected ancestor."""
+    if path.is_symlink() or path.resolve() != path:
+        raise Failure("redirected_development_path")
+    return path
+
+
+def tool(name, tree):
+    # Do not let SearchPath pick git.exe or uv.exe from the current checkout.
+    blocked = tree.parent if tree.parent.name == "LabDevelopment" else tree
+    for item in os.environ.get("PATH", "").split(os.pathsep):
+        folder = Path(item.strip('"'))
+        if folder.is_absolute():
+            exe = (folder / name).resolve()
+            if (
+                exe.is_file()
+                and exe.parent != Path.cwd().resolve()
+                and not exe.is_relative_to(blocked)
+                and not exe.is_relative_to(Path(__file__).resolve().parent)
+            ):
+                return exe
+    raise Failure("missing_development_tools")
+
+
+def environment(*executables):
+    # Do not pass Git/uv overrides, proxies, Python search paths or personal credentials.
     allowed = {
         "SYSTEMROOT",
         "WINDIR",
@@ -52,30 +82,46 @@ def environment():
         "PATHEXT",
         "PROCESSOR_ARCHITECTURE",
         "NUMBER_OF_PROCESSORS",
-        "PATH",
     }
     env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
+    paths = [str(exe.parent) for exe in executables]
+    if "SYSTEMROOT" in env:
+        paths.append(str(Path(env["SYSTEMROOT"]) / "System32"))
     env.update(
+        PATH=os.pathsep.join(paths),
         GIT_CONFIG_NOSYSTEM="1",
         GIT_CONFIG_GLOBAL=os.devnull,
         GIT_TERMINAL_PROMPT="0",
         GIT_ALLOW_PROTOCOL="https",
         UV_PYTHON_DOWNLOADS="never",
+        NoDefaultCurrentDirectoryInExePath="1",
     )
     return env
 
 
-def command(tree, tool, *args, timeout=15, error="checkout_failed"):
-    exe = shutil.which(tool)
-    if not exe or not Path(exe).is_absolute() or Path(exe).resolve().is_relative_to(tree):
-        raise Failure("missing_development_tools")
+def command(tree, name, *args, timeout=15, error="checkout_failed"):
+    exe = tool(name, tree)
+    if name == "git.exe":
+        args = (
+            "--no-optional-locks",
+            "--no-replace-objects",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "http.followRedirects=false",
+            *args,
+        )
+    env = environment(exe)
+    env["GIT_CEILING_DIRECTORIES"] = str(tree.parent)
     try:
         return subprocess.check_output(
             [exe, *args],
             cwd=tree,
             stdin=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            env=environment(),
+            env=env,
             timeout=timeout,
         ).strip()
     except (subprocess.SubprocessError, OSError):
@@ -86,8 +132,6 @@ def check_main(root, target):
     ref = command(
         root,
         "git.exe",
-        "-c",
-        "http.followRedirects=false",
         "ls-remote",
         "--exit-code",
         ORIGIN,
@@ -101,20 +145,43 @@ def check_main(root, target):
 
 def checkout(root, build):
     name = build["directory"]
-    if not re.fullmatch("[0-9a-f]{16}", name) or (root / name).resolve() != root / name:
+    if not re.fullmatch("[0-9a-f]{16}", name):
         raise Failure("invalid_development_directory")
-    return root / name
+    return local(root / name)
+
+
+def compatible(tree):
+    def unique(items):
+        if len(items) != len(dict(items)):
+            raise Failure("incompatible_components")
+        return dict(items)
+
+    try:
+        data = json.loads(
+            local(tree / "lab-development.json").read_bytes(), object_pairs_hook=unique
+        )
+    except (ValueError, OSError):
+        raise Failure("incompatible_components") from None
+    if data != CONTRACT or any(type(v) is not int for v in data.values()):
+        raise Failure("incompatible_components")
+
+
+def clean(tree, target):
+    local(tree)
+    if (
+        not local(tree / ".git").is_dir()
+        or command(tree, "git.exe", "rev-parse", "--verify", "HEAD") != commit(target).encode()
+        or command(tree, "git.exe", "status", "--porcelain", "--untracked-files=all")
+        or not local(tree / AGENT).is_file()
+        or not local(tree / CONTROLLER).is_file()
+    ):
+        raise Failure("checkout_changed")
 
 
 def verify(root, build):
     tree = checkout(root, build)
-    if (
-        command(tree, "git.exe", "--no-replace-objects", "rev-parse", "--verify", "HEAD")
-        != commit(build["commit"]).encode()
-        or command(tree, "git.exe", "status", "--porcelain")
-        or not (tree / AGENT).is_file()
-    ):
-        raise Failure("checkout_changed")
+    clean(tree, build["commit"])
+    compatible(tree)
     return tree
 
 
@@ -125,12 +192,11 @@ def stage(root, target):
     command(
         tree,
         "git.exe",
-        "-c",
-        "http.followRedirects=false",
         "clone",
         "--depth=1",
         "--config",
         "core.autocrlf=false",
+        "--template=",
         "--single-branch",
         "--branch",
         "main",
@@ -141,11 +207,16 @@ def stage(root, target):
         timeout=150,
         error="github_unavailable",
     )
-    # Never execute a checkout fetched after main advanced past the confirmation.
+    # Do not run project/dependency code until the exact approved tree and components agree.
     if command(tree, "git.exe", "rev-parse", "refs/remotes/origin/main") != target.encode():
         raise Failure("main_changed")
+    entries = command(tree, "git.exe", "ls-tree", "-r", "-z", target)
+    if any(row.startswith((b"120000 ", b"160000 ")) for row in entries.split(b"\0")):
+        raise Failure("unsupported_checkout_link")
     command(tree, "git.exe", "switch", "--detach", target, timeout=30)
     verify(root, build)
+    if (tree / ".venv").exists():
+        raise Failure("unexpected_environment")
     command(
         tree,
         "uv.exe",
@@ -162,25 +233,48 @@ def stage(root, target):
     return build
 
 
-def save(root, active, pending=None):
-    # The only durable pointer changes after the candidate binds and passes its health check.
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=root, delete=False) as out:
-        json.dump({"active": active, "pending": pending}, out)
+def atomic(path, payload):
+    local(path)
+    with tempfile.NamedTemporaryFile("wb", dir=path.parent, delete=False) as out:
+        out.write(payload)
         out.flush()
         os.fsync(out.fileno())
-    Path(out.name).replace(root / "state.json")
+    Path(out.name).replace(path)
+
+
+def read(path):
+    return json.loads(local(path).read_bytes())
+
+
+def digest(source):
+    return hashlib.sha256(source.replace(b"\r\n", b"\n")).hexdigest()
+
+
+def save(root, active, deployment=None):
+    state = {
+        "active": active,
+        "deployment": deployment,
+        "controller": digest(Path(__file__).read_bytes()),
+    }
+    atomic(root / "state.json", json.dumps(state).encode())
+
+
+def versions(message, fields):
+    if any(type(message.get(key)) is not int or message[key] != WIRE[key] for key in fields):
+        raise Failure("incompatible_agent")
 
 
 class Child:
-    """Control only the process we started. Keep the listener stable across restarts."""
+    """The current manager retains the exclusive listener across Agent restarts."""
 
-    def __init__(self, root, build, listener):
+    def __init__(self, root, build, listener, deployment=None, *, probe=False):
         tree = verify(root, build)
+        python = local(tree / PYTHON)
         self.messages = queue.Queue()
         self.process = subprocess.Popen(
-            [tree / ".venv/Scripts/python.exe", "-I", "-B", "-u", tree / AGENT, "managed"],
+            [python, "-I", "-B", "-u", tree / AGENT, "managed", *(["--probe"] if probe else [])],
             cwd=tree,
-            env=environment(),
+            env=environment(tool("git.exe", tree)),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -188,30 +282,46 @@ class Child:
         )
         try:
             threading.Thread(target=self.read, daemon=True).start()
-            pid = self.receive(15)["pid"]
-            self.write(commit=build["commit"], listener=listener.share(pid).hex())
+            hello = self.receive(15)
+            versions(hello, ("protocol", "agent"))
+            status = deployment or {}
+            self.write(
+                commit=build["commit"],
+                listener=listener.share(hello["pid"]).hex(),
+                target=status.get("target"),
+                attempt=status.get("attempt"),
+                **WIRE,
+            )
             health = self.receive(30)
-            if health.pop("commit") != build["commit"] or not health["owner"]:
+            versions(health, WIRE)
+            if (
+                health.pop("commit") != build["commit"]
+                or not health["owner"]
+                or not health["model"]
+                or not re.fullmatch("[a-f0-9]{64}", health["digest"])
+            ):
                 raise Failure("agent_identity_mismatch")
             self.identity = health
-            # Verify the new HTTP handler is responding AND still requires authentication.
-            with closing(http.client.HTTPConnection(*ADDRESS, timeout=5)) as probe:
-                probe.request("GET", "/v1/health", headers={"Tailscale-User-Login": "probe"})
-                if probe.getresponse().status != 401:
+            # Check that this process really serves HTTP AND still requires authentication.
+            with closing(http.client.HTTPConnection(*listener.getsockname(), timeout=5)) as client:
+                client.request("GET", "/v1/health", headers={"Tailscale-User-Login": "probe"})
+                if client.getresponse().status != 401:
                     raise Failure("agent_authentication_failed")
         except BaseException:
             self.close()
             raise
 
     def read(self):
-        with self.process.stdout as pipe:
-            while line := pipe.readline(512):
-                self.messages.put(line)
-        self.messages.put(None)
+        try:
+            with self.process.stdout as pipe:
+                while line := pipe.readline(512):
+                    self.messages.put(line)
+        finally:
+            self.messages.put(None)
 
     def receive(self, timeout):
         line = self.messages.get(timeout=timeout)
-        if not line:
+        if not line or not line.endswith(b"\n"):
             raise Failure("agent_stopped")
         return json.loads(line)
 
@@ -219,8 +329,9 @@ class Child:
         self.process.stdin.write((json.dumps(message) + "\n").encode())
         self.process.stdin.flush()
 
-    def publish(self, phase, target=None, error=None):
-        self.write(phase=phase, target=target, error=error)
+    def publish(self, status):
+        row = status or {"phase": "idle", "target": None, "attempt": None, "error": None}
+        self.write(**{key: row[key] for key in ("phase", "target", "attempt", "error")})
 
     def close(self):
         with suppress(OSError):
@@ -229,67 +340,196 @@ class Child:
 
 
 def run(root, listener):
-    state = json.loads((root / "state.json").read_bytes())
-    current = state["active"]
-    child = Child(root, current, listener)
+    state = read(root / "state.json")
+    current, last = state["active"], state.get("deployment")
+    if last and last["phase"] == "staging":
+        last = {**last, "phase": "failed", "error": "interrupted"}
+        save(root, current, last)
+    child = Child(root, current, listener, last)
     try:
-        if state["pending"]:
-            child.publish("failed", commit(state["pending"]), "interrupted")
-            with suppress(OSError):
-                save(root, current)
-        else:
-            child.publish("idle")
+        child.publish(last)
         print("Lab development Agent ready. Press Ctrl+C to stop.", flush=True)
         while True:
             try:
-                target = commit(child.receive(1)["stage"])
+                message = child.receive(1)
             except queue.Empty:
                 continue
+            target, attempt = commit(message["stage"]), message["attempt"]
+            if not re.fullmatch("[a-f0-9]{32}", attempt):
+                raise Failure("invalid_attempt")
+            request = {
+                "previous": current["commit"],
+                "target": target,
+                "attempt": attempt,
+                "phase": "staging",
+                "error": None,
+            }
             try:
-                save(root, current, target)
+                save(root, current, request)
                 if target == current["commit"]:
                     check_main(root, target)
                     verify(root, current)
-                    save(root, current)
-                    child.publish("ready", target)
+                    ready = {**request, "phase": "ready"}
+                    save(root, current, ready)
+                    child.publish(ready)
                     continue
                 candidate = stage(root, target)
             except (Failure, OSError) as exc:
                 error = str(exc) if isinstance(exc, Failure) else "development_storage_failed"
+                failed = {**request, "phase": "failed", "error": error}
                 with suppress(OSError):
-                    save(root, current)
-                child.publish("failed", target, error)
+                    save(root, current, failed)
+                child.publish(failed)
                 continue
 
-            child.publish("restarting", target)
+            child.publish({**request, "phase": "restarting"})
             identity = child.identity
             child.close()
             child = None
             try:
-                child = Child(root, candidate, listener)
+                child = Child(root, candidate, listener, request)
                 if child.identity != identity:
                     raise Failure("agent_identity_mismatch")
-                save(root, candidate)
-            except Exception:  # noqa: BLE001 - any candidate startup fault restores the old build
+                ready = {**request, "phase": "ready"}
+                save(root, candidate, ready)
+            except Exception as exc:  # noqa: BLE001 - any candidate startup fault restores the old build
                 if child:
                     child.close()
-                child = Child(root, current, listener)
+                child = Child(root, current, listener, request)
+                error = str(exc) if isinstance(exc, Failure) else "startup_failed"
+                failed = {**request, "phase": "failed", "error": error + "_previous_restored"}
                 with suppress(OSError):
-                    save(root, current)
-                child.publish("failed", target, "startup_failed_previous_restored")
+                    save(root, current, failed)
+                child.publish(failed)
             else:
                 current = candidate
-                child.publish("ready", target)
+                child.publish(ready)
     finally:
         if child:
             child.close()
 
 
+def checked_controller(root, state, source, *, previous=False):
+    # Local integrity check against the installed state, not a remote signature.
+    expected = state.get("controller", LEGACY)
+    if digest(source) != expected:
+        raise Failure("controller_changed")
+    if previous:
+        # A preserved controller can implement a different contract than its replacement.
+        clean(checkout(root, state["active"]), state["active"]["commit"])
+    else:
+        verify(root, state["active"])
+    return expected
+
+
+def backup_source(root, state):
+    name = state.get("controller", LEGACY)
+    if not re.fullmatch("[a-f0-9]{64}", name):
+        raise Failure("invalid_controller_backup")
+    source = local(root / f"manager-{name}.py").read_bytes()
+    checked_controller(root, state, source, previous=True)
+    return source
+
+
+def restore(root):
+    """Replay the durable intent after an interrupted offline replacement."""
+    intent = local(root / "maintenance.json")
+    previous = read(intent)
+    script, state = root / "manager.py", root / "state.json"
+    if previous is None:
+        # Interrupted first install. Preserve any partial output outside the active paths.
+        folder = root / ("incomplete-" + secrets.token_hex(8))
+        folder.mkdir()
+        for path in (state, script):
+            if local(path).exists():
+                path.replace(folder / path.name)
+    else:
+        source = backup_source(root, previous)
+        atomic(state, json.dumps(previous).encode())
+        atomic(script, source)
+    intent.unlink()
+
+
+def maintenance(root, target, *, install):
+    script = local(root / "manager.py")
+    state = local(root / "state.json")
+    previous = None
+    if install:
+        if state.exists() or script.exists():
+            raise Failure("already_installed")
+    else:
+        previous = read(state)
+        old = script.read_bytes()
+        name = checked_controller(root, previous, old, previous=True)
+        backup = local(root / f"manager-{name}.py")
+        if not backup.exists():
+            atomic(backup, old)
+        if digest(backup.read_bytes()) != name:
+            raise Failure("invalid_controller_backup")
+
+    candidate = stage(root, target)
+    source = (checkout(root, candidate) / CONTROLLER).read_bytes()
+    if digest(source) != digest(Path(__file__).read_bytes()):
+        raise Failure("use_reviewed_main_manager")
+    # External controller holds manager.lock. Never overwrite the process executing this code.
+    intent = root / "maintenance.json"
+    atomic(intent, json.dumps(previous).encode())
+    try:
+        atomic(script, source)
+        save(root, candidate)
+        verify_replacement(root, target)
+        if previous:
+            intent.replace(local(root / "previous.json"))
+        else:
+            intent.unlink()
+    except BaseException:
+        if intent.exists():
+            restore(root)
+        raise
+
+
+def verify_replacement(root, target):
+    # Run the installed copy and a real isolated Agent over a private ephemeral listener.
+    try:
+        output = subprocess.check_output(
+            [sys.executable, "-I", "-B", root / "manager.py", "probe", "--commit", target],
+            cwd=root,
+            env=environment(tool("git.exe", root)),
+            timeout=100,
+            stdin=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if output.strip() != target.encode():
+            raise Failure("controller_probe_failed")
+    except (OSError, subprocess.SubprocessError):
+        raise Failure("controller_probe_failed") from None
+
+
+def controller_probe(root, target):
+    state = read(root / "state.json")
+    if state["active"]["commit"] != commit(target):
+        raise Failure("controller_commit_mismatch")
+    checked_controller(root, state, Path(__file__).read_bytes())
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        child = Child(root, state["active"], listener, probe=True)
+        try:
+            child.publish(None)
+        finally:
+            child.close()
+        if child.process.returncode != 0:
+            raise Failure("controller_probe_failed")
+    print(target)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(dest="action", required=True)
-    commands.add_parser("install", allow_abbrev=False).add_argument("--commit", required=True)
-    commands.add_parser("run", allow_abbrev=False)
+    for action in ("install", "maintain", "probe"):
+        commands.add_parser(action, allow_abbrev=False).add_argument("--commit", required=True)
+    for action in ("run", "recover", "rollback"):
+        commands.add_parser(action, allow_abbrev=False)
     args = parser.parse_args()
     if (
         sys.platform != "win32"
@@ -299,30 +539,59 @@ def main():
         or ctypes.windll.shell32.IsUserAnAdmin()
     ):
         raise Failure("use_standard_windows_account_with_python_3.11_x64_-I")
-    root = Path(os.environ["LOCALAPPDATA"]).resolve() / "VIOLETT" / "LabDevelopment"
+    profile = ctypes.create_unicode_buffer(260)
+    if ctypes.windll.shell32.SHGetFolderPathW(None, 28, None, 0, profile) != 0 or Path(
+        profile.value
+    ) != Path(os.environ["LOCALAPPDATA"]):
+        raise Failure("use_original_windows_profile")
+    root = local(Path(profile.value) / "VIOLETT" / "LabDevelopment")
+    if not root.drive or ctypes.windll.kernel32.GetDriveTypeW(root.anchor) != 3:
+        raise Failure("use_local_fixed_disk")
     root.mkdir(parents=True, exist_ok=True)
-    if root.resolve() != root:
-        raise Failure("invalid_development_directory")
+    script = local(root / "manager.py")
+    here = local(Path(__file__).absolute())
+    if args.action in ("run", "probe"):
+        if here != script:
+            raise Failure("run_the_installed_manager")
+    elif here.is_relative_to(root) or here.name != CONTROLLER.name:
+        raise Failure("use_external_maintenance_checkout")
+    if args.action == "probe":
+        controller_probe(root, args.commit)
+        return
+
     import msvcrt
 
-    with (root / "manager.lock").open("a+b") as lock:
-        lock.seek(0)
-        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-        manager = root / "manager.py"
-        if args.action == "install":
-            if (root / "state.json").exists():
-                raise Failure("already_installed")
-            build = stage(root, args.commit)
-            source = checkout(root, build) / AGENT.with_name("manager.py")
-            if source.read_text(encoding="utf-8") != Path(__file__).read_text(encoding="utf-8"):
-                raise Failure("use_reviewed_main_manager")
-            with manager.open("xb") as output:
-                output.write(source.read_bytes())
-            save(root, build)
-            print("Installed Lab development manager. Run the installed copy.")
+    with local(root / "manager.lock").open("a+b") as lock:
+        try:
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            raise Failure("stop_the_manager_first") from None
+        intent = local(root / "maintenance.json")
+        if args.action == "recover":
+            if not intent.is_file():
+                raise Failure("no_interrupted_maintenance")
+            restore(root)
+            print("Recovered. Check the previous installation before starting.")
             return
-        if Path(__file__).resolve() != manager:
-            raise Failure("run_the_installed_manager")
+        if intent.exists():
+            raise Failure("recover_interrupted_maintenance_first")
+        if args.action == "rollback":
+            previous = read(root / "previous.json")
+            backup_source(root, previous)
+            atomic(intent, json.dumps(previous).encode())
+            restore(root)
+            print("Restored previous manager and development checkout.")
+            return
+        if args.action in ("install", "maintain"):
+            source = here.parents[2]
+            clean(source, args.commit)
+            compatible(source)
+            check_main(root, args.commit)
+            maintenance(root, args.commit, install=args.action == "install")
+            print("Lab development manager v1 verified. Run the installed copy.")
+            return
+        checked_controller(root, read(root / "state.json"), script.read_bytes())
         with socket.socket() as listener:
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             listener.bind(ADDRESS)

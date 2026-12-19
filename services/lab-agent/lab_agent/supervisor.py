@@ -38,6 +38,7 @@ def verify_checkout(config: Config) -> None:
     if not git or not Path(git).is_absolute() or Path(git).resolve().is_relative_to(ROOT):
         raise Fault("git_required")
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0")
 
     def check(*args: str) -> bytes:
         try:
@@ -48,6 +49,8 @@ def verify_checkout(config: Config) -> None:
                     "--no-replace-objects",
                     "-c",
                     "core.fsmonitor=false",
+                    "-c",
+                    "core.hooksPath=/dev/null",
                     *args,
                 ],
                 cwd=ROOT,

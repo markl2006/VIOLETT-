@@ -34,6 +34,7 @@ export type Observation = { seq: number; utc: string; kind: string; data: Record
 export type Remote = { run: Run; events: Observation[]; report: Record<string, unknown> | null }
 export type Health = {
   v: 1
+  report_v?: 1
   device: string
   synced: boolean
   platform: string
@@ -70,6 +71,21 @@ export const discover = () => invoke<Device[]>('discover_agents')
 export const running = (run?: Run | null) => run?.status === 'running' || run?.status === 'cancelling'
 export const message = (e: unknown) => (typeof e === 'string' ? e : 'Unable to reach the Windows agent.')
 
+type ReportTarget = Pick<Health, 'commit' | 'digest'>
+type PendingReport = {
+  id: string
+  batch?: string
+  settings: Settings
+  target: ReportTarget
+  legacyOffline: boolean
+}
+function matchesRequest(run: Run, settings: Settings, target: ReportTarget) {
+  const s = run.settings
+  return run.commit === target.commit && s.model === settings.model && s.suite === settings.suite &&
+    s.configuration === settings.configuration && s.context === settings.context &&
+    s.repeats === settings.repeats && s.seed === settings.seed
+}
+
 export function useAgent(ready: boolean, archived: (id: string) => Promise<void>, updating = false) {
   const [health, setHealth] = useState<Health | null>(null)
   const [progress, setProgress] = useState<Progress | null>(null)
@@ -77,7 +93,8 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [reporting, setReporting] = useState(false)
-  const reportRun = useRef<{ id: string; batch?: string } | null>(null)
+  const [cancelledReportRun, setCancelledReportRun] = useState<string | null>(null)
+  const reportRun = useRef<PendingReport | null>(null)
   // Require fresh health before launching after an operation or reconnect.
   const [checked, setChecked] = useState(false)
   const [revision, refresh] = useState(0)
@@ -138,20 +155,28 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
           if (page.archived && pending?.id === id) {
             const batch = pending.batch ?? page.archived
             try {
+              const digest = events[0]?.data.digest
+              if (!matchesRequest(page.run, pending.settings, pending.target) ||
+                  (digest !== pending.target.digest && !(pending.legacyOffline && digest === null))) {
+                throw 'The saved run does not match the requested settings or model. Check History.'
+              }
               await invoke('group_run', { id: page.archived, batch })
               page.batch = batch
             } catch (e) {
               page.groupError = typeof e === 'string' ? e : 'Could not group this run in History.'
             }
             if (stale()) return
-            reportRun.current = null
           }
-          update({ ...page, events })
           if (page.archived) {
+            // Refresh History before publishing the receipt to the queue.
+            // Otherwise later stages can overtake an earlier list response.
             await onArchive(page.archived)
+            if (stale()) return
+            if (pending?.id === id) reportRun.current = null
           } else if (!page.removed) {
             delay = events.length < page.run.last_seq ? 0 : 1000
           }
+          update({ ...page, events })
         }
       } catch (e) {
         if (stale()) return
@@ -197,6 +222,7 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
     busy,
     reporting,
     setReporting,
+    cancelledReportRun,
     updating,
     warning,
     error,
@@ -224,22 +250,33 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
         update({ run, events: [], archived: null })
       })
     },
-    startReportRun: async (settings: Settings, expected: Pick<Health, 'commit' | 'digest'>, batch?: string) => {
+    startReportRun: async (settings: Settings, expected: ReportTarget, batch?: string) => {
       if (!health || !checked || !reporting || updating) return null
       const accepted = await act(async () => {
         const run = await invoke<Run>('start_run', { settings, expected })
-        reportRun.current = { id: run.id, batch }
+        if (run.id === health.latest?.id || !matchesRequest(run, settings, expected)) {
+          throw 'Unexpected start receipt. The run will remain separate in History.'
+        }
+        const legacyOffline = !health.report_v && settings.suite === 'compatibility'
+        reportRun.current = { id: run.id, batch, settings, target: expected, legacyOffline }
         update({ run, events: [], archived: null })
       })
       return accepted ? cursor.current?.run ?? null : null
     },
-    cancel: () =>
-      act(async () => {
-        const current = cursor.current
-        if (!current || current.run.status !== 'running') return
+    cancel: () => {
+      const current = cursor.current
+      // Stop the queue even if the job finishes before Windows handles Cancel
+      // or the response is lost. Other views share this same action.
+      if (reporting && progress?.run.status === 'running') setCancelledReportRun(progress.run.id)
+      if (!current || current.run.id !== progress?.run.id || current.run.status !== 'running') {
+        return Promise.resolve(false)
+      }
+      return act(async () => {
         const run = await invoke<Run>('cancel_run', { id: current.run.id })
+        if (run.id !== current.run.id) throw 'Unexpected cancellation receipt. Check the Live inspector.'
         update({ ...current, run })
-      }),
+      })
+    },
   }
 }
 export type Agent = ReturnType<typeof useAgent>

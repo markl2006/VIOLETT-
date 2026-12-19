@@ -4,12 +4,21 @@
 
 The optional [Windows manager](development-windows.md) adds two routes behind
 the existing Serve identity and bearer checks. `POST /v1/development/update`
-accepts just `{"commit":"<40 lowercase hex digits>"}`. The response echoes
-`v` and `commit` to acknowledge the request. A busy Agent returns 409.
-`GET /v1/development` returns `v`, running `commit`, optional `target`,
-`phase` (idle, staging, restarting, ready or failed) and optional `error`.
-After a lost acknowledgment, read status and verify health. Never replay
-the POST automatically.
+accepts exactly `commit` (40 lowercase hex digits) and `attempt` (32 lowercase
+hex digits). Acknowledgment echoes both and `v`. A busy Agent returns 409.
+`GET /v1/development` returns `v`, `protocol`, `manager`, `agent` (all 1),
+running `commit`, nullable `attempt` and `target`, `phase` (idle, staging,
+restarting, ready or failed) and nullable `error`. Only a matching ready
+attempt can confirm a deployment. After a lost acknowledgment, read status
+and verify authenticated health. Never replay the POST automatically.
+
+Lab requests `X-Violett-Report: 1` on health GETs. An Agent replying with
+`report_v: 1` accepts `expected` on a run POST. This object contains the
+Windows `commit` and model `digest`. The Agent checks these under its scheduler
+lock, including duplicate IDs, and returns 409 on mismatch. With this option
+the offline compatibility start event also carries the approved digest. It
+does not imply model inference. For older Agents the request stays unchanged
+and the offline digest can be null. All live start events require a digest.
 
 Reports reuse the existing run, event and artifact routes. Compatibility
 artifacts can include `simulations` keyed by `cognitive`, `reasoning_candidate`
@@ -34,12 +43,12 @@ type Health = { v:1, platform:string, python:string, cpu_pct:number|null,
   gpu:{name:string,driver:string,total_mib:number,free_mib:number,utilization_pct:number|null}|null,
   ollama:{version:string,residency:string,placement:string|null,context_length:number|null,size_vram:number|null}|null,
   error:string|null, commit:string, model:string, digest:string, contexts:number[],
-  suites: Settings['suite'][], latest:Run|null, landscape?:{v:1,ready:boolean} }
+  suites: Settings['suite'][], latest:Run|null, landscape?:{v:1,ready:boolean}, report_v?:1 }
 ```
 
 - POST /v1/pair {code} → {v,token} (64 lowercase hex bearer)
 - GET /v1/health → Health
-- POST /v1/runs {id,settings} → {v,run:Run}
+- POST /v1/runs {id,settings,expected?} → {v,run:Run}
 - GET /v1/runs/{id}/events?after=0 → {v,run:Run,events:Event[]} (ordered contiguous page of up to 128 starting after cursor, seq starts 1)
 - POST /v1/runs/{id}/cancel {} → {v,run:Run}
 - GET /v1/runs/{id}/result → {v,run:Run,report:object|null} (terminal only, existing benchmark JSON, sanitized counts for compatibility, null when aborted)

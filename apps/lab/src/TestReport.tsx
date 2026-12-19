@@ -44,9 +44,11 @@ export function useTestReport(agent: Agent, entries: Entry[]) {
     const run = agent.progress?.run
     const active = run && run.id === session?.current && running(run)
     if (active && agent.health && run.status === 'running') void agent.cancel()
-    stop(active
-      ? 'Queue stopped. Check the Live inspector for the final Windows job status.'
-      : 'Queue stopped. Saved runs remain in History.')
+    stop(active && !agent.health
+      ? 'Queue stopped while disconnected. Windows may still be running the job. Check the Live inspector.'
+      : active
+        ? 'Queue stopped. Check the Live inspector for the final Windows job status.'
+        : 'Queue stopped. Saved runs remain in History.')
   }
 
   useEffect(() => {
@@ -61,13 +63,24 @@ export function useTestReport(agent: Agent, entries: Entry[]) {
     const stage = stages[step]
     if (current) {
       const p = agent.progress
+      if (agent.cancelledReportRun === current) {
+        stop('Queue stopped. Check the Live inspector for the final Windows job status.')
+        return
+      }
       if (!p || p.run.id !== current || p.removed) {
         stop('The active run changed or was removed. No more tests were submitted.')
         return
       }
       if (!p.archived) return
-      if (!p.batch || p.groupError) {
+      if (p.batch !== (group ?? p.archived) || p.groupError) {
         stop(p.groupError || 'The run was saved separately. Check History before continuing.')
+        return
+      }
+      const saved = entries.find((entry) => entry.id === p.archived)
+      const digest = p.events[0]?.data.digest
+      if (!saved || saved.batch !== p.batch || saved.remoteId !== current || saved.suite !== stage.key ||
+          saved.commit !== target.commit || saved.digest !== digest || saved.model !== (digest ? target.model : null)) {
+        stop('History could not confirm this report stage. Check the saved run before continuing.')
         return
       }
       const { run } = p
@@ -98,6 +111,9 @@ export function useTestReport(agent: Agent, entries: Entry[]) {
     if (!agent.checked) return
     const h = agent.health
     if (!h) {
+      // A connection error after an archive is recoverable. Wait for the
+      // poller to recheck the same device and previous run before proceeding.
+      if (previous && agent.warning) return
       stop(agent.warning || 'Reconnect the Windows workstation in Tests.')
       return
     }
@@ -105,7 +121,8 @@ export function useTestReport(agent: Agent, entries: Entry[]) {
       stop('The workstation, checkout or approved model changed. Start a new report.')
       return
     }
-    if ((h.latest && (!h.synced || running(h.latest))) || (previous && h.latest?.id !== previous)) {
+    if ((h.latest && (!h.synced || running(h.latest))) || (previous && h.latest?.id !== previous) ||
+        (agent.progress && !agent.progress.archived && !agent.progress.removed)) {
       stop('Another run is active, still syncing or has replaced the last report stage.')
       return
     }
@@ -133,13 +150,13 @@ export function useTestReport(agent: Agent, entries: Entry[]) {
     dispatching.current = true
     void agent.startReportRun(settings, { commit: target.commit, digest: target.digest }, group).then((run) => {
       dispatching.current = false
-      if (!run || run.commit !== target.commit) {
+      if (!run) {
         stop(stage.label + ' could not be confirmed. Check the Live inspector before trying again.')
         return
       }
       setSession({ ...session, current: run.id })
     })
-  }, [agent, session])
+  }, [agent, entries, session])
 
   return {
     active: agent.reporting, agent, session, notice, entries, begin, cancel,
@@ -153,7 +170,7 @@ export function TestReport({ batch, disabled }: { batch: Batch; disabled: boolea
     <button
       className="primary"
       disabled={disabled || batch.active || agent.updating || agent.busy || !agent.checked ||
-        running(agent.health?.latest) || running(agent.progress?.run)}
+        running(agent.health?.latest) || !!(agent.progress && !agent.progress.archived && !agent.progress.removed)}
       title="Windows checks, Qwen diagnostic, baseline, held-out and two Phase D smoke tests"
       onClick={batch.begin}
     >
@@ -184,7 +201,7 @@ export function ReportProgress({ batch, open }: { batch: Batch; open: (id: strin
           <button className="icon" aria-label="Dismiss test report" onClick={batch.dismiss}><X size={16} /></button>
         )}
       </div>
-      {session && <p>{session.target.model} · <code>{session.target.commit}</code></p>}
+      {session && <p>{session.target.model} · <code>{session.target.commit}</code> · <code>{session.target.digest}</code></p>}
       {active && <p>{agent.warning || 'Keep Lab open for the remaining stages. Follow the active job in Live inspector.'}</p>}
       {notice && <p className="warn">{notice} {agent.error}</p>}
       {session?.issues.map((issue) => <p key={issue} className="bad">{issue}</p>)}
