@@ -1,0 +1,13 @@
+.report-progress, .report-history { padding: 16px 18px; margin: 14px 0; background: var(--panel); border: 1px solid var(--edge); border-radius: 12px; }
+.report-progress > p { margin-top: 6px; }
+.report-history > .bar { flex-wrap: wrap; }
+.report-history select { max-width: 100%; }
+.report-summary { display: grid; gap: 12px; margin-top: 12px; }
+.report-summary > * { min-width: 0; }
+.report-summary section { border-top: 1px solid var(--edge); padding-top: 12px; }
+.report-summary section > p { margin-top: 6px; }
+.report-summary details { color: var(--muted); font-size: 12px; }
+.report-summary summary { color: var(--violet); cursor: pointer; }
+.report-summary code { display: block; margin: 6px 0; }
+.report-table { margin: 8px 0; overflow-x: auto; }
+.report-table th, .report-table td { font-size: 12px; padding: 7px; }

@@ -241,6 +241,13 @@ pub struct Progress {
     removed: bool,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Expected {
+    pub commit: String,
+    pub digest: String,
+}
+
 pub struct Link {
     client: Client,
     origin: String,
@@ -307,6 +314,9 @@ impl Link {
                 )
             }
             403 => return Err("Use private Tailscale Serve from a user-owned Mac."),
+            404 if path.starts_with("/development") => {
+                return Err("Start the Windows development manager under the paired account first.")
+            }
             409 => {
                 if let Ok(detail) = serde_json::from_reader::<_, Value>(response.take(1024)) {
                     if detail["error"] == "diagnostic_required" {
@@ -346,7 +356,7 @@ impl Link {
         Ok(data.token)
     }
 
-    fn health(&self) -> Result<Health> {
+    pub fn health(&self) -> Result<Health> {
         let h: Health = self.request("/health", None, LIMIT)?;
         if !h.valid() {
             return Err(INVALID);
@@ -370,10 +380,18 @@ impl Link {
         Ok(response.run)
     }
 
-    pub fn start(&self, settings: Settings, archive: &Archive) -> Result<Run> {
+    pub fn start(
+        &self,
+        settings: Settings,
+        archive: &Archive,
+        expected: Option<&Expected>,
+    ) -> Result<Run> {
         // Also catches a lost start response. Never launch the next experiment
         // until the previous one is safely indexed or explicitly removed.
         let health = self.health()?;
+        if expected.is_some_and(|e| e.commit != health.commit || e.digest != health.digest) {
+            return Err("The Windows revision or model changed. Start a new report.");
+        }
         if !health.allows(&settings) {
             return Err("Check approved settings, agent support and the matching diagnostic.");
         }
@@ -384,7 +402,11 @@ impl Link {
         }
         let mut bytes = [0u8; 16];
         getrandom::fill(&mut bytes).map_err(|_| "Could not create a run ID.")?;
-        self.submit(&hex::encode(bytes), &settings)
+        let run = self.submit(&hex::encode(bytes), &settings)?;
+        if run.commit != health.commit {
+            return Err("The Windows revision changed while starting. Check the live run.");
+        }
+        Ok(run)
     }
 
     pub fn cancel(&self, id: &str) -> Result<Run> {
@@ -449,6 +471,8 @@ pub fn status(archive: &Archive) -> Result<Option<Status>> {
         synced,
     }))
 }
+
+mod development;
 
 #[cfg(test)]
 mod tests;

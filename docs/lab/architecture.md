@@ -1,5 +1,26 @@
 # VIOLETT Lab architecture
 
+## Development dashboard
+
+**Update Everything** checks GitHub `main`, shows both installed revisions
+and asks the owner to approve one full SHA in a native dialog. The
+[Mac helper](development-macos.md) stages a local bundle first. After a
+fresh head and idle check, the [Windows manager](development-windows.md)
+verifies or builds the same revision and starts the Agent with its existing
+journal. Lab confirms authenticated health and model identity before exiting.
+The helper switches bundles, waits for the new PID and compiled revision,
+and restores the previous bundle if startup fails. Lab checks Windows again
+after relaunch before displaying success.
+
+Each device recovers independently. Windows may already be on the new commit
+if the Mac fails. Check both revisions, fix the reported problem and repeat
+the confirmation. A matching Windows checkout is verified in place.
+The stable helper and manager stay outside the replaced builds.
+
+**[Run Tests & Report](test-report.md)** uses the existing serial worker and
+archive receipts. Each stage remains independently inspectable. A separate
+local table groups archived runs without rewriting benchmark evidence.
+
 ## Desktop and agent
 
 The standalone macOS Tauri 2 app packages a React and TypeScript interface. The Rust

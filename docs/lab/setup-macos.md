@@ -1,5 +1,9 @@
 # VIOLETT Lab on macOS
 
+For **Update Everything**, use the [Windows manager](development-windows.md)
+and [dedicated Mac install](development-macos.md) after pairing. The manual
+build below supports [Run Tests & Report](test-report.md) on its own.
+
 For a first install, [build from source](#build-from-source) and then
 [connect once](#connect-once) if you want to run tests on Windows.
 You can use **History**, **Compare** and **Intelligence Landscape**

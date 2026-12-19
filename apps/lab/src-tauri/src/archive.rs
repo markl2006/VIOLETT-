@@ -51,6 +51,7 @@ pub struct Entry {
     digest: Option<String>,
     status: String,
     repeats: Option<i64>,
+    batch: Option<String>,
 }
 
 fn read_report(path: &Path) -> Result<Value> {
@@ -183,9 +184,10 @@ impl Archive {
                         CASE WHEN r.version=1 THEN json_extract(artifact, '$.checks.model.digest')
                              ELSE x.digest END,
                         CASE WHEN r.version=1 THEN json_extract(artifact, '$.repeats')
-                             ELSE x.repeats END
+                             ELSE x.repeats END, b.batch
                  FROM reports r LEFT JOIN annotations a ON a.id=r.id
                       LEFT JOIN remote_index x ON x.local_id=r.id
+                      LEFT JOIN report_batches b ON b.id=r.id
                  ORDER BY imported_at DESC, r.rowid DESC",
             )
             .and_then(|mut statement| {
@@ -217,6 +219,7 @@ impl Archive {
                             ),
                             digest: row.get(12)?,
                             repeats: row.get(13)?,
+                            batch: row.get(14)?,
                         })
                     })?
                     .collect()
@@ -296,6 +299,8 @@ impl Archive {
             return Err(MISSING);
         }
         tx.execute("DELETE FROM annotations WHERE id=?1", [id])
+            .map_err(|_| STORAGE_ERROR)?;
+        tx.execute("DELETE FROM report_batches WHERE id=?1", [id])
             .map_err(|_| STORAGE_ERROR)?;
         // Retain just the remote identifier so reconnect never resurrects deleted data.
         tx.execute(

@@ -4,6 +4,7 @@ import asyncio
 import json
 import sys
 from contextlib import redirect_stdout
+from importlib import import_module
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -63,6 +64,47 @@ def compatibility(emit) -> dict:
     }
 
 
+async def simulations() -> dict:
+    """Summarize only scored offline trials. Keep cases and exception details local."""
+    from lab_agent.contracts import hex_id
+
+    results = {}
+    seed = 313
+    for name in ("cognitive", "reasoning", "longitudinal"):
+        # The unqualified "reasoning" key is reserved for prohibited private content.
+        key = "reasoning_candidate" if name == "reasoning" else name
+        try:
+            suite = import_module(f"benchmarks.{name}")
+            if name == "longitudinal":
+                report = await suite.run()
+                summary = report["summary"]
+                tasks = summary["evaluated"]  # Exclude pending subjective reviews.
+                revision = report["version"]
+                if revision != "synthetic-v1" or report["execution"] != "completed":
+                    raise ValueError("invalid_fixture")
+            else:
+                report = await suite.run(seed)
+                cognitive = name == "cognitive"
+                summary = report["arms"]["full" if cognitive else "candidate"]
+                tasks = summary["tasks"]
+                revision = suite.dataset_digest(seed) if cognitive else report["dataset_digest"]
+                if not hex_id(revision, 64):
+                    raise ValueError("invalid_digest")
+            passed = summary["passed"]
+            if (
+                type(passed) is not int
+                or type(tasks) is not int
+                or not (0 <= passed <= tasks and tasks > 0)
+            ):
+                raise ValueError("invalid_counts")
+            results[key] = {"passed": passed, "tasks": tasks, "revision": revision}
+        except ImportError:
+            results[key] = {"error": "unavailable"}
+        except Exception:  # noqa: BLE001 - preserve independent results, including test discovery
+            results[key] = {"error": "failed"}
+    return results
+
+
 def main() -> None:
     if sys.platform != "win32":
         raise SystemExit(1)
@@ -86,6 +128,8 @@ def main() -> None:
 
     if settings.suite == "compatibility":
         report = compatibility(emit)
+        with redirect_stdout(None):  # stdout belongs to the private framed transport.
+            report["simulations"] = asyncio.run(simulations())
     else:
         from benchmarks.diagnostics import diagnose
         from benchmarks.lab_trace import capture

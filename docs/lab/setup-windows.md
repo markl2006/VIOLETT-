@@ -86,7 +86,9 @@ from the prepared checkout before proceeding.
 }
 ```
 
-The agent never fetches code, installs models or changes branches.
+The manual Agent never fetches code, installs models or changes branches.
+For **Update Everything**, complete pairing first, then follow the
+[Windows development manager guide](development-windows.md).
 It checks the clean working tree and pinned SHA at startup
 and around each run. Keep the directory unchanged during operation.
 

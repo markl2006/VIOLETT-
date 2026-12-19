@@ -9,6 +9,9 @@ on:
       - 'src/violett/prime/**'
       - 'tests/test_lab*.py'
       - 'docs/lab/setup-windows.md'
+      - 'docs/lab/development-windows.md'
+      - 'docs/lab/development-macos.md'
+      - 'scripts/lab_mac_helper.py'
       - 'docs/lab/testing.md'
       - 'scripts/windows_tests.py'
       - 'uv.lock'
@@ -40,7 +43,7 @@ jobs:
         if: matrix.python == '3.11'
         shell: powershell
         run: |
-          foreach ($guide in 'docs/lab/setup-windows.md', 'docs/lab/testing.md') {
+          foreach ($guide in 'docs/lab/setup-windows.md', 'docs/lab/development-windows.md', 'docs/lab/testing.md') {
             $text = Get-Content -LiteralPath $guide -Raw -Encoding UTF8
             $blocks = [regex]::Matches($text, '(?ms)^```powershell\r?\n(.*?)^```\r?$')
             if (!$blocks.Count) { throw "No PowerShell instructions in $guide" }
@@ -75,6 +78,8 @@ jobs:
         run: |
           python -m pip install uv==0.11.32
           uv sync --frozen --python "$(command -v python)"
+      - name: Check the development helper with disposable Mac bundles
+        run: .venv/bin/python -B -m unittest discover -s tests -p 'test_lab_mac_helper.py' -v
       - name: Check the desktop and Python agent contract
         working-directory: apps/lab
         run: |

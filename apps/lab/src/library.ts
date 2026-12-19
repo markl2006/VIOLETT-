@@ -27,6 +27,7 @@ export type Entry = Pick<Report, 'utc' | 'complete'> & {
   commit?: string | null
   status?: string
   remoteId?: string | null
+  batch?: string | null
 }
 
 export const example = { id: 'example', report: exampleReport as Report }

@@ -1,5 +1,6 @@
 mod agent;
 mod archive;
+mod development;
 mod github;
 mod protocol;
 mod report;
@@ -33,6 +34,11 @@ async fn import_report(app: AppHandle) -> Result<Option<Imported>> {
             .transpose()
     })
     .await
+}
+
+#[tauri::command]
+async fn group_run(app: AppHandle, id: String, batch: String) -> Result<()> {
+    with_archive(app, move |archive| archive.group_run(&id, &batch)).await
 }
 
 #[tauri::command]
@@ -92,12 +98,12 @@ async fn discover_agents() -> Result<Vec<agent::Device>> {
 
 #[tauri::command]
 async fn pair_agent(id: String, code: String) -> Result<()> {
-    background(move || agent::pair(id, code)).await
+    background(move || development::exclusive(|| agent::pair(id, code))).await
 }
 
 #[tauri::command]
 async fn forget_agent() -> Result<()> {
-    background(agent::forget).await
+    background(|| development::exclusive(agent::forget)).await
 }
 
 #[tauri::command]
@@ -106,9 +112,15 @@ async fn agent_health(app: AppHandle) -> Result<Option<agent::Status>> {
 }
 
 #[tauri::command]
-async fn start_run(app: AppHandle, settings: protocol::Settings) -> Result<protocol::Run> {
+async fn start_run(
+    app: AppHandle,
+    settings: protocol::Settings,
+    expected: Option<agent::Expected>,
+) -> Result<protocol::Run> {
     with_archive(app, move |archive| {
-        agent::Link::paired()?.start(settings, &archive)
+        development::exclusive(|| {
+            agent::Link::paired()?.start(settings, &archive, expected.as_ref())
+        })
     })
     .await
 }
@@ -143,6 +155,9 @@ async fn github_revision(sha: String, pull: Option<github::Selection>) -> Result
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
+            development::development_startup,
+            development::update_everything,
+            group_run,
             import_report,
             list_reports,
             load_report,

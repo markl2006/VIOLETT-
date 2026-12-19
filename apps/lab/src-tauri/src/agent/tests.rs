@@ -425,20 +425,35 @@ fn private_agent_contract() {
     let dir = workdir();
     {
         let db = Archive::open(dir.path()).unwrap();
+        let initial = link.idle_checkout(&db).unwrap();
+        link.update_checkout(&initial.commit).unwrap();
+        link.verify_checkout(&initial.commit, &initial.digest)
+            .unwrap();
+        assert!(link
+            .verify_checkout(&"b".repeat(40), &initial.digest)
+            .is_err());
+        let wrong = Expected {
+            commit: initial.commit,
+            digest: "0".repeat(64),
+        };
+        assert!(link
+            .start(settings(Suite::Compatibility), &db, Some(&wrong))
+            .is_err());
         let config = settings(Suite::Ifeval);
         assert!(!link.health().unwrap().allows(&config));
-        assert!(link.start(config.clone(), &db).is_err());
+        assert!(link.start(config.clone(), &db, None).is_err());
         assert!(link.submit(&"a".repeat(32), &config).is_err());
         assert!(link.health().unwrap().latest.is_none());
     }
     let mut count = 0;
+    let mut group = None;
     for (suite, conf) in [
+        (Suite::Compatibility, "baseline"),
         (Suite::Diagnostic, "baseline"),
         (Suite::Qualification, "baseline"),
         (Suite::Qualification, "heldout"),
         (Suite::Ifeval, "baseline"),
         (Suite::MmluPro, "baseline"),
-        (Suite::Compatibility, "baseline"),
     ] {
         let mut config = settings(suite);
         config.configuration = conf.into();
@@ -447,12 +462,13 @@ fn private_agent_contract() {
             assert!(link.health().unwrap().allows(&config));
         }
         let mut db = Archive::open(dir.path()).unwrap();
-        let start = link.start(config.clone(), &db).unwrap();
+        let start = link.start(config.clone(), &db, None).unwrap();
         assert_eq!(link.submit(&start.id, &config).unwrap().id, start.id);
         let mut after = 0;
         let mut restarted = false;
         let mut saved = None;
-        for _ in 0..500 {
+        // The first compatibility run includes the real offline simulations.
+        for _ in 0..2000 {
             let page = link.sync(&mut db, &start.id, after).unwrap();
             if let Some(id) = page.archived {
                 assert_eq!(page.run.status, "succeeded");
@@ -472,11 +488,36 @@ fn private_agent_contract() {
         drop(db);
         let db = Archive::open(dir.path()).unwrap();
         let id = saved.unwrap();
+        let batch = group.get_or_insert_with(|| id.clone());
+        db.group_run(&id, batch).unwrap();
+        db.group_run(&id, batch).unwrap();
+        assert!(db.group_run(&id, &"0".repeat(64)).is_err());
+        let entries = serde_json::to_value(db.list().unwrap()).unwrap();
+        assert!(entries
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["batch"] == *batch));
         let loaded = serde_json::to_value(db.load(&id).unwrap()).unwrap();
         assert_eq!(loaded["remote"]["run"]["id"], start.id);
         assert_eq!(loaded["report"].is_object(), suite == Suite::Qualification);
         count += 1;
         assert_eq!(db.list().unwrap().len(), count);
+        if suite == Suite::Compatibility {
+            let mut archived: crate::protocol::Remote =
+                serde_json::from_value(loaded["remote"].clone()).unwrap();
+            for key in ["cognitive", "reasoning_candidate", "longitudinal"] {
+                assert!(archived.report["simulations"][key]["tasks"].is_u64());
+            }
+            archived.report["simulations"]["cognitive"]["tasks"] = json!(0);
+            assert!(archived.validate().is_err());
+            archived
+                .report
+                .as_object_mut()
+                .unwrap()
+                .remove("simulations");
+            archived.validate().unwrap(); // Older Agents.
+        }
         if suite == Suite::Qualification && conf == "baseline" {
             verify_qualification_history(db, dir.path(), &id, &loaded);
         } else if suite.landscape() {
@@ -508,8 +549,13 @@ fn private_agent_contract() {
         }
     }
     let mut db = Archive::open(dir.path()).unwrap();
-    let start = link.start(settings(Suite::Compatibility), &db).unwrap();
-    assert!(link.start(settings(Suite::Compatibility), &db).is_err());
+    let start = link
+        .start(settings(Suite::Compatibility), &db, None)
+        .unwrap();
+    assert!(link.idle_checkout(&db).is_err());
+    assert!(link
+        .start(settings(Suite::Compatibility), &db, None)
+        .is_err());
     link.cancel(&start.id).unwrap();
     for _ in 0..100 {
         let page = link.sync(&mut db, &start.id, 0).unwrap();
