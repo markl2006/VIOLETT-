@@ -2,11 +2,33 @@
 
 ## VIOLETT Lab for macOS
 
-[Build and launch the desktop app](docs/lab/setup-macos.md) to inspect a local
-qualification JSON, compare seven configurations and revisit imported results.
-The included example uses synthetic inputs and simulated hardware. The Windows
-agent is disconnected in this release. See the [architecture](docs/lab/architecture.md),
-[security boundaries](docs/lab/security.md) and [acceptance checks](docs/lab/testing.md).
+[Open the standalone desktop app](docs/lab/setup-macos.md) to compare seven
+configurations and inspect qualification reports. The optional [Windows agent](docs/lab/setup-windows.md)
+runs compatibility, hardware diagnostics and qualification against a reviewed checkout.
+Lab can follow events and save results on the Mac. The example uses injected data.
+The owner verified a Phase B diagnostic and a 49-turn qualification on the RTX 5080.
+The B.1 completion fix still requires a live rerun with the updated agent. See the
+[architecture](docs/lab/architecture.md), [security boundaries](docs/lab/security.md)
+and [acceptance checks](docs/lab/testing.md).
+
+Lab 0.5.0 adds **Updates → Update Everything**. The [private installation guide](docs/lab/private-updates.md)
+covers the free local Mac build and one-time [Windows Supervisor setup](docs/lab/windows-agent-updates.md).
+One confirmation authorizes the exact releases. Windows must restart and
+authenticate before Lab can replace the Mac app. Separate signing keys and
+protected releases are required. The [Developer ID channel](docs/lab/updates.md)
+remains available. See the [implementation and acceptance report](docs/development/PRIVATE_UPDATES_REPORT.md).
+
+**Intelligence Landscape** (⌘9) adds matched public IFEval and MMLU-Pro smoke
+presets, category and version comparisons, per-call efficiency, and separate
+reviewed citations. Select **Explore fixture** for offline inspection. These
+scripted trials cannot qualify the Windows host. See the [Phase D checklist](docs/specifications/PHASE_D_INTELLIGENCE_LANDSCAPE.md)
+and [installation and acceptance report](docs/development/PHASE_D_COMPLETION_REPORT.md).
+
+On the [Phase C branch](docs/specifications/PHASE_C_GITHUB_INTEGRATION.md),
+open **Compare** to inspect two archived qualifications or the injected examples.
+**Development** reads public GitHub metadata on demand and can prepare a local
+proposal for a specific SHA. Candidate execution is disabled. See the
+[validation report and screenshots](docs/development/PHASE_C_OVERNIGHT_REPORT.md).
 
 ## PRIME 2.0 · Cognitive Executive
 

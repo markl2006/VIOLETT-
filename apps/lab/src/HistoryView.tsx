@@ -1,0 +1,285 @@
+import { useState } from 'react'
+import { ArrowUpRight, ChevronRight, Download, FileJson, FileUp, Pencil, Search, Trash2 } from 'lucide-react'
+import { emptyMetadata, type Entry, type Metadata } from './library'
+import { date, ExecutionStatus, Facts, Modal, Select, Status } from './shared'
+import { standardized, suites } from './agent'
+
+export function suiteName(item: Entry) {
+  return item.suite === 'heldout'
+    ? 'Held-out'
+    : item.suite === 'diagnostic' || item.suite === 'compatibility' || standardized(item.suite)
+      ? suites[item.suite]
+      : 'Baseline'
+}
+export function entryName(item: Entry) {
+  return item.metadata?.name || (item.remoteId ? suiteName(item) : item.model || 'Qualification')
+}
+const state = (entry: Entry) => entry.status || (entry.complete ? 'complete' : 'incomplete')
+const fields = {
+  name: 'Experiment name',
+  engine: 'Cognitive engine version',
+  label: 'Manual label',
+  category: 'Category',
+  hypothesis: 'Hypothesis',
+  notes: 'Notes',
+  summary: 'Result summary',
+}
+
+export function EditExperiment({
+  entry,
+  busy,
+  save,
+  close,
+  error,
+}: {
+  entry: Entry
+  busy: boolean
+  save: (data: Metadata) => void
+  close: () => void
+  error: string
+}) {
+  const [data, setData] = useState(entry.metadata ?? emptyMetadata)
+  return (
+    <Modal title="Edit experiment" close={close}>
+      <p>
+        {suiteName(entry)} · {date(entry.utc)} · {state(entry)}
+      </p>
+      <Facts
+        items={[
+          ['Model', entry.model],
+          ['Digest', <code>{entry.digest ?? '—'}</code>],
+          ['Repetitions', entry.repeats],
+          ['Agent-verified commit', <code>{entry.commit ?? 'Unavailable'}</code>],
+        ]}
+      />
+      <p>
+        These notes and labels stay on this Mac. They leave the benchmark and its recorded provenance
+        unchanged.
+      </p>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          save(data)
+        }}
+      >
+        <div className="form-grid">
+          {(Object.keys(fields) as (keyof Metadata)[]).map((k) => {
+            const long = ['hypothesis', 'notes', 'summary'].includes(k)
+            const props = {
+              value: data[k],
+              maxLength: long ? 4000 : 160,
+              onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+                setData({ ...data, [k]: e.target.value }),
+            }
+            return (
+              <label key={k} className={'field' + (long ? ' full' : '')}>
+                {fields[k]}
+                {long ? <textarea rows={2} {...props} /> : <input {...props} />}
+              </label>
+            )
+          })}
+        </div>
+        {error && (
+          <div className="notice" role="alert">
+            {error}
+          </div>
+        )}
+        <div className="actions">
+          <button type="button" className="secondary" onClick={close}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={busy}>
+            Save changes
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+export function HistoryView({
+  entries,
+  busy,
+  open,
+  pick,
+  remove,
+  edit,
+  exportReport,
+  example,
+}: {
+  entries: Entry[]
+  busy: boolean
+  open: (id: string) => void
+  pick: () => void
+  remove: (entry: Entry) => void
+  edit: (entry: Entry) => void
+  exportReport: (id: string) => void
+  example: () => void
+}) {
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState('')
+  const [suite, setSuite] = useState('')
+  const [status, setStatus] = useState('')
+  const filtered = entries.filter(
+    (e) =>
+      (!category || category === e.metadata?.category) &&
+      (!suite || suite === suiteName(e)) &&
+      (!status || state(e) === status) &&
+      [
+        e.id,
+        e.remoteId,
+        e.model,
+        e.digest,
+        e.commit,
+        e.utc,
+        date(e.utc),
+        e.scope,
+        suiteName(e),
+        state(e),
+        ...Object.values(e.metadata ?? {}),
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  )
+  function filter(label: string, value: string, onChange: (s: string) => void, values: string[]) {
+    return (
+      <Select label={label} value={value} onChange={onChange}>
+        <option value="">All {label}</option>
+        {[...new Set([...values, value])]
+          .filter(Boolean)
+          .sort()
+          .map((v) => (
+            <option key={v} value={v}>
+              {v}
+            </option>
+          ))}
+      </Select>
+    )
+  }
+  return (
+    <div className="page">
+      <h1>Local history</h1>
+      <p>
+        {filtered.length} of {entries.length} {entries.length === 1 ? 'experiment' : 'experiments'} · Stored
+        on this Mac
+      </p>
+      {entries.length > 0 && (
+        <div className="history-filters">
+          <label className="search">
+            <Search size={15} />
+            <input
+              aria-label="Search experiments"
+              placeholder="Search names, versions, notes…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+          {filter('suites', suite, setSuite, entries.map(suiteName))}
+          {filter(
+            'categories',
+            category,
+            setCategory,
+            entries.map((e) => e.metadata?.category ?? ''),
+          )}
+          {filter('statuses', status, setStatus, entries.map(state))}
+        </div>
+      )}
+      <div className="panel">
+        {!entries.length ? (
+          <div className="empty">
+            <FileJson />
+            <h2>No reports imported</h2>
+            <p>Run an approved test or choose a qualification JSON to add it to your history.</p>
+            <button disabled={busy} className="secondary" onClick={pick}>
+              <FileUp size={15} />
+              Choose file
+            </button>
+          </div>
+        ) : !filtered.length ? (
+          <div className="empty">
+            No matching experiments
+            <button
+              className="link"
+              onClick={() => {
+                setCategory('')
+                setSuite('')
+                setStatus('')
+                setQuery('')
+              }}
+            >
+              Clear filters
+            </button>
+          </div>
+        ) : (
+          filtered.map((item) => {
+            const short = item.id.slice(0, 10)
+            const meta = item.metadata
+            return (
+              <div className="history-item" key={item.id}>
+                <button className="history-open" onClick={() => open(item.id)} disabled={busy}>
+                  <FileJson size={18} />
+                  <span>
+                    {entryName(item)}
+                    <small>
+                      {date(item.utc)} · {suiteName(item)} · {item.scope} · {item.attempts} tasks
+                    </small>
+                    {(meta?.category || meta?.label || meta?.engine) && (
+                      <small className="history-labels">
+                        {[meta.category, meta.engine, meta.label].filter(Boolean).join(' · ')}
+                      </small>
+                    )}
+                    {meta?.summary && <small>{meta.summary}</small>}
+                  </span>
+                  <code
+                    title={
+                      item.commit ? 'Agent-verified commit ' + item.commit : 'Local report ID ' + item.id
+                    }
+                  >
+                    {item.commit ? 'Git ' + item.commit.slice(0, 8) : short}
+                  </code>
+                  {item.remoteId ? (
+                    <ExecutionStatus status={state(item)} />
+                  ) : (
+                    <Status complete={item.complete} />
+                  )}
+                  <ChevronRight size={16} />
+                </button>
+                <button
+                  className="icon"
+                  title="Edit experiment"
+                  aria-label={'Edit ' + short}
+                  disabled={busy}
+                  onClick={() => edit(item)}
+                >
+                  <Pencil size={15} />
+                </button>
+                <button
+                  className="icon"
+                  title="Export report"
+                  aria-label={'Export ' + short}
+                  disabled={busy}
+                  onClick={() => exportReport(item.id)}
+                >
+                  <Download size={15} />
+                </button>
+                <button
+                  className="icon danger"
+                  title="Remove report"
+                  aria-label={'Remove ' + short}
+                  disabled={busy}
+                  onClick={() => remove(item)}
+                >
+                  <Trash2 size={15} />
+                </button>
+              </div>
+            )
+          })
+        )}
+      </div>
+      <button className="link" disabled={busy} onClick={example}>
+        Open example report <ArrowUpRight size={15} />
+      </button>
+    </div>
+  )
+}

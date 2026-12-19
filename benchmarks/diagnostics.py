@@ -18,6 +18,7 @@ import httpx
 from violett.prime.ollama import OllamaProvider
 from violett.prime.routing import ModelError
 
+from . import lab_trace
 from .diagnostics_prime import exercise
 from .local_models import _fingerprint, _metadata
 
@@ -163,6 +164,7 @@ async def _snapshot(
     context: int,
     *,
     initial: bool = False,
+    exclusive: bool = False,
 ) -> Row:
     tags = [m for m in _models(await _metadata(client, "tags")) if m.get("name") == name]
     if len(tags) != 1:
@@ -173,6 +175,10 @@ async def _snapshot(
     if any(m["name"] == name and m["digest"] != digest for m in resident):
         raise ModelError("resident_digest_mismatch")
     matches = [m for m in resident if m["digest"] == digest]
+    # A cold start must not displace another resident model. Also check
+    # subsequent snapshots in case another client starts using Ollama.
+    if exclusive and len(matches) != len(resident):
+        raise ModelError("competing_model_resident")
     if initial and not matches:
         return {"residency": "cold"}
     if len(matches) != 1:
@@ -188,6 +194,8 @@ async def _snapshot(
         or window <= 0
     ):
         raise ModelError("invalid_placement")
+    if exclusive and window != context:
+        raise ModelError("loaded_context_mismatch")
     return {
         "size": size,
         "size_vram": gpu,
@@ -219,6 +227,7 @@ async def _check_model(
     return {
         "tag": name,
         "context": context,
+        "advertised_context": limit,
         "quantization": quantization,
         "thinking": False,
         "template_sha256": _fingerprint(info.get("template")),
@@ -239,6 +248,7 @@ async def monitor(
     live: bool,
     quantization: str,
     sample: GPUReader | None,
+    exclusive: bool = False,
 ) -> AsyncGenerator[Probe, None]:
     """Share fail-closed inventory and hardware checks with the paired benchmark."""
     injected = provider.transport is not None or sample is not None
@@ -267,14 +277,32 @@ async def monitor(
         ):
             raise ModelError("invalid_version")
         checks["version"] = version
-        checks["before"] = await _snapshot(client, name, digest, provider.context, initial=True)
+        try:
+            checks["before"] = await _snapshot(
+                client, name, digest, provider.context, initial=True, exclusive=exclusive
+            )
+        except ModelError as exc:
+            # Before warmup there is no task trace to retain the refusal code.
+            if exclusive:
+                lab_trace.run_failure(exc.code)
+            raise
         model = await _check_model(client, name, provider.context, quantization)
+        advertised = model.pop("advertised_context")
         checks["model"] = {**model, "digest": digest}
+        lab_trace.emit("model_identity", advertised_context=advertised, **checks["model"])
         checks["gpu_before"] = _gpu(await read_gpu())
         _reconcile(checks["before"], checks["gpu_before"])
+        lab_trace.emit(
+            "environment_validated",
+            version=version,
+            gpu=checks["gpu_before"],
+            before=checks["before"],
+        )
 
         async def verify() -> Row:
-            placement = await _snapshot(client, name, digest, provider.context)
+            placement = await _snapshot(
+                client, name, digest, provider.context, exclusive=exclusive
+            )
             gpu = _gpu(await read_gpu())
             _reconcile(placement, gpu, checks["gpu_before"])
             return {"after": placement, "gpu": gpu}
@@ -309,11 +337,20 @@ async def diagnose(
             monitor(
                 provider, digest, checks, live=live, quantization=quantization, sample=sample
             ) as verify,
-            aclosing(exercise(provider, tool_diagnostics=trace)) as probes,
+            aclosing(
+                exercise(provider, tool_diagnostics=trace, residency=checks["before"]["residency"])
+            ) as probes,
         ):
             async for label, reading in probes:
                 checks[label] = reading
-                reading.update(await verify())
+                try:
+                    reading.update(await verify())
+                except ModelError as exc:
+                    # Preserve the cause before closing the suspended probe.
+                    if current := lab_trace.current_turn():
+                        current.error = exc.code
+                    raise
+                lab_trace.resources(reading, "after")
         report["ok"] = True
     except ModelError as exc:
         report["error"] = exc.code
@@ -321,6 +358,8 @@ async def diagnose(
         report["error"] = "ollama_unreachable"
     except (ValueError, TypeError, KeyError, RecursionError):
         report["error"] = "invalid_metadata_or_fixture"
+    if "error" in report:
+        lab_trace.run_failure(report["error"])
     return report
 
 

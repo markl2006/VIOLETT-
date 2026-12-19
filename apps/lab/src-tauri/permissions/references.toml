@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-references"
+description = "Read and append reviewed citations in Lab’s local reference journal."
+commands.allow = ["read_references", "append_reference"]

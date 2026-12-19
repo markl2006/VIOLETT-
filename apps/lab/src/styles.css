@@ -280,3 +280,4 @@ summary { cursor: pointer; color: var(--violet); }
   .filters .search { min-width: 120px; }
   .filters select { font-size: 12px; }
 }
+nav button:has(.lucide-orbit) { font-size: 12.4px; gap: 8px; white-space: normal; }

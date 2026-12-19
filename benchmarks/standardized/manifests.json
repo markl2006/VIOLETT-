@@ -1,0 +1,28 @@
+{
+  "ifeval": {
+    "version": "smoke-v1",
+    "dataset": "google/IFEval",
+    "revision": "966cd89545d6b6acfd7638bc708b98261ca58e84",
+    "dataset_sha256": "af054a4753e4dced3cc13096aad2e2d06a02071bb87285ef928b6891c97606d4",
+    "license": "Apache-2.0",
+    "split": "train",
+    "prompt_sha256": "2bccff130a67f5fa088c289104bdcc1205a0c7f179e0229f1698d242e96ba008",
+    "scorer_sha256": "93a50d7dc67c1cfb32672d3c99c89b227c1d9e4d8cbeb65958f811517fb3d0fc",
+    "policy": "Original prompts. Google strict and loose prompt-level checks. All constraints must pass. Equal prompt weights. Four public examples only.",
+    "source": "https://huggingface.co/datasets/google/IFEval/tree/966cd89545d6b6acfd7638bc708b98261ca58e84",
+    "retrieved": "2026-12-18"
+  },
+  "mmlu_pro": {
+    "version": "smoke-v1",
+    "dataset": "TIGER-Lab/MMLU-Pro",
+    "revision": "b189ec765aa7ed75c8acfea42df31fdae71f97be",
+    "dataset_sha256": "a58017db66ed1ab32a2f81c3bd53188920aa14ec9c6760d28e7b998e8c412bc0",
+    "license": "MIT",
+    "split": "validation",
+    "prompt_sha256": "5d8cbb7cc9c466b38e747e52642d622d6c35793cddc5cc96f206fdf9751381c4",
+    "scorer_sha256": "93a50d7dc67c1cfb32672d3c99c89b227c1d9e4d8cbeb65958f811517fb3d0fc",
+    "policy": "Direct zero-shot. Omit N/A options. TIGER three-stage extraction, exact label match. No extraction counts as incorrect. Equal question weights. Four validation examples only.",
+    "source": "https://huggingface.co/datasets/TIGER-Lab/MMLU-Pro/tree/b189ec765aa7ed75c8acfea42df31fdae71f97be",
+    "retrieved": "2026-12-18"
+  }
+}

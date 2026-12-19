@@ -1,0 +1,30 @@
+.supervisor .bar { flex-wrap: wrap; gap: 8px 14px; }
+.supervisor-status {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  color: var(--body);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.supervisor-status code { color: var(--muted); }
+.agent-offer { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--edge); }
+.agent-offer h3 { display: flex; align-items: center; gap: 7px; color: var(--violet); }
+.agent-offer pre {
+  max-height: min(19vh, 152px);
+  overflow: auto;
+  font: inherit;
+  line-height: 1.55;
+  unicode-bidi: plaintext;
+  color: var(--body);
+}
+.agent-offer dl { margin: 10px 0 15px; }
+.agent-offer dl > div { gap: 18px; padding: 4px 0; font-size: 12px; }
+.agent-offer dd { min-width: 0; color: var(--body); }
+.agent-offer p { flex: 1 1 260px; font-size: 12px; }
+.agent-offer button { flex: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .supervisor-spin { animation: supervisor-spin 1.5s linear infinite; }
+  @keyframes supervisor-spin { to { transform: rotate(360deg); } }
+}

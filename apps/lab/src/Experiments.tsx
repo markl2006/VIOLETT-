@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import type { Observation } from './agent'
+import { Efficiency } from './Efficiency'
 import { TaskMatrix } from './Dashboard'
 import {
   armLabels,
@@ -29,7 +31,15 @@ function formatMeasure(key: Measure, n: number | null) {
   return key.endsWith('_ns') ? duration(n) : pct(n)
 }
 
-export function Experiments({ report, inspect }: { report: Report; inspect: (index: number) => void }) {
+export function Experiments({
+  report,
+  inspect,
+  events,
+}: {
+  report: Report
+  events?: Observation[]
+  inspect: (index: number) => void
+}) {
   const [measure, setMeasure] = useState<Measure>('elapsed_ns')
   const [task, setTask] = useState<Task | ''>('')
   const { arms, by_task } = report
@@ -183,6 +193,7 @@ export function Experiments({ report, inspect }: { report: Report; inspect: (ind
           <small>Resource extrema come from before and after snapshots. The sampler can miss peaks.</small>
         </section>
       )}
+      {events && <Efficiency events={events} arms={arms} task={task} />}
       {!task && <TaskMatrix report={report} inspect={inspect} />}
     </div>
   )

@@ -1,0 +1,566 @@
+use super::*;
+use crate::{archive::Metadata, protocol::Suite};
+use std::io::{BufRead, BufReader};
+use std::process::Child;
+
+fn workdir() -> tempfile::TempDir {
+    tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap()
+}
+
+fn settings(suite: Suite) -> Settings {
+    Settings {
+        suite,
+        model: "qwen3.5:9b-q4_K_M".into(),
+        context: 8192,
+        configuration: "baseline".into(),
+        seed: 313,
+        repeats: 1,
+    }
+}
+
+#[test]
+fn landscape_requires_negotiated_support_and_matching_diagnostic() {
+    let mut message = json!({
+        "v":1, "platform":"Windows", "python":"3.11", "commit":"c".repeat(40),
+        "model":"qwen3.5:9b-q4_K_M", "digest":"d".repeat(64), "contexts":[8192],
+        "suites":["compatibility","diagnostic","qualification"]
+    });
+    let parse = |v: &Value| serde_json::from_value::<Health>(v.clone()).unwrap();
+    let original = parse(&message);
+    assert!(original.valid() && original.allows(&settings(Suite::Qualification)));
+    assert!(!original.allows(&settings(Suite::Ifeval)));
+    assert!(serde_json::to_value(&original)
+        .unwrap()
+        .get("landscape")
+        .is_none());
+    message["suites"] = json!([
+        "compatibility",
+        "diagnostic",
+        "qualification",
+        "ifeval",
+        "mmlu_pro"
+    ]);
+    assert!(!parse(&message).valid());
+    message["landscape"] = json!({"v":2,"ready":true});
+    assert!(!parse(&message).valid());
+    message["landscape"] = json!({"v":1,"ready":false});
+    let unready = parse(&message);
+    assert!(unready.valid() && !unready.allows(&settings(Suite::MmluPro)));
+    message["landscape"]["ready"] = json!(true);
+    let ready = parse(&message);
+    assert!(ready.valid());
+    for suite in [Suite::Ifeval, Suite::MmluPro] {
+        let mut s = settings(suite);
+        for n in 0..=5 {
+            s.repeats = n;
+            assert_eq!(ready.allows(&s), (1..=3).contains(&n));
+        }
+        s.repeats = 1;
+        let mut wire = json!(s);
+        assert_eq!(wire["suite"], s.label());
+        for (key, value) in [
+            ("model", json!("qwen3.5:9b")),
+            ("configuration", json!("heldout")),
+            ("seed", json!(0)),
+            ("context", json!(16384)),
+        ] {
+            let mut bad = wire.clone();
+            bad[key] = value;
+            assert!(!ready.allows(&serde_json::from_value(bad).unwrap()));
+        }
+        wire["path"] = json!("other.json");
+        assert!(serde_json::from_value::<Settings>(wire).is_err());
+    }
+    assert!(serde_json::from_value::<Suite>(json!("mmlu")).is_err());
+}
+
+#[test]
+fn landscape_never_accepts_private_text_or_tool_execution_on_replay() {
+    let run = Run {
+        id: "b".repeat(32),
+        status: "running".into(),
+        settings: settings(Suite::Ifeval),
+        utc: "2026-01-02T01:02:03Z".into(),
+        commit: "a".repeat(40),
+        last_seq: 2,
+        error: None,
+    };
+    let mut task = json!({"seq":2,"utc":run.utc,"kind":"task_started","data":{
+        "arm":"bare","task":"ifeval_1001","repeat":1,"scored":true,"restricted":true
+    }});
+    let valid = |value: &Value| {
+        serde_json::from_value::<Event>(value.clone())
+            .unwrap()
+            .valid(&run, 2)
+    };
+    assert!(valid(&task));
+    for key in [
+        "prompt",
+        "response",
+        "answer_key",
+        "messages",
+        "arguments",
+        "reasoning",
+        "token",
+        "raw_text",
+    ] {
+        let mut bad = task.clone();
+        bad["data"][key] = json!("private");
+        assert!(!valid(&bad));
+    }
+    task["kind"] = json!("tool_executed");
+    task["data"]["name"] = json!("calculate");
+    task["data"]["execution"] = json!(true);
+    assert!(!valid(&task));
+}
+
+#[test]
+fn interrupted_landscape_run_reopens_without_a_report_or_warmup_credit() {
+    let dir = workdir();
+    let mut db = Archive::open(dir.path()).unwrap();
+    let run = Run {
+        id: "a".repeat(32),
+        status: "interrupted".into(),
+        settings: settings(Suite::MmluPro),
+        utc: "2026-01-02T01:02:03Z".into(),
+        commit: "c".repeat(40),
+        last_seq: 4,
+        error: Some("agent_restarted".into()),
+    };
+    let events: Vec<Event> = serde_json::from_value(json!([
+        {"seq":1,"utc":run.utc,"kind":"run_started","data":{
+            "suite":"mmlu_pro","commit":run.commit,"digest":"d".repeat(64)}},
+        {"seq":2,"utc":run.utc,"kind":"task_completed","data":{
+            "arm":"full","task":"warmup","repeat":1,"scored":false,"status":"succeeded","tool_calls":0}},
+        {"seq":3,"utc":run.utc,"kind":"task_started","data":{
+            "arm":"bare","task":"mmlu_pro_2","repeat":1,"scored":true,"restricted":true}},
+        {"seq":4,"utc":run.utc,"kind":"run_completed","data":{
+            "status":run.status,"error":run.error,"execution_status":"interrupted"}}
+    ])).unwrap();
+    db.record_page(&run, 0, &events).unwrap();
+    let id = db.finish(run, Value::Null).unwrap().unwrap();
+    drop(db);
+    let db = Archive::open(dir.path()).unwrap();
+    let list = serde_json::to_value(db.list().unwrap()).unwrap();
+    assert_eq!(list[0]["attempts"], 0);
+    assert_eq!(list[0]["complete"], false);
+    assert_eq!(list[0]["status"], "interrupted");
+    let copy = serde_json::to_value(db.load(&id).unwrap()).unwrap();
+    assert!(copy["remote"]["report"].is_null());
+    assert_eq!(copy["remote"]["events"], json!(events));
+}
+
+#[test]
+fn discovers_only_private_windows_peers() {
+    let peer = json!({"ID":"n123","DNSName":"pc.my-tailnet.ts.net.","Online":true,
+        "OS":"windows","TailscaleIPs":["fd00::1","100.80.1.1"]});
+    let mut status = json!({"BackendState":"Running","Peer":{"k":peer}});
+    let items = devices(&status).unwrap();
+    assert_eq!(items[0].name, "pc.my-tailnet.ts.net");
+    assert!(serde_json::to_value(&items).unwrap()[0]
+        .get("addr")
+        .is_none());
+    for (key, bad) in [
+        ("OS", json!("linux")),
+        ("DNSName", json!("x@public.org/t.ts.net")),
+        ("DNSName", json!("pc.local")),
+        ("TailscaleIPs", json!(["127.0.0.1", "100.128.0.1"])),
+    ] {
+        status["Peer"]["k"] = peer.clone();
+        status["Peer"]["k"][key] = bad;
+        assert!(devices(&status).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn rejects_private_malformed_and_misordered_events() {
+    let dir = workdir();
+    let db = Archive::open(dir.path()).unwrap();
+    let mut run = Run {
+        id: "a".repeat(32),
+        status: "running".into(),
+        settings: settings(Suite::Qualification),
+        utc: "2026-01-02T01:02:03Z".into(),
+        commit: "b".repeat(40),
+        last_seq: 10,
+        error: None,
+    };
+    let event = json!({"seq":1,"kind":"run_started","utc":run.utc,
+        "data":{"suite":"qualification","commit":run.commit,"digest":"d".repeat(64)}});
+    let append = |run: &Run, after, v: Value| {
+        db.record_page(run, after, &[serde_json::from_value(v).unwrap()])
+    };
+    append(&run, 0, event.clone()).unwrap();
+    append(&run, 0, event.clone()).unwrap();
+    let mut changed = event.clone();
+    changed["data"]["digest"] = json!("e".repeat(64));
+    assert!(append(&run, 0, changed).is_err());
+    for (key, val) in [
+        ("seq", json!(4)),
+        ("utc", json!("yesterday")),
+        ("kind", json!("free_text")),
+        ("data", json!({"nested":{"reasoning":"private"}})),
+        ("data", json!({"text":"<think>hidden"})),
+        ("data", json!({"x":9007199254740992_u64})),
+        ("data", json!("wrong")),
+    ] {
+        let mut bad = event.clone();
+        bad[key] = val;
+        assert!(append(&run, 0, bad).is_err());
+    }
+    run.settings.configuration = "heldout".into();
+    let restricted = json!({"seq":2,"kind":"response","utc":run.utc,"data":{
+        "task":"decision","arm":"full","repeat":1,"response":"restricted"}});
+    assert!(append(&run, 1, restricted).is_err());
+}
+
+#[test]
+fn annotations_survive_duplicate_import_and_never_create_provenance() {
+    let dir = workdir();
+    let db = Archive::open(dir.path()).unwrap();
+    let file = dir.path().join("report.json");
+    std::fs::write(&file, include_bytes!("../../../fixtures/baseline-v11.json")).unwrap();
+    let source = db.import(&file).unwrap();
+    let mut fields = json!({"name":"Reliability","label":"manual","engine":"V1.1","category":"tools",
+        "summary":"","hypothesis":"No extra calls","notes":"1"});
+    db.save_metadata(&source.id, serde_json::from_value(fields.clone()).unwrap())
+        .unwrap();
+    fields["name"] = json!("a".repeat(161));
+    assert!(db
+        .save_metadata(
+            &source.id,
+            serde_json::from_value::<Metadata>(fields.clone()).unwrap()
+        )
+        .is_err());
+    fields["commit"] = json!("c".repeat(40));
+    assert!(serde_json::from_value::<Metadata>(fields).is_err());
+    db.import(&file).unwrap();
+    let list = serde_json::to_value(db.list().unwrap()).unwrap();
+    assert_eq!(list[0]["metadata"]["name"], "Reliability");
+    assert_eq!(list[0]["repeats"], 1);
+    assert_eq!(list[0]["commit"], Value::Null);
+    assert_eq!(
+        serde_json::to_value(db.load(&source.id).unwrap()).unwrap(),
+        serde_json::to_value(source).unwrap()
+    );
+}
+
+fn verify_qualification_history(db: Archive, root: &Path, id: &str, loaded: &Value) {
+    use crate::protocol::Remote;
+    let remote = &loaded["remote"];
+    let mut envelope: Remote = serde_json::from_value(remote.clone()).unwrap();
+    let final_event = &mut envelope.events.last_mut().unwrap().data;
+    assert_eq!(final_event["execution_status"], "completed");
+    assert_eq!(
+        final_event["outcomes"],
+        json!({
+            "scheduled":49, "captured":49, "runtime_successes":45,
+            "runtime_failures":4, "evaluation_misses":4
+        })
+    );
+    final_event["outcomes"]["runtime_successes"] = json!(49);
+    assert!(envelope.validate().is_err());
+
+    let metadata = json!({"name":"Baseline 49","label":"manual","engine":"V1.1",
+        "category":"qualification","hypothesis":"","notes":"Review failures.\nKeep all 49.","summary":""});
+    db.save_metadata(id, serde_json::from_value(metadata.clone()).unwrap())
+        .unwrap();
+    drop(db);
+    let reopened = Archive::open(root).unwrap();
+    let list = serde_json::to_value(reopened.list().unwrap()).unwrap();
+    let entry = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == id)
+        .unwrap();
+    assert_eq!(entry["status"], "completed");
+    assert_eq!(entry["metadata"], metadata);
+    assert_eq!(entry["model"], remote["report"]["checks"]["model"]["tag"]);
+    assert_eq!(
+        entry["digest"],
+        remote["report"]["checks"]["model"]["digest"]
+    );
+    assert_eq!(entry["commit"], remote["run"]["commit"]);
+    assert_eq!(
+        serde_json::to_value(reopened.load(id).unwrap()).unwrap(),
+        *loaded
+    );
+
+    // Replay the original Phase B spelling into a separate empty archive.
+    envelope.run.status = "failed".into();
+    envelope.run.error = Some("benchmark_failed".into());
+    envelope.events.last_mut().unwrap().data =
+        json!({"status":"failed","error":"benchmark_failed"});
+    envelope.validate().unwrap();
+    assert!(envelope.legacy_completion());
+    let original = serde_json::to_value(&envelope).unwrap();
+    let old_dir = workdir();
+    let mut old = Archive::open(old_dir.path()).unwrap();
+    for chunk in envelope.events.chunks(128) {
+        old.record_page(&envelope.run, chunk[0].seq - 1, chunk)
+            .unwrap();
+    }
+    let local = old
+        .finish(envelope.run.clone(), envelope.report.clone())
+        .unwrap()
+        .unwrap();
+    drop(old);
+    let old = Archive::open(old_dir.path()).unwrap();
+    assert_eq!(
+        serde_json::to_value(old.list().unwrap()).unwrap()[0]["status"],
+        "completed"
+    );
+    assert_eq!(
+        serde_json::to_value(old.load(&local).unwrap()).unwrap()["remote"],
+        original
+    );
+
+    envelope.run.error = Some("worker_failed".into());
+    assert!(!envelope.legacy_completion());
+    envelope.run.error = Some("benchmark_failed".into());
+    envelope.report["interruption"][0]["cancelled"] = json!(false);
+    assert!(!envelope.legacy_completion());
+    envelope.report["interruption"][0]["cancelled"] = json!(true);
+    let event = envelope
+        .events
+        .iter_mut()
+        .find(|e| e.kind == "task_completed" && e.data["scored"] == true)
+        .unwrap();
+    event.data["elapsed_ns"] = json!(1);
+    assert!(!envelope.legacy_completion());
+}
+
+pub(super) struct Fixture(Child);
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn verify_landscape_history(db: &Archive, loaded: &Value, settings: &Settings) {
+    use crate::protocol::Remote;
+    let remote = &loaded["remote"];
+    let r = &remote["report"];
+    let expected = 8 * usize::from(settings.repeats);
+    let entry = &serde_json::to_value(db.list().unwrap()).unwrap()[0];
+    assert_eq!(entry["id"], loaded["id"]);
+    assert_eq!(entry["suite"], settings.label());
+    assert_eq!(entry["status"], "completed");
+    assert_eq!(entry["attempts"], expected);
+    assert_eq!(r["rows"].as_array().unwrap().len(), expected);
+    assert_eq!(entry["commit"], r["manifest"]["commit"]);
+    assert_eq!(entry["digest"], r["checks"]["model"]["digest"]);
+    assert_eq!(r["rows"][0]["error"], "output_limit");
+    assert_eq!(r["rows"][0]["calls"][0]["completed"], false);
+    let events = remote["events"].as_array().unwrap();
+    assert!(events.len() > 128); // force at least two event pages
+    let terminal = &events.last().unwrap()["data"];
+    assert_eq!(terminal["execution_status"], "completed");
+    assert_eq!(terminal["outcomes"]["runtime_failures"], 1);
+    assert!(terminal["outcomes"]["evaluation_misses"].as_u64().unwrap() > 0);
+    for (path, value) in [
+        ("/manifest/commit", json!("b".repeat(40))),
+        ("/manifest/adapter/dataset_sha256", json!("f".repeat(64))),
+        ("/manifest/adapter/scorer_sha256", json!("e".repeat(64))),
+        ("/manifest/retrieval", json!(true)),
+        ("/manifest/max_calls", json!(3)),
+        ("/checks/model/digest", json!("e".repeat(64))),
+        ("/rows/0/arm", json!("full")),
+        ("/rows/0/scores/strict", json!(true)),
+        ("/rows/1/calls/0/output_tokens", json!(99)),
+        ("/rows/1/after/provider/context_length", json!(4096)),
+        ("/rows/1/elapsed_ns", json!(0)),
+    ] {
+        let mut bad: Remote = serde_json::from_value(remote.clone()).unwrap();
+        *bad.report.pointer_mut(path).unwrap() = value;
+        assert!(bad.validate().is_err(), "accepted altered {path}");
+    }
+    let mut bad: Remote = serde_json::from_value(remote.clone()).unwrap();
+    bad.events.last_mut().unwrap().data["outcomes"]["evaluation_misses"] = json!(0);
+    assert!(bad.validate().is_err());
+}
+
+// This test-only HTTP client and Python fixture cannot be selected in the app.
+// No Tailscale reconfiguration, Keychain write, persistent report or live model.
+pub(super) fn fixture(options: &[&str]) -> (Fixture, Link) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../..")
+        .canonicalize()
+        .unwrap();
+    let mut server = Fixture(
+        Command::new(root.join(".venv/bin/python"))
+            .current_dir(&root)
+            .env("PYTHONPATH", "services/lab-agent:src:tests:.")
+            .args(["-u", "apps/lab/src-tauri/tests/contract.py"])
+            .args(options)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut line = String::new();
+    BufReader::new(server.0.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let (port, code) = line.trim().split_once(' ').unwrap();
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert("Tailscale-User-Login", "fixture".parse().unwrap());
+    let mut link = Link {
+        client: Client::builder()
+            .no_proxy()
+            .default_headers(headers)
+            .retry(reqwest::retry::never())
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap(),
+        origin: format!("http://127.0.0.1:{port}/v1"),
+        token: None,
+    };
+    assert!(link.health().is_err());
+    link.token = Some(link.exchange(code).unwrap());
+    assert!(link.exchange(code).is_err());
+    (server, link)
+}
+
+#[test]
+#[ignore = "requires the Python test environment at the repository root"]
+fn private_agent_contract() {
+    let (_server, link) = fixture(&[]);
+    let initial = link.health().unwrap();
+    let offer_id = "a".repeat(64);
+    assert!(initial.latest.is_none() && initial.compatible_offer(&offer_id).is_some());
+    let wire = json!(initial);
+    assert_eq!(wire["supervisor"]["phase"], "available");
+    assert!(wire["supervisor"].get("challenge").is_none());
+    let dir = workdir();
+    {
+        let db = Archive::open(dir.path()).unwrap();
+        assert_eq!(
+            link.approve(&db, &offer_id, |_| false, || panic!("approval sent"))
+                .unwrap_err(),
+            "Windows agent update cancelled."
+        );
+        let config = settings(Suite::Ifeval);
+        assert!(!link.health().unwrap().allows(&config));
+        assert!(link.start(config.clone(), &db).is_err());
+        assert!(link.submit(&"a".repeat(32), &config).is_err());
+        assert!(link.health().unwrap().latest.is_none());
+    }
+    let mut count = 0;
+    for (suite, conf) in [
+        (Suite::Diagnostic, "baseline"),
+        (Suite::Qualification, "baseline"),
+        (Suite::Qualification, "heldout"),
+        (Suite::Ifeval, "baseline"),
+        (Suite::MmluPro, "baseline"),
+        (Suite::Compatibility, "baseline"),
+    ] {
+        let mut config = settings(suite);
+        config.configuration = conf.into();
+        if suite.landscape() {
+            config.repeats = 2;
+            assert!(link.health().unwrap().allows(&config));
+        }
+        let mut db = Archive::open(dir.path()).unwrap();
+        let start = link.start(config.clone(), &db).unwrap();
+        assert_eq!(link.submit(&start.id, &config).unwrap().id, start.id);
+        let mut after = 0;
+        let mut restarted = false;
+        let mut saved = None;
+        for _ in 0..500 {
+            let page = link.sync(&mut db, &start.id, after).unwrap();
+            if let Some(id) = page.archived {
+                assert_eq!(page.run.status, "succeeded");
+                saved = Some(id);
+                break;
+            }
+            if !restarted {
+                // Lose the webview cursor and local connection. Replay the first page.
+                drop(db);
+                db = Archive::open(dir.path()).unwrap();
+                restarted = true;
+            } else {
+                after += page.events.len() as u32;
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        drop(db);
+        let db = Archive::open(dir.path()).unwrap();
+        let id = saved.unwrap();
+        let loaded = serde_json::to_value(db.load(&id).unwrap()).unwrap();
+        assert_eq!(loaded["remote"]["run"]["id"], start.id);
+        assert_eq!(loaded["report"].is_object(), suite == Suite::Qualification);
+        count += 1;
+        assert_eq!(db.list().unwrap().len(), count);
+        if suite == Suite::Qualification && conf == "baseline" {
+            verify_qualification_history(db, dir.path(), &id, &loaded);
+        } else if suite.landscape() {
+            verify_landscape_history(&db, &loaded, &config);
+            let mut db = db;
+            let mut cursor = 0;
+            loop {
+                let replay = link.sync(&mut db, &start.id, cursor).unwrap();
+                assert!(!replay.events.is_empty());
+                cursor += replay.events.len() as u32;
+                if cursor == replay.run.last_seq {
+                    assert_eq!(replay.archived.as_deref(), Some(id.as_str()));
+                    break;
+                }
+                assert!(replay.archived.is_none());
+            }
+            assert_eq!(serde_json::to_value(db.load(&id).unwrap()).unwrap(), loaded);
+            assert_eq!(link.submit(&start.id, &config).unwrap().status, "succeeded");
+            // No header: a Phase B client must not receive a new enum or field.
+            let legacy: Health = link
+                .client
+                .get(format!("{}/health", link.origin))
+                .bearer_auth(link.token.as_ref().unwrap())
+                .send()
+                .unwrap()
+                .json()
+                .unwrap();
+            assert!(legacy.valid() && legacy.latest.is_none() && !legacy.allows(&config));
+            assert!(legacy.handshake().is_none());
+        }
+    }
+    let mut db = Archive::open(dir.path()).unwrap();
+    let start = link.start(settings(Suite::Compatibility), &db).unwrap();
+    assert!(link.start(settings(Suite::Compatibility), &db).is_err());
+    assert!(link
+        .approve(
+            &db,
+            &offer_id,
+            |_| panic!("busy"),
+            || panic!("approval sent")
+        )
+        .is_err());
+    link.cancel(&start.id).unwrap();
+    for _ in 0..100 {
+        let page = link.sync(&mut db, &start.id, 0).unwrap();
+        if let Some(id) = page.archived {
+            assert_eq!(page.run.status, "cancelled");
+            db.remove(&id).unwrap();
+            assert!(link.sync(&mut db, &start.id, 0).unwrap().removed);
+            assert_eq!(db.list().unwrap().len(), count);
+            let pending = std::cell::Cell::new(false);
+            link.approve(
+                &db,
+                &offer_id,
+                |offer| {
+                    assert_eq!(offer.version, "1.1.0");
+                    assert_eq!(offer.commit, "d".repeat(40));
+                    true
+                },
+                || pending.set(true),
+            )
+            .unwrap();
+            assert!(pending.get());
+            let updating = link.health().unwrap();
+            assert!(updating.updating() && !updating.allows(&settings(Suite::Compatibility)));
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("cancel did not settle");
+}

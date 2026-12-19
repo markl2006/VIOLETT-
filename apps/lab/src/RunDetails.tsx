@@ -1,12 +1,15 @@
 import { useState } from 'react'
-import type { Selection } from './library'
+import type { Report } from './report'
+import type { Entry, Selection } from './library'
 import { duration, Facts, fmt, Modal, Notice, platform, RecordView } from './shared'
 
 export function RunDetails({
-  selection: { report, id },
+  selection: { report, id, remote },
+  entry,
   close,
 }: {
-  selection: Selection
+  entry?: Entry
+  selection: Selection & { report: Report }
   close: () => void
 }) {
   const [page, setPage] = useState('Metadata')
@@ -24,6 +27,19 @@ export function RunDetails({
       {page === 'Metadata' && (
         <>
           <Notice report={report} />
+          {remote && (
+            <Facts
+              items={[
+                ['Run ID', <code>{remote.run.id}</code>],
+                ['Execution', entry?.status ?? remote.run.status],
+                ['Original agent status', [remote.run.status, remote.run.error].filter(Boolean).join(' · ')],
+                ['Events saved', remote.events.length],
+                ['Experiment name', entry?.metadata?.name || '—'],
+                ['Cognitive engine version', entry?.metadata?.engine || '—'],
+                ['Notes', entry?.metadata?.notes || '—'],
+              ]}
+            />
+          )}
           <Facts
             items={[
               ['Local report ID', <code>{id}</code>],
@@ -51,7 +67,7 @@ export function RunDetails({
               ['Prompt set SHA-256', <code>{report.prompts_sha256}</code>],
               ['Template SHA-256', <code>{model?.template_sha256 ?? '—'}</code>],
               ['Parameters SHA-256', <code>{model?.parameters_sha256 ?? '—'}</code>],
-              ['Commit / benchmark version', 'Not recorded'],
+              ['Agent-verified commit', remote ? <code>{remote.run.commit}</code> : 'Not recorded'],
             ]}
           />
         </>

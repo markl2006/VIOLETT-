@@ -73,6 +73,7 @@ def _run(log: TextIO, result: Result) -> None:
         PYTHONIOENCODING="utf-8",
         PYTHONUTF8="1",
         PYTHONUNBUFFERED="1",
+        PYTHONDONTWRITEBYTECODE="1",
         PYTHON_COLORS="0",
     )
     with subprocess.Popen(

@@ -1,0 +1,115 @@
+name: VIOLETT Lab
+
+on:
+  # Exercise the Windows-only worker and supervisor checks without publishing
+  # a release or opening a pull request from the installation audit branch.
+  push:
+    branches: ['codex/lab-private-updates']
+    paths:
+      - 'services/lab-agent/**'
+      - 'services/lab-supervisor/**'
+      - 'scripts/lab_agent_release.py'
+      - 'scripts/windows_tests.py'
+      - 'tests/test_lab_agent*.py'
+      - 'docs/lab/private-updates.md'
+      - '.github/workflows/lab.yml'
+      - 'uv.lock'
+      - 'pyproject.toml'
+  pull_request:
+    paths:
+      - 'apps/lab/**'
+      - 'services/lab-agent/**'
+      - 'services/lab-supervisor/**'
+      - 'benchmarks/**'
+      - 'src/violett/prime/**'
+      - 'tests/test_lab*.py'
+      - 'scripts/lab_release*'
+      - 'scripts/lab_agent_release.py'
+      - 'scripts/lab_private_release.py'
+      - 'docs/lab/private-updates.md'
+      - '.github/workflows/lab-private-release.yml'
+      - 'scripts/windows_tests.py'
+      - '.github/workflows/lab-agent-release.yml'
+      - '.github/workflows/lab-release.yml'
+      - '.github/workflows/lab.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-agent:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.15']
+    env:
+      PYTHONPATH: src
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Parse the Windows enrollment and launch instructions without executing them
+        if: matrix.python == '3.11'
+        shell: powershell
+        run: |
+          $guide = Get-Content -LiteralPath docs/lab/private-updates.md -Raw -Encoding UTF8
+          $blocks = [regex]::Matches($guide, '(?ms)^```powershell\r?\n(.*?)^```\r?$')
+          if ($blocks.Count -ne 2) { throw 'Expected enrollment and startup commands' }
+          foreach ($block in $blocks) {
+            $tokens = $null
+            $parseErrors = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseInput(
+              $block.Groups[1].Value, [ref]$tokens, [ref]$parseErrors)
+            if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
+          }
+      - name: Check the Windows agent, job limits and cancellation
+        run: |
+          python -m pip install uv==0.11.32
+          uv sync --frozen --python (Get-Command python).Source
+          .\.venv\Scripts\python.exe -m unittest discover -s tests -p 'test_lab_agent*.py' -v
+      - name: Exercise signed slots, recovery and Windows socket handoff
+        if: matrix.python == '3.11'
+        run: |
+          uv sync --project services/lab-supervisor --locked --no-build --python (Get-Command python).Source
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\services\lab-supervisor\.venv\Scripts\python.exe -I -B -m unittest discover -s services/lab-supervisor/tests -v
+
+  desktop:
+    if: github.event_name == 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - name: Prepare offline fixtures
+        run: |
+          python -m pip install uv==0.11.32
+          uv sync --frozen --python "$(command -v python)"
+      - name: Check release policy with no signing or publication
+        run: |
+          bash -n scripts/lab_release_macos.sh
+          python -m unittest discover -s tests -p 'test_lab_release*.py' -v
+          python -m unittest discover -s tests -p 'test_lab_private_release.py' -v
+      - name: Check the desktop and Python agent contract
+        working-directory: apps/lab
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          cargo fmt --manifest-path src-tauri/Cargo.toml --check
+          cargo test --manifest-path src-tauri/Cargo.toml --locked -- --include-ignored
+          cargo test --manifest-path src-tauri/Cargo.toml --features private-updates --locked -- --include-ignored --skip public_repository_smoke
+          npm run tauri -- build --debug --bundles app

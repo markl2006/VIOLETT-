@@ -1,0 +1,636 @@
+//! Private Lab v1 contracts. The webview supplies typed options and identifiers,
+//! never a URL, revision, command line, filesystem path or long-lived credential.
+pub mod supervisor;
+use crate::{report, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub const INVALID: &str = "Invalid Windows agent response. Check the Lab versions and saved run.";
+pub const MAX_EVENTS: u32 = 16_000;
+pub const TRACE_BYTES: usize = 16 * 1024 * 1024;
+
+pub fn hex_id(value: &str, len: usize) -> bool {
+    value.len() == len
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
+fn approved(model: &str) -> bool {
+    matches!(model, "qwen3.5:9b" | "qwen3.5:9b-q4_K_M")
+}
+
+#[derive(Serialize, Deserialize, PartialEq, Debug, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum Suite {
+    Compatibility,
+    Diagnostic,
+    Qualification,
+    Ifeval,
+    #[serde(rename = "mmlu_pro")]
+    MmluPro,
+}
+
+impl Suite {
+    pub fn landscape(self) -> bool {
+        matches!(self, Self::Ifeval | Self::MmluPro)
+    }
+}
+
+#[derive(Serialize, Deserialize, PartialEq, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Settings {
+    pub suite: Suite,
+    pub model: String,
+    pub context: u32,
+    pub configuration: String,
+    pub repeats: u8,
+    pub seed: u32,
+}
+
+impl Settings {
+    pub fn valid(&self) -> bool {
+        approved(&self.model)
+            && self.context == 8192
+            && matches!(self.configuration.as_str(), "baseline" | "heldout")
+            && (1..=5).contains(&self.repeats)
+            && self.seed <= i32::MAX as u32
+            && (self.suite == Suite::Qualification
+                || (self.seed == 313
+                    && self.configuration == "baseline"
+                    && self.repeats <= if self.suite.landscape() { 3 } else { 1 }))
+    }
+
+    fn restricted(&self) -> bool {
+        self.suite.landscape() || self.configuration == "heldout"
+    }
+
+    pub fn label(&self) -> &str {
+        match self.suite {
+            Suite::Diagnostic => "diagnostic",
+            Suite::Compatibility => "compatibility",
+            Suite::Qualification => &self.configuration,
+            Suite::Ifeval => "ifeval",
+            Suite::MmluPro => "mmlu_pro",
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, PartialEq, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Run {
+    pub id: String,
+    pub status: String,
+    pub settings: Settings,
+    pub utc: String,
+    pub commit: String,
+    pub last_seq: u32,
+    pub error: Option<String>,
+}
+
+impl Run {
+    pub fn terminal(&self) -> bool {
+        !matches!(self.status.as_str(), "running" | "cancelling")
+    }
+
+    pub fn valid(&self) -> bool {
+        hex_id(&self.id, 32)
+            && hex_id(&self.commit, 40)
+            && self.settings.valid()
+            && report::timestamp(&self.utc)
+            && self.last_seq <= MAX_EVENTS
+            && self.error.as_deref().is_none_or(report::code)
+            && matches!(
+                self.status.as_str(),
+                "running" | "cancelling" | "succeeded" | "failed" | "cancelled" | "interrupted"
+            )
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct System {
+    total_bytes: u64,
+    available_bytes: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Gpu {
+    name: String,
+    driver: String,
+    total_mib: u32,
+    free_mib: u32,
+    utilization_pct: Option<u8>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Ollama {
+    version: String,
+    residency: String,
+    placement: Option<String>,
+    context_length: Option<u32>,
+    size_vram: Option<u64>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Landscape {
+    v: u8,
+    ready: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Health {
+    v: u8,
+    platform: String,
+    python: String,
+    cpu_pct: Option<f64>,
+    system: Option<System>,
+    gpu: Option<Gpu>,
+    ollama: Option<Ollama>,
+    error: Option<String>,
+    pub commit: String,
+    pub model: String,
+    pub digest: String,
+    contexts: Vec<u32>,
+    suites: Vec<Suite>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    landscape: Option<Landscape>,
+    #[serde(
+        default,
+        deserialize_with = "supervisor::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub supervisor: Option<supervisor::Supervisor>,
+    pub latest: Option<Run>,
+}
+
+impl Health {
+    // A new agent commit requires a new diagnostic. Landscape readiness is
+    // deliberately separate from support for the negotiated wire protocol.
+    pub fn supports(&self, protocol: u8, landscape: u8) -> bool {
+        self.v == protocol
+            && self.landscape.as_ref().is_some_and(|l| l.v == landscape)
+            && [
+                Suite::Compatibility,
+                Suite::Diagnostic,
+                Suite::Qualification,
+            ]
+            .iter()
+            .all(|suite| self.suites.contains(suite))
+    }
+
+    pub fn allows(&self, settings: &Settings) -> bool {
+        settings.valid()
+            && !self.updating()
+            && self.model == settings.model
+            && self.suites.contains(&settings.suite)
+            && (!settings.suite.landscape()
+                || self.landscape.as_ref().is_some_and(|l| l.v == 1 && l.ready))
+    }
+
+    pub fn valid(&self) -> bool {
+        self.v == 1
+            && approved(&self.model)
+            && self
+                .supervisor
+                .as_ref()
+                .is_none_or(supervisor::Supervisor::valid)
+            && self.landscape.as_ref().is_none_or(|l| l.v == 1)
+            && [Suite::Ifeval, Suite::MmluPro]
+                .iter()
+                .all(|s| self.suites.contains(s) == self.landscape.is_some())
+            && self
+                .suites
+                .iter()
+                .enumerate()
+                .all(|(i, s)| !self.suites[..i].contains(s))
+            && self
+                .latest
+                .as_ref()
+                .is_none_or(|r| !r.settings.suite.landscape() || self.landscape.is_some())
+            && self.contexts == [8192]
+            && hex_id(&self.commit, 40)
+            && hex_id(&self.digest, 64)
+            && self.latest.as_ref().is_none_or(Run::valid)
+            && self.cpu_pct.is_none_or(|n| (0.0..=100.0).contains(&n))
+            && self
+                .system
+                .as_ref()
+                .is_none_or(|s| s.available_bytes <= s.total_bytes)
+            && self.gpu.as_ref().is_none_or(|g| {
+                g.free_mib <= g.total_mib && g.utilization_pct.is_none_or(|u| u <= 100)
+            })
+            && self.error.as_deref().is_none_or(report::code)
+    }
+}
+
+// Only the authenticated, reviewed agent can produce a trace. Imports do not
+// accept remote envelopes. Check again for private fields and hidden output
+// before sending events to the renderer or writing an archive.
+fn public(value: &Value, restricted: bool, depth: u8) -> bool {
+    if depth > 16 {
+        return false;
+    }
+    match value {
+        Value::Object(map) => map.iter().all(|(key, v)| {
+            let key = key.to_ascii_lowercase();
+            !matches!(
+                key.as_str(),
+                "reasoning"
+                    | "thinking_content"
+                    | "analysis"
+                    | "chain_of_thought"
+                    | "answer_key"
+                    | "private_key"
+                    | "authorization"
+                    | "token"
+                    | "secret"
+                    | "password"
+                    | "api_key"
+                    | "account"
+                    | "session"
+            ) && !(key == "thinking" && v != false)
+                && !(restricted
+                    && !v.is_null()
+                    && matches!(
+                        key.as_str(),
+                        "prompt"
+                            | "response"
+                            | "arguments"
+                            | "result"
+                            | "verified_result"
+                            | "review_text"
+                            | "messages"
+                    ))
+                && public(v, restricted, depth + 1)
+        }),
+        Value::Array(items) => items.iter().all(|v| public(v, restricted, depth + 1)),
+        Value::String(s) => report::visible(s),
+        Value::Number(_) => report::safe_numbers(value),
+        _ => true,
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Event {
+    pub seq: u32,
+    utc: String,
+    pub kind: String,
+    pub data: Value,
+}
+
+impl Event {
+    pub fn valid(&self, run: &Run, expected: u32) -> bool {
+        let d = &self.data;
+        if self.seq != expected
+            || self.seq > run.last_seq
+            || !report::timestamp(&self.utc)
+            || !d.is_object()
+            || !public(d, run.settings.restricted(), 0)
+            || (run.settings.suite.landscape() && !report::landscape::event_allowed(self))
+            || serde_json::to_vec(d).map_or(true, |v| v.len() > 65536)
+        {
+            return false;
+        }
+        let task = d["task"].as_str().is_some_and(report::code)
+            && d["arm"].as_str().is_some_and(report::code)
+            && d["repeat"]
+                .as_u64()
+                .is_some_and(|r| r > 0 && r <= run.settings.repeats as u64);
+        if self.seq == 1 && self.kind != "run_started" {
+            return false;
+        }
+        if d.as_object().is_none_or(|fields| {
+            fields.iter().any(|(key, v)| {
+                (key.ends_with("_ns") || key.ends_with("_bytes") || key.ends_with("_tokens"))
+                    && !v.is_null()
+                    && !v.is_u64()
+            })
+        }) {
+            return false;
+        }
+        let round = d["model_round"]
+            .as_u64()
+            .is_some_and(|n| (1..=64).contains(&n));
+        let allowed_text = |key: &str| {
+            d["restricted"].is_boolean()
+                && if d["restricted"] == true {
+                    d[key].is_null()
+                } else {
+                    d[key].is_string()
+                }
+        };
+        let tool = task && d["name"].as_str().is_some_and(report::code);
+        match self.kind.as_str() {
+            "run_started" => {
+                self.seq == 1
+                    && d["commit"] == run.commit
+                    && serde_json::from_value::<Suite>(d["suite"].clone()).ok()
+                        == Some(run.settings.suite)
+                    && if run.settings.suite == Suite::Compatibility {
+                        d["digest"].is_null()
+                    } else {
+                        d["digest"].as_str().is_some_and(|id| hex_id(id, 64))
+                    }
+            }
+            "run_completed" => {
+                run.terminal()
+                    && self.seq == run.last_seq
+                    && d["status"] == run.status
+                    && d["error"] == serde_json::json!(run.error)
+                    && d.get("execution_status").is_none_or(|status| {
+                        status
+                            == if run.status == "succeeded" {
+                                "completed"
+                            } else {
+                                &run.status
+                            }
+                    })
+                    && (d.get("outcomes").is_none()
+                        || ((run.settings.suite == Suite::Qualification
+                            || run.settings.suite.landscape())
+                            && run.status == "succeeded"
+                            && d["execution_status"] == "completed"))
+            }
+            "environment_validated" => {
+                d["version"].is_string() && d["gpu"].is_object() && d["before"].is_object()
+            }
+            "resources" => task && d["provider"].is_object() && d["gpu"].is_object(),
+            "error" => d["error"].as_str().is_some_and(report::code),
+            "compatibility_progress" => {
+                run.settings.suite == Suite::Compatibility
+                    && (d["completed"].is_u64() || d["outcome"].is_string())
+            }
+            "system_sample" => d.get("cpu_pct").is_some() && d.get("gpu").is_some(),
+            "model_identity" => {
+                d["tag"] == run.settings.model
+                    && d["context"] == run.settings.context
+                    && d["digest"].as_str().is_some_and(|id| hex_id(id, 64))
+            }
+            "task_started" => task && allowed_text("prompt"),
+            "profile_selected" => task && d["profile"].is_string(),
+            "prompt_submitted" => {
+                task && round
+                    && allowed_text("prompt")
+                    && d["tools"].is_array()
+                    && if d["restricted"] == true {
+                        d.get("context").is_none()
+                    } else {
+                        d["context"]
+                            .as_array()
+                            .is_some_and(|a| a.iter().all(Value::is_string))
+                    }
+            }
+            "generation_started" | "generation_completed" => task && round,
+            "response" => task && allowed_text("response"),
+            "tool_proposed" => tool && round,
+            "tool_executed" => {
+                tool && d["execution"].is_boolean()
+                    && (d["arguments"].is_null() || d["arguments"].is_object())
+            }
+            "tool_verified" => {
+                tool && d["verified"].is_boolean()
+                    && (d["result"].is_null() || (d["verified"] == true && d["result"].is_string()))
+            }
+            "evaluation" => {
+                task && d["scores"]
+                    .as_object()
+                    .is_some_and(|o| o.values().all(Value::is_boolean))
+            }
+            "task_completed" => task && d["status"].as_str().is_some_and(report::code),
+            _ => false,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Remote {
+    pub v: u8,
+    pub run: Run,
+    pub events: Vec<Event>,
+    pub report: Value,
+}
+
+impl Remote {
+    // Only called on a validated envelope. Phase B returned benchmark_failed for
+    // mixed schedules. Never replace the archived report or its original events.
+    pub fn legacy_completion(&self) -> bool {
+        self.run.settings.suite == Suite::Qualification
+            && self.run.status == "failed"
+            && self.run.error.as_deref() == Some("benchmark_failed")
+            && self
+                .events
+                .last()
+                .is_some_and(|e| e.data.get("execution_status").is_none())
+            && self.report["complete"] == true
+            && self.report["rows"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| row["status"] != "succeeded"))
+            && self.live_evidence()
+            && self.qualification_evidence()
+    }
+
+    fn live_evidence(&self) -> bool {
+        let model = &self.report["checks"]["model"];
+        !model.is_null()
+            && self
+                .events
+                .iter()
+                .any(|e| e.kind == "model_identity" && e.data["digest"] == model["digest"])
+            && self
+                .events
+                .iter()
+                .any(|e| e.kind == "environment_validated")
+            && self.events.iter().any(|e| e.kind == "generation_completed")
+    }
+
+    fn qualification_evidence(&self) -> bool {
+        let r = &self.report;
+        let checks = &r["checks"];
+        let initial = &checks["gpu_before"];
+        let resident = |snapshot: &Value| {
+            let p = &snapshot["provider"];
+            let gpu = &snapshot["gpu"];
+            p["placement"] == "gpu"
+                && p["context_length"] == self.run.settings.context
+                && p["size_vram"] == p["size"]
+                && p["size"].as_u64().is_some_and(|n| n > 0)
+                && gpu["driver"] == initial["driver"]
+                && gpu["total_mib"] == initial["total_mib"]
+        };
+        let paired = |row: &Value| resident(&row["before"]) && resident(&row["after"]);
+        let Some(rows) = r["rows"].as_array() else {
+            return false;
+        };
+        checks["version"].is_string()
+            && checks["before"].is_object()
+            && checks["warmup"]["mode"] == "instant"
+            && resident(&checks["resident"])
+            && r["interruption"]
+                .as_array()
+                .is_some_and(|probes| probes.iter().all(|p| p["cancelled"] == true && paired(p)))
+            && rows.iter().all(paired)
+            && {
+                let identity = |row: &Value| {
+                    ["arm", "task", "repeat", "status", "error", "elapsed_ns"]
+                        .map(|k| row[k].clone())
+                };
+                self.events
+                    .iter()
+                    .filter(|e| e.kind == "task_completed" && e.data["scored"] == true)
+                    .map(|e| identity(&e.data))
+                    .eq(rows.iter().map(identity))
+            }
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        let run = &self.run;
+        let r = &self.report;
+        let s = &run.settings;
+        let succeeded = run.status == "succeeded";
+        if self.v != 1
+            || !run.valid()
+            || !run.terminal()
+            || self.events.len() != run.last_seq as usize
+            || !self
+                .events
+                .iter()
+                .enumerate()
+                .all(|(i, e)| e.valid(run, i as u32 + 1))
+            || self.events.first().is_none_or(|e| e.kind != "run_started")
+            || self.events.last().is_none_or(|e| e.kind != "run_completed")
+            || !public(r, s.restricted(), 0)
+        {
+            return Err(INVALID);
+        }
+        if r.is_null() && !succeeded {
+            return Ok(());
+        }
+        if !r.is_object() || r["platform"] != "win32" {
+            return Err(INVALID);
+        }
+        if s.suite == Suite::Compatibility {
+            if r["outcome"].is_string()
+                && (!succeeded
+                    || (r["outcome"] == "OK"
+                        && r["exit_code"] == 0
+                        && r["tests"].as_u64().is_some_and(|n| n > 0)))
+            {
+                return Ok(());
+            }
+            return Err(INVALID);
+        }
+        let model = &r["checks"]["model"];
+        if r["scope"] != "live"
+            || !r["checks"].is_object()
+            || !r["utc"].as_str().is_some_and(report::timestamp)
+            || (!model.is_null()
+                && (model["tag"] != s.model
+                    || model["context"] != s.context
+                    || model["digest"] != self.events[0].data["digest"]
+                    || model["thinking"] != false
+                    || model["quantization"] != "Q4_K_M"
+                    || !model["digest"].as_str().is_some_and(|d| hex_id(d, 64))))
+            || (succeeded && !self.live_evidence())
+        {
+            return Err(INVALID);
+        }
+        if s.suite.landscape() {
+            if !succeeded || !report::landscape::valid(self) {
+                return Err(INVALID);
+            }
+        } else if s.suite == Suite::Qualification {
+            if r["suite"] != s.configuration
+                || r["repeats"] != s.repeats
+                || r["seed"] != s.seed
+                || (succeeded && r["complete"] != true)
+            {
+                return Err(INVALID);
+            }
+            let normalized = report::normalize(&serde_json::to_vec(r).map_err(|_| INVALID)?)?;
+            if normalized != *r {
+                return Err(INVALID);
+            }
+            let terminal = &self.events.last().ok_or(INVALID)?.data;
+            if succeeded
+                && terminal.get("execution_status").is_some()
+                && (!self.qualification_evidence() || !matches_outcomes(r, &terminal["outcomes"]))
+            {
+                return Err(INVALID);
+            }
+        } else if r["ok"] != succeeded
+            || (succeeded && !diagnostic_evidence(&r["checks"], s.context))
+        {
+            return Err(INVALID);
+        }
+        Ok(())
+    }
+}
+
+// The terminal counters must describe the preserved rows. A turn with multiple
+// failed checks contributes one evaluation miss, and runtime failures stay separate.
+fn matches_outcomes(report: &Value, outcomes: &Value) -> bool {
+    let Some(rows) = report["rows"].as_array() else {
+        return false;
+    };
+    let succeeded = rows.iter().filter(|row| row["status"] == "succeeded");
+    let successes = succeeded.clone().count();
+    let misses = succeeded
+        .filter(|row| {
+            [
+                "answer_correct",
+                "instruction_following",
+                "recall",
+                "tool_selection",
+                "multistep",
+                "source_grounded",
+                "abstention",
+            ]
+            .iter()
+            .any(|&k| row[k] == false)
+                || row["unsupported_answer"] == true
+                || row["incorrect_claim"] == true
+        })
+        .count();
+    outcomes["scheduled"] == report["scheduled"]
+        && outcomes["captured"] == rows.len()
+        && outcomes["runtime_successes"] == successes
+        && outcomes["runtime_failures"] == rows.len() - successes
+        && outcomes["evaluation_misses"] == misses
+}
+
+// A successful diagnostic must carry the benchmark's independent placement
+// evidence for every probe. A successful status alone is insufficient.
+fn diagnostic_evidence(checks: &Value, context: u32) -> bool {
+    let initial = &checks["gpu_before"];
+    initial["name"] == "NVIDIA GeForce RTX 5080"
+        && checks["cancellation"]["cancelled"] == true
+        && [
+            "instant",
+            "warm",
+            "memory",
+            "follow_up",
+            "tools",
+            "cancellation",
+        ]
+        .iter()
+        .all(|&label| {
+            let probe = &checks[label];
+            let gpu = &probe["gpu"];
+            let loaded = &probe["after"];
+            gpu["name"] == initial["name"]
+                && gpu["driver"] == initial["driver"]
+                && gpu["total_mib"] == initial["total_mib"]
+                && loaded["placement"] == "gpu"
+                && loaded["residency"] == "warm"
+                && loaded["context_length"] == context
+                && loaded["size_vram"] == loaded["size"]
+                && loaded["size"].as_u64().is_some_and(|bytes| bytes > 0)
+        })
+}

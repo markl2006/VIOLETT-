@@ -46,6 +46,16 @@ export function Mark({ value }: { value: Outcome }) {
   )
 }
 
+export function ExecutionStatus({ status }: { status: string }) {
+  const tone =
+    status === 'running' || status === 'cancelling' || status === 'syncing'
+      ? 'review'
+      : status === 'succeeded' || status === 'completed'
+        ? 'good'
+        : 'warn'
+  return <span className={'chip ' + tone}>{status === 'completed' ? 'Completed' : status}</span>
+}
+
 export function Status({ complete }: { complete: boolean }) {
   return (
     <span className={'chip ' + (complete ? 'good' : 'warn')}>
@@ -96,7 +106,17 @@ export function Select({
   )
 }
 
-export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+export function Modal({
+  title,
+  close,
+  children,
+  locked = false,
+}: {
+  title: string
+  close: () => void
+  children: ReactNode
+  locked?: boolean
+}) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const dialog = ref.current!
@@ -107,15 +127,18 @@ export function Modal({ title, close, children }: { title: string; close: () => 
     <dialog
       ref={ref}
       aria-label={title}
-      onCancel={close}
+      onCancel={(e) => {
+        if (locked) e.preventDefault()
+        else close()
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) close()
+        if (!locked && e.target === e.currentTarget) close()
       }}
     >
       <section>
         <div className="bar">
           <h2>{title}</h2>
-          <button className="icon" aria-label="Close" onClick={close}>
+          <button className="icon" aria-label="Close" onClick={close} disabled={locked}>
             <X size={17} />
           </button>
         </div>

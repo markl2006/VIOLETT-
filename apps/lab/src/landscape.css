@@ -1,0 +1,34 @@
+.landscape { --bare:#70cbb9; --full:#b89dff; }
+.landscape .bar,.landscape .tabs,.landscape .actions,.land-controls { flex-wrap:wrap; }
+.landscape .tabs { margin: 16px 0 20px; row-gap: 2px; }
+.landscape h1 + p { margin-top:4px; }
+.landscape h2,.land-controls { display:flex; align-items:center; gap:10px; }
+.landscape h2 svg { color: var(--violet); }
+.land-columns { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(320px,1fr); gap:16px; align-items:start; }
+.land-columns > div { min-width:0; }
+.land-card { padding:18px 19px; margin-bottom:16px; display:flex; flex-direction:column; gap:14px; min-width:0; overflow-wrap:anywhere; }
+.land-card dl > div { display:flex; justify-content:space-between; padding:6px 0; gap:12px; border-bottom:1px solid var(--line); font-size:12px; }
+.land-card summary { line-height:1.6; }
+.land-card details p { margin:9px 0; }
+.land-card .notice,.landscape .notice { margin:0 0 14px; }
+.landscape > .land-controls { margin-bottom:18px; }
+.landscape select { max-width: 300px; text-overflow:ellipsis; }
+.landscape input:not([type=checkbox]),.landscape textarea { padding:7px 10px; background:#101015; color:var(--body); border:1px solid #393842; border-radius:7px; width:145px; }
+.landscape textarea { width:100%; min-height:70px; resize:vertical; font:12px/1.5 ui-monospace, monospace; }
+.landscape input[type=checkbox] { appearance:auto; accent-color:var(--violet); }
+.land-blank { padding:26px 18px; display:grid; gap:12px; background:#14141a; border:1px dashed #454255; border-radius:9px; }
+.land-table { overflow:auto; margin:0 -19px; }
+.land-table th,.land-table td { white-space:normal; overflow-wrap:normal; font-size:12px; }
+.land-table td { min-width:60px; }
+.land-table th:first-child { min-width:105px; overflow-wrap:anywhere; }
+.land-table td:last-child { padding-right:18px; }
+.landscape .bare { color:var(--bare); }
+.landscape .full { color:var(--full); }
+.land-track { margin-top:9px; background:#30303a; height:6px; border-radius:4px; }
+.land-track i { display:block; height:100%; background:currentColor; border-radius:4px; }
+.land-plot { position:relative; height:155px; margin:12px 35px 32px 50px; }
+.land-plot .tick { margin-top:16px; }
+.land-point { position:absolute; border-radius:50%; width:12px; height:12px; background:currentColor; transform:translate(-50%,50%); }
+.land-point.bare { background:transparent; border:3px solid; width:22px; height:22px; }
+.land-point:focus-visible { outline-offset:3px; outline-color:white; }
+@media(max-width:1130px){.land-columns{grid-template-columns:minmax(0,1fr);} .landscape .tabs{gap:14px;} }

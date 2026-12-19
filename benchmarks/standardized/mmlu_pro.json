@@ -1,0 +1,85 @@
+{
+  "notice": "TIGER-Lab MMLU-Pro, MIT. Lab selected four validation rows and removed worked explanations.",
+  "rows": [
+    {
+      "question_id": 2,
+      "question": "Let A be the set of all ordered pairs of integers (m, n) such that 7m + 12n = 22. What is the greatest negative number in the set B = {m + n : (m, n) \\in A}?",
+      "options": [
+        "-5",
+        "0",
+        "-3",
+        "-7",
+        "-4",
+        "-6",
+        "-1",
+        "-2",
+        "-9",
+        "N/A"
+      ],
+      "answer": "E",
+      "answer_index": 4,
+      "category": "math",
+      "src": "cot_lib-college_mathematics"
+    },
+    {
+      "question_id": 4,
+      "question": "A total of 30 players will play basketball at a park. There will be exactly 5 players on each team. Which statement correctly explains how to find the number of teams needed?",
+      "options": [
+        "Multiply 5 by 5 to find 25 teams.",
+        "Divide 30 by 5 to find 6 teams.",
+        "Add 5 to 30 to find 35 teams.",
+        "Subtract 30 from 5 to find -25 teams.",
+        "Divide 5 by 30 to find 0.1667 teams.",
+        "Add 5 to 30 then divide by 2 to find 17.5 teams.",
+        "N/A",
+        "N/A",
+        "N/A",
+        "N/A"
+      ],
+      "answer": "B",
+      "answer_index": 1,
+      "category": "math",
+      "src": "cot_lib-elementary_mathematics"
+    },
+    {
+      "question_id": 12,
+      "question": "A refracting telescope consists of two converging lenses separated by 100 cm. The eye-piece lens has a focal length of 20 cm. The angular magnification of the telescope is",
+      "options": [
+        "10",
+        "40",
+        "6",
+        "25",
+        "15",
+        "50",
+        "30",
+        "4",
+        "5",
+        "20"
+      ],
+      "answer": "H",
+      "answer_index": 7,
+      "category": "physics",
+      "src": "cot_lib-college_physics"
+    },
+    {
+      "question_id": 13,
+      "question": "Colors in a soap bubble result from light",
+      "options": [
+        "dispersion",
+        "deflection",
+        "refraction",
+        "reflection",
+        "interference",
+        "converted to a different frequency",
+        "polarization",
+        "absorption",
+        "diffraction",
+        "transmission"
+      ],
+      "answer": "E",
+      "answer_index": 4,
+      "category": "physics",
+      "src": "cot_lib-conceptual_physics"
+    }
+  ]
+}

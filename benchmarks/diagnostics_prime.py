@@ -11,7 +11,6 @@ from typing import Any
 
 from violett.prime.access import TestSessions, provision
 from violett.prime.brain import BrainDependencies, PrimeBrain
-from violett.prime.builtins import project_gateway
 from violett.prime.demo import FixtureNotes
 from violett.prime.knowledge import KnowledgeMemory
 from violett.prime.memory import Note
@@ -20,11 +19,13 @@ from violett.prime.routing import Inference, ModelError, ModelRouter
 from violett.prime.types import BrainRequest, Budget, EventKind, Finish, Mode, Status, ToolCall
 from violett.prime.work import SQLiteWorkStore
 
+from . import lab_tools, lab_trace
 from .diagnostics_tools import ToolDiagnostics
 from .local_models import Meter, _score
 
 _ACCOUNTS = ("lab", "peer")
 _READY = BrainRequest("Reply with only the word READY.", "warmup", mode=Mode.INSTANT)
+_PRESSURE = "List the numbers one through three hundred in words, one per line."
 _HALL = Note("room", "fact", "Our workshop room is Juniper Hall.", "Prime/room.md", "workshop")
 
 
@@ -70,6 +71,7 @@ async def _turn(
                 if event.response is not None:
                     reply = event.response
         report = meter.report()
+        lab_trace.response(reply, report)
         if reply:
             job = brain.inspect(key, reply.task_id)
         if not reply or reply.status != Status.SUCCEEDED:
@@ -112,11 +114,12 @@ async def _turn(
 
 
 async def _cancel(deps: BrainDependencies, key: str, provider: OllamaProvider) -> dict[str, Any]:
+    started = perf_counter_ns()
     observer = _Background(provider)
     research = PrimeBrain(replace(deps, router=ModelRouter((observer,)), research=True))
-    text = "List the numbers one through three hundred in words, one per line."
-    request = BrainRequest(text, "pressure", mode=Mode.THOUGHTFUL)
-    background = asyncio.create_task(research.handle(key, request))
+    request = BrainRequest(_PRESSURE, "pressure", mode=Mode.THOUGHTFUL)
+    with lab_trace.background():
+        background = asyncio.create_task(research.handle(key, request))
     background.add_done_callback(lambda _: observer.ready.set())
     try:
         await observer.ready.wait()
@@ -148,12 +151,15 @@ async def _cancel(deps: BrainDependencies, key: str, provider: OllamaProvider) -
         background.cancel()
         await asyncio.gather(background, return_exceptions=True)
         await research.shutdown()
+        if current := lab_trace.current_turn():
+            current.add("workflow", perf_counter_ns() - started)
 
 
 async def exercise(
     provider: OllamaProvider,
     *,
     tool_diagnostics: dict[str, Any] | None = None,
+    residency: str | None = None,
 ) -> AsyncGenerator[tuple[str, dict[str, Any]], None]:
     """Keep one throwaway host store across exchanges to exercise history and cancellation."""
     sessions = TestSessions(_ACCOUNTS)
@@ -177,8 +183,9 @@ async def exercise(
             store,
             memory,
             ModelRouter((provider,)),
-            project_gateway(_ACCOUNTS, FixtureNotes({"lab": record}), store),
+            lab_tools.gateway(_ACCOUNTS, FixtureNotes({"lab": record}), store),
             budget=Budget(context_tokens=provider.context - 2048, output_tokens=2048, seconds=180),
+            observe_stage=lab_trace.stage if lab_trace.active() else None,
         )
         try:
             for label, request, answer in (
@@ -218,19 +225,23 @@ async def exercise(
                     "25% increase",
                 ),
             ):
-                yield (
-                    label,
-                    await _turn(
+                with lab_trace.task(label, request.text, residency=residency):
+                    report = await _turn(
                         deps,
                         key,
                         provider,
                         request,
                         answer,
                         tool_diagnostics if label == "tools" else None,
-                    ),
-                )
+                    )
+                    yield label, report
+                    lab_trace.probe(report)
+                    residency = report.get("after", {}).get("residency")
             label = "cancellation"
-            yield label, await _cancel(deps, key, provider)
+            with lab_trace.task(label, _PRESSURE, residency=residency):
+                report = await _cancel(deps, key, provider)
+                yield label, report
+                lab_trace.probe(report)
         except ModelError as exc:
             raise ModelError(f"{label}_{exc.code}") from None
         finally:

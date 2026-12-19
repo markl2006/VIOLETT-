@@ -1,0 +1,134 @@
+{
+  "planned": [
+    {
+      "name": "GPQA Diamond",
+      "target": "Diamond science subset",
+      "scoring": "Exact choice accuracy",
+      "blocker": "Gated access, attribution and evaluation isolation review"
+    },
+    {
+      "name": "MRCR",
+      "target": "OpenAI December 2025 correction · 2 needles · 32K and 128K targets",
+      "scoring": "Prefix gate and SequenceMatcher ratio",
+      "blocker": "Beyond 8K approval. Synthetic retrieval probes are separate"
+    },
+    {
+      "name": "LiveCodeBench",
+      "target": "release_v6 · May 2023 – April 2025",
+      "scoring": "Code generation pass@1",
+      "blocker": "Requires license review and disposable offline OS sandbox"
+    },
+    {
+      "name": "τ²-bench",
+      "target": "English retail · text-v1",
+      "scoring": "Final state and interaction checks",
+      "blocker": "Requires isolated tools, reset and approved user simulator"
+    },
+    {
+      "name": "SWE-bench Verified",
+      "target": "Verified issues",
+      "scoring": "Resolved test fraction",
+      "blocker": "Isolated repository and dependency images required"
+    },
+    {
+      "name": "OSWorld",
+      "target": "Pinned desktop tasks",
+      "scoring": "Environment state checks",
+      "blocker": "Disposable VM and isolated accounts required"
+    },
+    {
+      "name": "AIME",
+      "target": "2025 I and II separately",
+      "scoring": "Exact integer",
+      "blocker": "Question redistribution and contamination checks"
+    },
+    {
+      "name": "Humanity’s Last Exam",
+      "target": "Public text partition",
+      "scoring": "Versioned answer grading",
+      "blocker": "Dataset review and authorized grader required"
+    },
+    {
+      "name": "FrontierMath",
+      "target": "Authorized partition only",
+      "scoring": "Owner evaluation",
+      "blocker": "Restricted access and external scoring review"
+    }
+  ],
+  "suites": {
+    "ifeval": {
+      "adapter": {
+        "version": "smoke-v1",
+        "dataset": "google/IFEval",
+        "revision": "966cd89545d6b6acfd7638bc708b98261ca58e84",
+        "dataset_sha256": "af054a4753e4dced3cc13096aad2e2d06a02071bb87285ef928b6891c97606d4",
+        "license": "Apache-2.0",
+        "split": "train",
+        "prompt_sha256": "2bccff130a67f5fa088c289104bdcc1205a0c7f179e0229f1698d242e96ba008",
+        "scorer_sha256": "93a50d7dc67c1cfb32672d3c99c89b227c1d9e4d8cbeb65958f811517fb3d0fc",
+        "policy": "Original prompts. Google strict and loose prompt-level checks. All constraints must pass. Equal prompt weights. Four public examples only.",
+        "source": "https://huggingface.co/datasets/google/IFEval/tree/966cd89545d6b6acfd7638bc708b98261ca58e84",
+        "retrieved": "2026-12-18"
+      },
+      "tasks": [
+        {
+          "task": "ifeval_1001",
+          "category": "punctuation",
+          "prompt": "I am planning a trip to Japan, and I would like thee to write an itinerary for my journey in a Shakespearean style. You are not allowed to use any commas in your response."
+        },
+        {
+          "task": "ifeval_1005",
+          "category": "detectable_content",
+          "prompt": "Write a resume for a fresh high school graduate who is seeking their first job. Make sure to include at least 12 placeholder represented by square brackets, such as [address], [name]."
+        },
+        {
+          "task": "ifeval_1012",
+          "category": "combination",
+          "prompt": "Write an email to my boss telling him that I am quitting. The email must contain a title wrapped in double angular brackets, i.e. <<title>>.\nFirst repeat the request word for word without change, then give your answer (1. do not say any words or characters before repeating the request; 2. the request you need to repeat does not include this sentence)"
+        },
+        {
+          "task": "ifeval_1094",
+          "category": "detectable_format",
+          "prompt": "Please provide the names of 5 famous moms in JSON format. Please, use any interesting or weird tone. Your entire output should just contain a JSON block, nothing else."
+        }
+      ]
+    },
+    "mmlu_pro": {
+      "adapter": {
+        "version": "smoke-v1",
+        "dataset": "TIGER-Lab/MMLU-Pro",
+        "revision": "b189ec765aa7ed75c8acfea42df31fdae71f97be",
+        "dataset_sha256": "a58017db66ed1ab32a2f81c3bd53188920aa14ec9c6760d28e7b998e8c412bc0",
+        "license": "MIT",
+        "split": "validation",
+        "prompt_sha256": "5d8cbb7cc9c466b38e747e52642d622d6c35793cddc5cc96f206fdf9751381c4",
+        "scorer_sha256": "93a50d7dc67c1cfb32672d3c99c89b227c1d9e4d8cbeb65958f811517fb3d0fc",
+        "policy": "Direct zero-shot. Omit N/A options. TIGER three-stage extraction, exact label match. No extraction counts as incorrect. Equal question weights. Four validation examples only.",
+        "source": "https://huggingface.co/datasets/TIGER-Lab/MMLU-Pro/tree/b189ec765aa7ed75c8acfea42df31fdae71f97be",
+        "retrieved": "2026-12-18"
+      },
+      "tasks": [
+        {
+          "task": "mmlu_pro_2",
+          "category": "math",
+          "prompt": "Choose the correct option. End with \"The answer is (X)\" using the correct letter.\nQuestion:\nLet A be the set of all ordered pairs of integers (m, n) such that 7m + 12n = 22. What is the greatest negative number in the set B = {m + n : (m, n) \\in A}?\nOptions:\nA. -5\nB. 0\nC. -3\nD. -7\nE. -4\nF. -6\nG. -1\nH. -2\nI. -9\nAnswer:"
+        },
+        {
+          "task": "mmlu_pro_4",
+          "category": "math",
+          "prompt": "Choose the correct option. End with \"The answer is (X)\" using the correct letter.\nQuestion:\nA total of 30 players will play basketball at a park. There will be exactly 5 players on each team. Which statement correctly explains how to find the number of teams needed?\nOptions:\nA. Multiply 5 by 5 to find 25 teams.\nB. Divide 30 by 5 to find 6 teams.\nC. Add 5 to 30 to find 35 teams.\nD. Subtract 30 from 5 to find -25 teams.\nE. Divide 5 by 30 to find 0.1667 teams.\nF. Add 5 to 30 then divide by 2 to find 17.5 teams.\nAnswer:"
+        },
+        {
+          "task": "mmlu_pro_12",
+          "category": "physics",
+          "prompt": "Choose the correct option. End with \"The answer is (X)\" using the correct letter.\nQuestion:\nA refracting telescope consists of two converging lenses separated by 100 cm. The eye-piece lens has a focal length of 20 cm. The angular magnification of the telescope is\nOptions:\nA. 10\nB. 40\nC. 6\nD. 25\nE. 15\nF. 50\nG. 30\nH. 4\nI. 5\nJ. 20\nAnswer:"
+        },
+        {
+          "task": "mmlu_pro_13",
+          "category": "physics",
+          "prompt": "Choose the correct option. End with \"The answer is (X)\" using the correct letter.\nQuestion:\nColors in a soap bubble result from light\nOptions:\nA. dispersion\nB. deflection\nC. refraction\nD. reflection\nE. interference\nF. converted to a different frequency\nG. polarization\nH. absorption\nI. diffraction\nJ. transmission\nAnswer:"
+        }
+      ]
+    }
+  }
+}

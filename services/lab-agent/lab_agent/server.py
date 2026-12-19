@@ -1,0 +1,153 @@
+"""Loopback JSON origin for a private Tailscale Serve HTTPS reverse proxy."""
+
+import re
+import socket
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from socketserver import ThreadingMixIn
+
+from .agent import Agent
+from .contracts import Fault, Row, decode, encode, require
+
+
+class Handler(BaseHTTPRequestHandler):
+    server: "Server"
+
+    # Reject ambiguous paths before BaseHTTPRequestHandler can normalize "//".
+    def parse_request(self) -> bool:
+        if not super().parse_request():
+            return False
+        if not self.requestline.startswith(self.command + " /v1/"):
+            self.send_error(400)
+            return False
+        return True
+
+    def log_message(self, *args: object) -> None:
+        pass  # no access logs, peer addresses, request paths, headers or body echoes
+
+    def send_error(self, code: int, *args: object, **kwargs: object) -> None:
+        self._reply(code, {"error": "invalid_request"})
+
+    def _reply(self, status: int, data: Row) -> None:
+        body = encode({"v": 1, **data}).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(body)
+        self.close_connection = True
+
+    def _dispatch(self) -> Row:
+        agent = self.server.agent
+        # Tailscale Serve attaches identity on requests from untagged tailnet
+        # devices. This is a deployment guard, NOT the authentication mechanism.
+        for name in (
+            "Tailscale-User-Login",
+            "Authorization",
+            "Content-Length",
+            "Content-Type",
+            "X-Violett-Landscape",
+            "X-Violett-Supervisor",
+        ):
+            require(len(self.headers.get_all(name, [])) <= 1)
+        require(
+            bool(self.headers.get("Tailscale-User-Login", "").strip())
+            and "Origin" not in self.headers,
+            "private_serve_required",
+            403,
+        )
+        require("Transfer-Encoding" not in self.headers and "Content-Encoding" not in self.headers)
+        post = self.command == "POST"
+        pairing = post and self.path == "/v1/pair"
+        if not pairing:
+            agent.authenticate(self.headers.get("Authorization", ""))
+        length = self.headers.get("Content-Length", "0")
+        require(bool(re.fullmatch("[0-9]{1,4}", length)))
+        if post:
+            require(self.headers.get_content_type() == "application/json")
+            require(0 < int(length) <= 4096, "body_limit", 413)
+            raw = self.rfile.read(int(length))
+            require(len(raw) == int(length))
+            body = decode(raw)
+            if pairing:
+                return {"token": agent.pair(body)}
+            if agent.management and self.path == "/v1/updates/restart":
+                return agent.management.reserve_restart(body)
+            if agent.management and self.path in ("/v1/handshake", "/v1/updates/approve"):
+                return agent.management.exchange(body, approve=self.path == "/v1/updates/approve")
+            if self.path == "/v1/runs":
+                return {"run": agent.start(body)}
+            if match := re.fullmatch(r"/v1/runs/([0-9a-f]{32})/cancel", self.path):
+                require(body == {})
+                return {"run": agent.cancel(match[1])}
+        else:
+            require(int(length) == 0)
+            if self.path == "/v1/health":
+                with agent.lock:
+                    health: Row = dict(
+                        agent.health(landscape=self.headers.get("X-Violett-Landscape") == "1")
+                    )
+                    if agent.management and self.headers.get("X-Violett-Supervisor") == "1":
+                        health["supervisor"] = agent.management.health()
+                    return health
+            if match := re.fullmatch(r"/v1/runs/([0-9a-f]{32})/result", self.path):
+                return agent.result(match[1])
+            if match := re.fullmatch(
+                r"/v1/runs/([0-9a-f]{32})/events\?after=([0-9]{1,6})", self.path
+            ):
+                return agent.events(match[1], int(match[2]))
+        raise Fault("unknown_action", 404)
+
+    def do_GET(self) -> None:
+        try:
+            result = self._dispatch()
+        except Fault as exc:
+            self._reply(exc.status, {"error": exc.code})
+        except Exception:  # noqa: BLE001 - private error details must not cross the wire
+            self._reply(500, {"error": "agent_error"})
+        else:
+            self._reply(200, result)
+
+    do_POST = do_GET
+
+
+class Server(ThreadingMixIn, HTTPServer):
+    allow_reuse_address = False
+    request_queue_size = 8
+
+    def __init__(self, agent: Agent, port: int = 48731, *, listener: socket.socket | None = None):
+        self.agent = agent
+        self.slots = threading.BoundedSemaphore(16)
+        address = ("127.0.0.1", port)
+        if listener is None:
+            super().__init__(address, Handler)
+        else:
+            require(listener.getsockname() == address, "invalid_listener")
+            super().__init__(address, Handler, bind_and_activate=False)
+            self.socket.close()
+            self.socket = listener
+            self.server_name, self.server_port = address
+
+    def server_bind(self) -> None:
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+    def process_request(self, request: socket.socket, client_address: tuple) -> None:
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        request.settimeout(8)
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request: socket.socket, client_address: tuple) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+    def handle_error(self, request: socket.socket, client_address: tuple) -> None:
+        pass  # clients may disconnect while a reply is being written
