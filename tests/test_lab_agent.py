@@ -21,7 +21,6 @@ SERVICE = Path(__file__).resolve().parents[1] / "services/lab-agent"
 with patch.object(sys, "path", [str(SERVICE), *sys.path]):
     from lab_agent import Agent, Config, Server
     from lab_agent.contracts import Fault
-    from lab_agent.management import Management
 
 CONFIG = Config("a" * 40, "d" * 64)
 DIAGNOSTIC = {
@@ -128,9 +127,6 @@ class AgentTests(unittest.TestCase):
         for path, data in [
             ("health", None),
             ("runs", request()),
-            ("handshake", {}),
-            ("updates/approve", {}),
-            ("updates/restart", {}),
             (f"runs/{ID}/events?after=0", None),
             (f"runs/{ID}/cancel", {}),
             (f"runs/{ID}/result", None),
@@ -142,108 +138,6 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(self.server.server_address[0], "127.0.0.1")
         self.assertEqual(self.api("health")["model"], CONFIG.model)
         self.assertEqual(self.calls, [])
-
-    def manage(self, phase="available", minimum="0.3.0"):
-        self.frames = []
-        offer = {"id": "b" * 64, "min_mac": minimum} if phase == "available" else None
-        self.boot = {
-            "version": "1.0.0",
-            "supervisor_version": "1.0.0",
-            "min_mac": "0.3.0",
-            "status": {"phase": phase, "reason": None, "offer": offer},
-        }
-        self.control = Management(self.agent, self.boot, self.frames.append)
-        self.assertNotIn("supervisor", self.api("health"))
-        view = self.api("health", **{"X-Violett-Supervisor": "1"})
-        self.proof = {**self.control.identity, "mac": "0.3.0"}
-        self.assertEqual(view["supervisor"]["challenge"], self.proof["challenge"])
-        self.approval = {**self.proof, "id": "b" * 64, "latest": None}
-
-    def test_update_bound_to_boot_mac_release_and_closed_request(self):
-        self.api("updates/approve", {}, 404)
-        self.manage()
-        self.api("runs", request(), 409)
-        self.api("updates/approve", self.approval, 409)
-        for key, value in (
-            ("version", "1.0.1"),
-            ("challenge", "a" * 32),
-            ("commit", "f" * 40),
-            ("protocol", True),
-            ("mac", "0.2.0"),
-        ):
-            self.api("handshake", {**self.proof, key: value}, 409)
-        self.assertFalse(self.frames)
-        self.assertEqual(self.api("handshake", self.proof), {"v": 1, **self.proof})
-        for key in ("url", "command", "sha", "ref", "branch", "key", "path"):
-            self.api("updates/approve", {**self.approval, key: "untrusted"}, 400)
-        self.api("updates/approve", {**self.approval, "id": "d" * 64}, 409)
-        self.api("updates/approve", {**self.approval, "mac": "0.3.1"}, 409)
-        self.api("updates/approve", self.approval)
-        self.api("updates/approve", self.approval, 409)
-        self.control.update(self.boot["status"])  # delayed discovery cannot reopen the gate
-        self.assertEqual(self.control.health()["phase"], "installing")
-        self.api("runs", request(), 409)
-        self.assertEqual(
-            self.frames,
-            [
-                {"event": "handshake", **self.proof},
-                {"event": "approve", "id": "b" * 64, "mac": "0.3.0"},
-            ],
-        )
-        self.control.update(self.boot["status"], reset=True)
-        self.api("updates/approve", self.approval, 409)
-        self.api("handshake", {**self.control.identity, "mac": "0.3.0"})
-        self.api("runs", request())
-        self.wait()
-
-    def test_paired_mac_restart_holds_scheduler_until_new_handshake_or_timeout(self):
-        self.manage()
-        body = {**self.proof, "target": "0.5.0", "latest": None}
-        self.api("updates/restart", body, 409)
-        self.api("handshake", self.proof)
-        self.api("updates/restart", {**body, "command": "no"}, 400)
-        self.api("updates/restart", {**body, "target": "0.3.0"}, 409)
-        self.api("updates/restart", {**body, "challenge": "f" * 32}, 409)
-        self.api("updates/restart", {**body, "latest": ID}, 409)
-        reply = self.api("updates/restart", body)
-        self.assertEqual(reply, {"v": 1, "target": "0.5.0", "challenge": self.proof["challenge"]})
-        self.api("handshake", self.proof)
-        self.api("updates/restart", body, 409)
-        self.api("updates/approve", self.approval, 409)
-        self.api("runs", request(), 409)
-        self.api("handshake", {**self.proof, "mac": "0.5.0"})
-        self.assertTrue(self.control.can_run())
-        self.api("updates/restart", {**body, "mac": "0.5.0", "target": "0.6.0"})
-        self.assertFalse(self.control.can_run())
-        with patch("lab_agent.management.time.monotonic", return_value=float("inf")):
-            self.assertTrue(self.control.can_run())
-
-    def test_active_or_intervening_run_prevents_install(self):
-        self.manage()
-        self.api("handshake", self.proof)
-        self.paused = True
-        self.api("runs", request())
-        self.assertTrue(self.ready.wait(2))
-        approval = {**self.approval, "latest": ID}
-        self.api("updates/approve", approval, 409)
-        self.api(ROUTE[4:] + "/cancel", {})
-        self.wait()
-        self.api("updates/approve", self.approval, 409)
-        self.api("updates/approve", approval)
-
-    def test_trial_requires_a_fresh_handshake_before_admitting_work(self):
-        self.manage(minimum="0.4.0")
-        self.api("handshake", self.proof)
-        self.assertEqual(self.control.health()["phase"], "incompatible")
-        self.api("updates/approve", self.approval, 409)
-        old = self.proof
-        self.manage("verifying")
-        self.api("handshake", old, 409)
-        self.api("handshake", self.proof)
-        self.api("runs", request(), 409)
-        self.control.update({"phase": "idle", "reason": None, "offer": None})
-        self.api("runs", request())
-        self.wait()
 
     def test_single_use_expiry_lockout_hash_only_and_owner_isolation(self):
         self.api("runs", request())
@@ -358,6 +252,29 @@ class AgentTests(unittest.TestCase):
             self.assertEqual(fresh.events(ID, 2)["events"][0]["data"]["error"], "agent_restarted")
             self.assertEqual(fresh.events(ID, 3)["events"], [])
             self.assertIsNone(fresh.worker)
+
+    def test_reviewed_checkout_change_keeps_pairing_and_archived_runs(self):
+        self.api("runs", request())
+        self.wait()
+        headers = {"X-Violett-Landscape": "1"}
+        self.assertTrue(self.api("health", **headers)["landscape"]["ready"])
+        result = self.api(f"runs/{ID}/result")
+        events = self.api(f"runs/{ID}/events?after=0")
+        self.agent.close()
+
+        # Reopen the same journal with the original client token and model approval.
+        checkout = Config("b" * 40, CONFIG.digest, CONFIG.model)
+        self.agent = Agent(self.db, checkout, self.runner)
+        self.server.agent = self.agent
+        health = self.api("health", **headers)
+        self.assertEqual(health["commit"], checkout.commit)
+        self.assertEqual(health["latest"]["commit"], CONFIG.commit)
+        self.assertEqual(health["digest"], CONFIG.digest)
+        self.assertFalse(health["landscape"]["ready"])
+        self.assertEqual(self.api(f"runs/{ID}/result"), result)
+        self.assertEqual(self.api(f"runs/{ID}/events?after=0"), events)
+        self.assertEqual(self.api("runs", request())["run"], result["run"])
+        self.assertEqual(len(self.calls), 1)
 
     def test_completed_qualification_preserves_mixed_outcomes_after_restart(self):
         self.api("runs", request())

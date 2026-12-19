@@ -1,41 +1,5 @@
 # Lab security boundaries
 
-## Software updates
-
-Both Mac channels require native confirmation, a pinned key, signed metadata
-and Tauri verification of the versioned package. The [Developer ID updater](updates.md#trust-and-data-boundaries)
-also requires matching Apple team identities. The [private channel](private-updates.md)
-trusts its own reviewed publisher, the local compiler and cached dependencies.
-It compiles the signed sources offline, signs only its own new output and
-requests normal Launch Services assessment. A local signature does not
-establish publisher identity. No branch, PR, test plan, agent or renderer
-can supply a Mac update. A compromised signer or local toolchain can affect
-all data available to the user. Keep release review and key custody separate.
-
-**Update Everything** binds one native confirmation to a short-lived Mac
-selection and the authenticated Windows offer. A Windows trial needs matching
-health proofs. A Mac restart needs a fresh idle check. The update receipt
-under the application data directory contains version, phase, optional
-device name, Agent version and SHA, and a random launch identifier. It
-cannot replay consent. Dismiss it after checking both versions.
-
-The [Windows supervisor](windows-agent-updates.md) trusts a different pinned
-Ed25519 key, an immutable stable GitHub release and the account's existing
-approval. The authenticated Mac can approve a specific pending manifest ID
-after a native confirmation. A stolen bearer could also approve an offered
-release. Revoke compromised pairings immediately. No request selects a
-source, signing key, destination, installer command or Windows runtime.
-The public index and asset requests expose the PC's IP and client name to
-GitHub. They carry no pairing information. Discovery and approval are
-independent of the Development view.
-
-Signed agent code is trusted code running as the same dedicated standard
-user. The process boundary and Job Objects control lifecycle and resources.
-They do not sandbox a hostile release or protect against a compromised
-signer or local account. Protect the controller, dependencies, slots,
-anti-replay database, clock and account with the same care as the journal.
-Freeze distribution and stop the supervisor if any trust anchor is suspect.
-
 ## Local report reader
 
 The macOS account owner controls Lab and chooses a qualification JSON in a native
@@ -100,7 +64,7 @@ for this plan. Never route it into the paired run protocol.
   predefined operation but has no shell, SQL, network or arbitrary path API.
 - The [agent](../../services/lab-agent/lab_agent/agent.py) checks closed settings,
   owner, one concurrent run, model approval and a prior successful matching
-  diagnostic before qualification or Landscape. The [supervisor](../../services/lab-agent/lab_agent/supervisor.py)
+  diagnostic before qualification or Landscape. The [benchmark worker supervisor](../../services/lab-agent/lab_agent/supervisor.py)
   verifies a clean checkout against the approved SHA before and after execution.
   An isolated Python worker joins a Windows Job Object before benchmark imports.
   Limits cover 32 processes, 4 GiB committed job memory and 15 minutes for

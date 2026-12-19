@@ -36,7 +36,6 @@ from .contracts import (
     require,
     utc,
 )
-from .management import Management
 from .supervisor import execute
 
 Emitter = Callable[[str, Row], None]
@@ -54,7 +53,6 @@ class Agent:
         self.worker: threading.Thread | None = None
         self.stop = threading.Event()
         self.closing = False
-        self.management: Management | None = None
         self.sample = Sample(
             gpu=None, system=None, ollama=None, cpu_pct=None, error="awaiting_sample"
         )
@@ -259,7 +257,6 @@ class Agent:
         settings = Settings.parse(body["settings"], self.config)
         with self.lock:
             require(not self.closing, "shutting_down", 503)
-            require(not self.management or self.management.can_run(), "update_pending", 409)
             prior = self.db.execute(
                 "SELECT metadata,owner FROM runs WHERE id=?", (name,)
             ).fetchone()

@@ -1,11 +1,8 @@
 //! macOS transport. Only this module talks to the tailnet. No renderer-supplied
 //! hostname, address, TLS override, redirect, proxy or command line.
-mod plan;
-mod supervisor;
 use crate::archive::Archive;
 use crate::protocol::{hex_id, Event, Health, Run, Settings, INVALID, MAX_EVENTS};
 use crate::Result;
-pub use plan::{ready_for_mac, recovery_matches, reserve_mac_restart, UpdatePlan};
 use reqwest::{blocking::Client, redirect::Policy};
 use security_framework::passwords::{
     delete_generic_password, get_generic_password, set_generic_password,
@@ -20,7 +17,6 @@ use std::{
     sync::Mutex,
     time::Duration,
 };
-pub use supervisor::approve_agent_update;
 
 const SERVICE: &str = "com.violett.lab.agent.v1";
 const ACCOUNT: &str = "Windows workstation";
@@ -29,8 +25,6 @@ const TAILSCALE: &str = "Open Tailscale on this Mac and check your private netwo
 const OFFLINE: &str =
     "Cannot reach the paired PC. Check Tailscale, HTTPS Serve and the Windows agent.";
 const UNPAIRED: &str = "Pair the Windows workstation in Tests.";
-const SESSION_CHANGED: &str =
-    "The Windows agent changed or requires a newer Mac app. Check both versions.";
 const LIMIT: u64 = 64 * 1024;
 static PAIRING: Mutex<()> = Mutex::new(());
 
@@ -117,8 +111,7 @@ pub fn discover() -> Result<Vec<Device>> {
 }
 
 fn read_devices(child: &mut std::process::Child) -> Result<Vec<Device>> {
-    // The native update loop re-resolves its peer. Bound both output and
-    // process lifetime so a stalled local CLI cannot hold the restart lock.
+    // Bound both output and process lifetime when resolving the paired Tailscale peer.
     const MAX: usize = 8 * 1024 * 1024;
     const TIMEOUT: Duration = Duration::from_secs(5);
     let start = std::time::Instant::now();
@@ -240,17 +233,6 @@ pub struct Status {
     synced: bool,
 }
 
-impl Status {
-    pub fn blocks_restart(&self) -> bool {
-        self.health.updating()
-            || self
-                .health
-                .latest
-                .as_ref()
-                .is_some_and(|run| !run.terminal() || !self.synced)
-    }
-}
-
 #[derive(Serialize)]
 pub struct Progress {
     run: Run,
@@ -304,13 +286,9 @@ impl Link {
     ) -> Result<T> {
         let url = format!("{}{path}", self.origin);
         let mut request = match body {
-            // Older agents ignore unsupported opt-ins. No update is inferred
-            // from a missing extension or attempted without a fresh offer.
-            None if path == "/health" => self
-                .client
-                .get(url)
-                .header("X-Violett-Landscape", "1")
-                .header("X-Violett-Supervisor", "1"),
+            // Existing v1 agents ignore the opt-in header and keep the original
+            // three-suite health response. Only v1 Landscape advertises presets.
+            None if path == "/health" => self.client.get(url).header("X-Violett-Landscape", "1"),
             None => self.client.get(url),
             Some(v) => self.client.post(url).json(&v),
         };
@@ -329,10 +307,6 @@ impl Link {
                 )
             }
             403 => return Err("Use private Tailscale Serve from a user-owned Mac."),
-            409 if path == "/handshake" => return Err(SESSION_CHANGED),
-            409 if matches!(path, "/updates/approve" | "/updates/restart") => {
-                return Err("The Windows update or run changed. Check the workstation again.")
-            }
             409 => {
                 if let Ok(detail) = serde_json::from_reader::<_, Value>(response.take(1024)) {
                     if detail["error"] == "diagnostic_required" {
@@ -370,6 +344,14 @@ impl Link {
             return Err(INVALID);
         }
         Ok(data.token)
+    }
+
+    fn health(&self) -> Result<Health> {
+        let h: Health = self.request("/health", None, LIMIT)?;
+        if !h.valid() {
+            return Err(INVALID);
+        }
+        Ok(h)
     }
 
     fn submit(&self, id: &str, settings: &Settings) -> Result<Run> {

@@ -14,7 +14,6 @@ import {
 import { date, ExecutionStatus, fmt, Modal, Select } from './shared'
 import type { Entry } from './library'
 import { eventName } from './Trace'
-import { AgentUpdates } from './AgentUpdates'
 
 function Pair({ agent }: { agent: Agent }) {
   const [devices, setDevices] = useState<Device[]>([])
@@ -204,7 +203,6 @@ export function canStart(agent: Agent, suite: Settings['suite']) {
   return (
     !!h &&
     agent.checked &&
-    !agent.updating &&
     !agent.busy &&
     h.suites.includes(suite) &&
     (!standardized(suite) || (h.landscape?.v === 1 && h.landscape.ready === true)) &&
@@ -463,15 +461,11 @@ export function Tests({
   monitor,
   open,
   archived,
-  mac,
-  busy,
 }: {
   agent: Agent
   monitor: () => void
   open: (id: string) => void
   archived?: Entry
-  mac?: string
-  busy: boolean
 }) {
   const [confirm, setConfirm] = useState(false)
   const h = agent.health
@@ -480,7 +474,7 @@ export function Tests({
       <div className="bar">
         <h1>Windows workstation</h1>
         {(h || agent.warning) && (
-          <button className="link" disabled={agent.busy || agent.updating} onClick={() => setConfirm(true)}>
+          <button className="link" disabled={agent.busy} onClick={() => setConfirm(true)}>
             Forget device
           </button>
         )}
@@ -494,11 +488,10 @@ export function Tests({
           <i className="dot" />
           {h ? 'Connected via Tailscale' : agent.warning ? 'Reconnecting' : 'Not paired'}
         </span>
-        {h && !h.supervisor && <span>Protocol v{h.v} · Agent version unavailable · Manual updates</span>}
+        {h && <span>Protocol v{h.v}</span>}
       </div>
       <ConnectionNotice agent={agent} />
       <RunBar agent={agent} monitor={monitor} open={open} archived={archived} />
-      <AgentUpdates agent={agent} mac={mac} busy={busy} />
       {h ? (
         <>
           <Hardware health={h} />

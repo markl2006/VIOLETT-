@@ -13,7 +13,6 @@ import {
   LayoutDashboard,
   Monitor,
   Orbit,
-  RefreshCw,
   ScanSearch,
   TestTubes,
   X,
@@ -25,9 +24,6 @@ import { Experiments } from './Experiments'
 import { Inspector } from './Inspector'
 import { RunDetails } from './RunDetails'
 import { Modal } from './shared'
-import { SoftwareUpdates } from './Updates'
-import { useUpdateStatus } from './updatePlan'
-import { updateSignal } from './AgentUpdates'
 import { example, library, type Entry, type Selection } from './library'
 
 import { running, useAgent } from './agent'
@@ -83,15 +79,12 @@ export function App() {
   const [entries, setEntries] = useState<Entry[]>([])
   const [page, setPage] = useState<View>('Dashboard')
   const [task, setTask] = useState(0)
-  const [modal, setModal] = useState<'details' | 'help' | 'updates' | Entry | null>(null)
+  const [modal, setModal] = useState<'details' | 'help' | Entry | null>(null)
   const [editing, edit] = useState<Entry | null>(null)
   const [trace, setTrace] = useState<string>()
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
-  const [working, setBusy] = useState(true)
-  const [writingReference, setWritingReference] = useState(false)
-  const updates = useUpdateStatus(ready)
-  const busy = working || updates.installing
+  const [busy, setBusy] = useState(true)
   const main = useRef<HTMLElement>(null)
   const { id, report, remote } = selection
   const selected = entries.find((e) => e.id === id)
@@ -106,12 +99,11 @@ export function App() {
     } catch (e) {
       setError(typeof e === 'string' ? e : 'Could not reopen the saved run.')
     }
-  }, updates.installing)
+  })
   const { health, progress } = agent
   const latest = progress?.run ?? health?.latest
   const archived = latest ? entries.find((e) => e.remoteId === latest.id) : undefined
   const active = running(latest)
-  const agentNotice = active ? '' : updateSignal(agent)
   const connection = health
     ? active
       ? 'Running'
@@ -218,7 +210,7 @@ export function App() {
 
   return (
     <div className="shell">
-      <aside inert={updates.installing}>
+      <aside>
         <div className="traffic" data-tauri-drag-region="" />
         <Logo />
         <nav aria-label="Workspace">
@@ -265,24 +257,6 @@ export function App() {
           </button>
         </div>
         <div className="side-bottom">
-          <button
-            className="help updates-link"
-            aria-haspopup="dialog"
-            aria-label="Updates"
-            aria-describedby={updates.info ? 'installed-version' : undefined}
-            onClick={() => setModal('updates')}
-          >
-            <RefreshCw size={16} />
-            Updates
-            {updates.info?.recovery && (
-              <i className="dot warn" aria-label="Update report available" title="Review the last update" />
-            )}
-            {updates.info && (
-              <small id="installed-version" title={updates.info.version}>
-                {'v' + updates.info.version}
-              </small>
-            )}
-          </button>
           <button className="help" onClick={() => setModal('help')}>
             <CircleHelp size={16} />
             Help & shortcuts<kbd>⌘/</kbd>
@@ -291,18 +265,15 @@ export function App() {
             <Monitor size={19} />
             <span>
               Windows agent{' '}
-              <small
-                aria-live="polite"
-                className={agentNotice ? 'review' : health ? 'good' : agent.warning ? 'warn' : ''}
-              >
+              <small aria-live="polite" className={health ? 'good' : agent.warning ? 'warn' : ''}>
                 <i className="dot" />
-                {agentNotice || connection}
+                {connection}
               </small>
             </span>
           </button>
         </div>
       </aside>
-      <div className="workspace" inert={updates.installing}>
+      <div className="workspace">
         <header data-tauri-drag-region="">
           <strong>{page}</strong>
           <div className="spacer" data-tauri-drag-region="" />
@@ -341,12 +312,6 @@ export function App() {
             Import JSON<kbd>⌘O</kbd>
           </button>
         </header>
-        {updates.info?.recovery && modal !== 'updates' && (
-          <div className="notice neutral update-recovery" role="status">
-            <span>{updates.info.recovery}</span>
-            <button className="link" onClick={() => setModal('updates')}>Review update</button>
-          </div>
-        )}
         {error && !editing && (
           <div className="error" role="alert">
             {error}
@@ -395,7 +360,6 @@ export function App() {
               >
                 <Landscape
                   entries={entries}
-                  writingReference={setWritingReference}
                   selected={selected}
                   agent={agent}
                   monitor={monitor}
@@ -410,16 +374,7 @@ export function App() {
               </div>
             ))}
           {page === 'Compare' && ready && <Compare entries={entries} />}
-          {page === 'Tests' && (
-            <Tests
-              agent={agent}
-              monitor={monitor}
-              archived={archived}
-              open={open}
-              mac={updates.info?.version}
-              busy={!ready || busy || writingReference}
-            />
-          )}
+          {page === 'Tests' && <Tests agent={agent} monitor={monitor} archived={archived} open={open} />}
           {page === 'Live inspector' && (
             <div className="inspector live">
               <ConnectionNotice agent={agent} />
@@ -524,18 +479,6 @@ export function App() {
         ) : (
           remote && <RemoteDetails remote={remote} close={() => setModal(null)} />
         ))}
-      {modal === 'updates' && (
-        <SoftwareUpdates
-          local={updates}
-          agent={agent}
-          manageAgent={() => {
-            setModal(null)
-            navigate('Tests')
-          }}
-          busy={!ready || busy || writingReference}
-          close={() => setModal(null)}
-        />
-      )}
       {modal === 'help' && (
         <Modal title="Using VIOLETT Lab" close={() => setModal(null)}>
           <p>
