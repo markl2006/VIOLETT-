@@ -6,8 +6,8 @@ Keep that account signed in and the PC awake while running experiments. The Mac 
 still use its [offline reader](setup-macos.md) with the PC turned off.
 
 **Already paired?** Start with [existing pairings](#existing-pairings).
-If you only need to restart the same approved checkout, skip directly to
-[ordinary startup](#restart-recover-or-revoke).
+If you already run `agent.py serve` from the same approved checkout,
+skip directly to [ordinary startup](#restart-recover-or-revoke).
 
 ## 1. Prepare a reviewed local copy
 
@@ -19,7 +19,9 @@ processes under your control. The agent runs trusted code with that account's
 permissions. Its resource limits cannot isolate untrusted code. Use the same
 reviewed revision as the Mac for a paired development setup. Choose one of
 the following checkout paths. Stop on any error and keep the same PowerShell
-window through configuration and startup.
+window through configuration and startup. Paste each block as a unit,
+including the opening `. {` and closing `}` where shown. This keeps the
+checkout variables in the current session and stops the block on a failed check.
 
 ### Existing reviewed checkout, including before merge
 
@@ -29,18 +31,20 @@ first path if needed and run the following. The checks leave the revision alone.
 Skip the fresh clone below and continue with the interpreter check.
 
 ```powershell
-$lab = Join-Path $HOME 'VIOLETT-Lab'
-$ErrorActionPreference = 'Stop'
-if ($env:UV_PROJECT_ENVIRONMENT) { throw 'Use a fresh shell without UV_PROJECT_ENVIRONMENT' }
-Set-Location -LiteralPath $lab
-$revision = Read-Host 'Full SHA of independently reviewed and approved revision'
-if ($revision -cnotmatch '^[0-9a-f]{40}$') { throw 'Expected a full lowercase commit SHA' }
-$current = git rev-parse --verify HEAD
-if ($LASTEXITCODE -ne 0 -or $current -cne $revision) { throw 'Review the checkout revision' }
-$changes = git status --porcelain
-if ($LASTEXITCODE -ne 0 -or $changes) { throw 'Use a clean, dedicated checkout' }
-uv sync --frozen --python 3.11
-if ($LASTEXITCODE -ne 0) { throw 'Locked environment setup failed' }
+. {
+  $lab = Join-Path $HOME 'VIOLETT-Lab'
+  $ErrorActionPreference = 'Stop'
+  if ($env:UV_PROJECT_ENVIRONMENT) { throw 'Use a fresh shell without UV_PROJECT_ENVIRONMENT' }
+  Set-Location -LiteralPath $lab
+  $revision = Read-Host 'Full SHA of independently reviewed and approved revision'
+  if ($revision -cnotmatch '^[0-9a-f]{40}$') { throw 'Expected a full lowercase commit SHA' }
+  $current = git rev-parse --verify HEAD
+  if ($LASTEXITCODE -ne 0 -or $current -cne $revision) { throw 'Review the checkout revision' }
+  $changes = git status --porcelain
+  if ($LASTEXITCODE -ne 0 -or $changes) { throw 'Use a clean, dedicated checkout' }
+  uv sync --frozen --python 3.11
+  if ($LASTEXITCODE -ne 0) { throw 'Locked environment setup failed' }
+}
 ```
 
 ### Fresh install from main
@@ -52,30 +56,34 @@ checked out. In ordinary PowerShell, use a fresh folder. This leaves any existin
 development checkout untouched.
 
 ```powershell
-$ErrorActionPreference = 'Stop'
-if ($env:UV_PROJECT_ENVIRONMENT) { throw 'Use a fresh shell without UV_PROJECT_ENVIRONMENT' }
-$lab = Join-Path $HOME 'VIOLETT-Lab'
-if (Test-Path -LiteralPath $lab) { throw 'Choose an unused directory for this first install' }
-$revision = Read-Host 'Reviewed commit SHA on main'
-if ($revision -cnotmatch '^[0-9a-f]{40}$') { throw 'Expected a full lowercase commit SHA' }
-git clone --no-checkout --single-branch --branch main https://github.com/markl2006/VIOLETT-.git $lab
-if ($LASTEXITCODE -ne 0) { throw 'Clone failed' }
-Set-Location -LiteralPath $lab
-git merge-base --is-ancestor $revision origin/main
-if ($LASTEXITCODE -ne 0) { throw 'Reviewed revision missing from main' }
-git switch --detach $revision
-if ($LASTEXITCODE -ne 0) { throw 'Checkout failed' }
-if (-not (Test-Path 'services/lab-agent/agent.py')) { throw 'Choose a reviewed revision with the Lab agent' }
-uv sync --frozen --python 3.11
-if ($LASTEXITCODE -ne 0) { throw 'Locked environment setup failed' }
+. {
+  $ErrorActionPreference = 'Stop'
+  if ($env:UV_PROJECT_ENVIRONMENT) { throw 'Use a fresh shell without UV_PROJECT_ENVIRONMENT' }
+  $lab = Join-Path $HOME 'VIOLETT-Lab'
+  if (Test-Path -LiteralPath $lab) { throw 'Choose an unused directory for this first install' }
+  $revision = Read-Host 'Reviewed commit SHA on main'
+  if ($revision -cnotmatch '^[0-9a-f]{40}$') { throw 'Expected a full lowercase commit SHA' }
+  git clone --no-checkout --single-branch --branch main https://github.com/markl2006/VIOLETT-.git $lab
+  if ($LASTEXITCODE -ne 0) { throw 'Clone failed' }
+  Set-Location -LiteralPath $lab
+  git merge-base --is-ancestor $revision origin/main
+  if ($LASTEXITCODE -ne 0) { throw 'Reviewed revision missing from main' }
+  git switch --detach $revision
+  if ($LASTEXITCODE -ne 0) { throw 'Checkout failed' }
+  if (-not (Test-Path 'services/lab-agent/agent.py')) { throw 'Choose a reviewed revision with the Lab agent' }
+  uv sync --frozen --python 3.11
+  if ($LASTEXITCODE -ne 0) { throw 'Locked environment setup failed' }
+}
 ```
 
 Dependency setup may download locked packages. Check the local interpreter
 from the prepared checkout before proceeding.
 
 ```powershell
-.\.venv\Scripts\python.exe -I -c "import sys,struct; assert sys.version_info[:2]==(3,11) and struct.calcsize('P')==8"
-if ($LASTEXITCODE -ne 0) { throw 'Need Python 3.11 x64' }
+. {
+  .\.venv\Scripts\python.exe -I -c "import sys,struct; assert sys.version_info[:2]==(3,11) and struct.calcsize('P')==8"
+  if ($LASTEXITCODE -ne 0) { throw 'Need Python 3.11 x64' }
+}
 ```
 
 The agent never fetches code, installs models or changes branches.
@@ -98,25 +106,28 @@ or journal. For an existing installation, confirm the tag and digest still
 match your original approval before proceeding.
 
 ```powershell
-if ($env:VIOLETT_OLLAMA_TOKEN) { throw 'Use a clean, token-free session' }
-$listeners = @(Get-NetTCPConnection -State Listen -LocalPort 11434)
-if ($listeners.Count -ne 1 -or $listeners[0].LocalAddress -ne '127.0.0.1') { throw 'Check Ollama loopback binding' }
-ollama --version
-if ($LASTEXITCODE -ne 0) { throw 'Check Ollama installation' }
-nvidia-smi
-if ($LASTEXITCODE -ne 0) { throw 'Check GPU driver' }
-$tag = 'qwen3.5:9b'
-$approved = Read-Host 'Previously approved full model SHA-256'
-if ($approved -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid model digest' }
-$installed = (Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -Method Get).models
-$approvedModels = @($installed | Where-Object { $_.name -ceq $tag })
-if ($approvedModels.Count -ne 1 -or $approvedModels[0].digest -cne $approved -or $approvedModels[0].details.quantization_level -cne 'Q4_K_M') { throw 'Model mismatch' }
-$inventory = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/ps' -Method Get
-if ($null -eq $inventory.models) { throw 'Missing model inventory' }
-$loaded = @($inventory.models)
-if ($loaded.Count -gt 1 -or ($loaded.Count -eq 1 -and ($loaded[0].digest -cne $approved -or $loaded[0].context_length -ne 8192))) { throw 'Reserve Ollama for the approved profile first' }
-.\.venv\Scripts\python.exe -I services/lab-agent/agent.py configure --commit $revision --digest $approved --model $tag
-if ($LASTEXITCODE -ne 0) { throw 'Review the approval, Git status and Python version' }
+. {
+  Set-Location -LiteralPath $lab -ErrorAction Stop
+  if ($env:VIOLETT_OLLAMA_TOKEN) { throw 'Use a clean, token-free session' }
+  $listeners = @(Get-NetTCPConnection -State Listen -LocalPort 11434)
+  if ($listeners.Count -ne 1 -or $listeners[0].LocalAddress -ne '127.0.0.1') { throw 'Check Ollama loopback binding' }
+  ollama --version
+  if ($LASTEXITCODE -ne 0) { throw 'Check Ollama installation' }
+  nvidia-smi
+  if ($LASTEXITCODE -ne 0) { throw 'Check GPU driver' }
+  $tag = 'qwen3.5:9b'
+  $approved = Read-Host 'Previously approved full model SHA-256'
+  if ($approved -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid model digest' }
+  $installed = (Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -Method Get).models
+  $approvedModels = @($installed | Where-Object { $_.name -ceq $tag })
+  if ($approvedModels.Count -ne 1 -or $approvedModels[0].digest -cne $approved -or $approvedModels[0].details.quantization_level -cne 'Q4_K_M') { throw 'Model mismatch' }
+  $inventory = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/ps' -Method Get
+  if ($null -eq $inventory.models) { throw 'Missing model inventory' }
+  $loaded = @($inventory.models)
+  if ($loaded.Count -gt 1 -or ($loaded.Count -eq 1 -and ($loaded[0].digest -cne $approved -or $loaded[0].context_length -ne 8192))) { throw 'Reserve Ollama for the approved profile first' }
+  .\.venv\Scripts\python.exe -I services/lab-agent/agent.py configure --commit $revision --digest $approved --model $tag
+  if ($LASTEXITCODE -ne 0) { throw 'Review the approval, Git status and Python version' }
+}
 ```
 
 ## 3. Enable private HTTPS
@@ -152,9 +163,11 @@ Stop if the destination is public or access requires exposing a port on your LAN
 Do not change Windows Firewall, expose Ollama or forward ports on your router.
 
 ```powershell
-tailscale serve --bg --https=8844 http://127.0.0.1:48731
-if ($LASTEXITCODE -ne 0) { throw 'Private Serve setup failed' }
-tailscale serve status
+. {
+  tailscale serve --bg --https=8844 http://127.0.0.1:48731
+  if ($LASTEXITCODE -ne 0) { throw 'Private Serve setup failed' }
+  tailscale serve status
+}
 ```
 
 Confirm a tailnet-only HTTPS address ending in `.ts.net:8844` points at
@@ -188,19 +201,29 @@ Use this command for first pairing only.
 
 ## Existing pairings
 
+**Check the launcher first.** An older PC started with `supervise.py run`
+can appear connected and still decline new runs. That launcher expected a
+separate handshake. When ready to switch, follow all five steps below.
+Keep the old `LabSupervisor` folder intact. The manual Agent uses the same
+`LabAgent` journal and needs no data import.
+
 1. Let the last run finish and sync to **History**. Stop the idle Windows
    launcher with Ctrl+C. Keep the original Windows account, Tailscale
    node and Serve route. Only one process can own the Agent lock and
-   loopback port. Check any older login shortcut before starting a new copy.
+   loopback port. If you created a `shell:startup` shortcut to the old
+   launcher, move just that shortcut outside the Startup folder so the
+   old process stays stopped at the next login.
 2. Back up the **whole** stopped `%LOCALAPPDATA%\VIOLETT\LabAgent`
    directory privately, including `approval.json`, `journal.sqlite3` and
    any sidecars. Keep the existing files in place. The journal contains
    the pairing verifier, owner ID, runs and events. Keep the original
    checkout, model tag and independently approved digest available.
-3. For a different approved commit, [prepare a separate checkout](#1-prepare-a-reviewed-local-copy)
+3. For a different commit or a switch from the old launcher,
+   [prepare a separate checkout](#1-prepare-a-reviewed-local-copy)
    and repeat [local approval](#2-approve-the-local-model) for that full SHA,
-   keeping the original model identity. Adjust the example folder name
-   consistently in all commands if the original checkout uses it.
+   keeping the original model identity. The old launcher selected its own
+   revision, so the manual approval may refer to a different checkout.
+   Choose an unused folder if the example path is already taken.
 4. Check `tailscale serve status` for the existing private route from 8844
    to `http://127.0.0.1:48731`. Use ordinary `serve` below. Do not use
    `serve --pair`, `revoke` or **Forget device** during a rebuild.
@@ -222,9 +245,11 @@ full path of this virtual environment's `python.exe` followed by
 path. Leave elevation off. The agent never creates a startup entry itself.
 
 ```powershell
-if (-not $lab) { $lab = Read-Host 'Full path to the approved Lab checkout' }
-Set-Location -LiteralPath $lab -ErrorAction Stop
-.\.venv\Scripts\python.exe -I services/lab-agent/agent.py serve
+. {
+  if (-not $lab) { $lab = Read-Host 'Full path to the approved Lab checkout' }
+  Set-Location -LiteralPath $lab -ErrorAction Stop
+  .\.venv\Scripts\python.exe -I services/lab-agent/agent.py serve
+}
 ```
 
 - Losing the Mac connection leaves the Windows job running. Lab catches up on

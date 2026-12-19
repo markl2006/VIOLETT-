@@ -4,9 +4,6 @@ version = "0.5.0"
 edition = "2021"
 publish = false
 
-[features]
-custom-protocol = ["tauri/custom-protocol"]
-
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

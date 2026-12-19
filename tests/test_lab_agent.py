@@ -276,6 +276,16 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(self.api("runs", request())["run"], result["run"])
         self.assertEqual(len(self.calls), 1)
 
+        # The existing pairing can qualify the new checkout without rewriting prior evidence.
+        blocked = self.api("runs", request("2" * 32, suite="ifeval"), 409)
+        self.assertEqual(blocked["error"], "diagnostic_required")
+        self.api("runs", request("3" * 32))
+        self.wait()
+        self.assertTrue(self.api("health", **headers)["landscape"]["ready"])
+        self.assertEqual(self.api(f"runs/{ID}/result"), result)
+        self.assertEqual(self.api(f"runs/{ID}/events?after=0"), events)
+        self.assertEqual(len(self.calls), 2)
+
     def test_completed_qualification_preserves_mixed_outcomes_after_restart(self):
         self.api("runs", request())
         self.wait()

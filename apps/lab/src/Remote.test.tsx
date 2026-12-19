@@ -115,6 +115,24 @@ function change(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } })
 }
 
+it('waits for the saved pairing before offering to discover another device', async () => {
+  let connected!: (status: Health) => void
+  const pending = new Promise<Health>((resolve) => {
+    connected = resolve
+  })
+  invoke.mockImplementation((cmd) => (cmd === 'agent_health' ? pending : []))
+  render(<App />)
+  click('Tests')
+  await waitFor(() => expect(invoke.mock.calls.some(([cmd]) => cmd === 'agent_health')).toBe(true))
+  expect(screen.getByText('Checking pairing…')).toBeTruthy()
+  expect(screen.queryByText('Not paired')).toBeNull()
+  expect(screen.queryByLabelText('Pairing code')).toBeNull()
+  connected(health)
+  await screen.findByText('Connected via Tailscale')
+  expect(screen.getByText(health.device)).toBeTruthy()
+  expect(invoke.mock.calls.some(([cmd]) => cmd === 'discover_agents')).toBe(false)
+})
+
 it('pairs only a selected device with a valid code, surfaces rejection and can forget it', async () => {
   let paired = false
   invoke.mockImplementation(async (cmd, { code } = {}) => {

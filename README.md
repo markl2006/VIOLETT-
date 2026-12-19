@@ -14,8 +14,9 @@ and [acceptance checks](docs/lab/testing.md).
 For an existing pairing, keep the same accounts, Keychain entry, Agent journal
 and Tailscale mapping. Follow the [Mac rebuild](docs/lab/setup-macos.md#existing-installations)
 and [paired Windows setup](docs/lab/setup-windows.md#existing-pairings)
-instructions. Both programs run from manually reviewed source. Neither
-downloads or installs software.
+instructions. Both programs run from manually reviewed source. The
+[cleanup report](docs/development/LAB_CLEANUP.md) records compatibility
+checks and the remaining GitHub and local signing folder checklist.
 
 **Intelligence Landscape** (⌘9) adds matched public IFEval and MMLU-Pro smoke
 presets, category and version comparisons, per-call efficiency, and separate

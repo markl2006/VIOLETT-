@@ -50,7 +50,7 @@ it('opens the selected example task from the seven-configuration dashboard', asy
   render(<App />)
   await ready()
   expect(screen.getByTitle('View run details').textContent).toBe('Example report')
-  expect(screen.getByText('Disconnected')).toBeTruthy()
+  await screen.findByText('Disconnected')
   expect(within(screen.getByRole('table')).getAllByRole('button')).toHaveLength(49)
   click('Full · Multistep · Passed')
   expect(screen.getByRole('heading', { name: 'Multistep' })).toBeTruthy()
