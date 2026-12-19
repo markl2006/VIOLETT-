@@ -14,9 +14,14 @@ and [acceptance checks](docs/lab/testing.md).
 For an existing pairing, keep the same accounts, Keychain entry, Agent journal
 and Tailscale mapping. Follow the [Mac rebuild](docs/lab/setup-macos.md#existing-installations)
 and [paired Windows setup](docs/lab/setup-windows.md#existing-pairings)
-instructions. Both programs run from manually reviewed source. The
-[cleanup report](docs/development/LAB_CLEANUP.md) records compatibility
-checks and the remaining GitHub and local signing folder checklist.
+instructions for manual builds.
+
+For **Update Everything**, set up the [Windows development manager](docs/lab/development-windows.md)
+and then the [Mac helper](docs/lab/development-macos.md) once. Review the
+exact GitHub `main` commit on the dashboard before approving a build of both
+development copies. Production PRIME stays separate. **[Run Tests & Report](docs/lab/test-report.md)**
+uses the paired Agent and saves the evidence in History. It also works with
+the manual Agent.
 
 **Intelligence Landscape** (⌘9) adds matched public IFEval and MMLU-Pro smoke
 presets, category and version comparisons, per-call efficiency, and separate

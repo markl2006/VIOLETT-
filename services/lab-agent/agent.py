@@ -4,10 +4,11 @@ import argparse
 import asyncio
 import ctypes
 import os
+import socket
 import sqlite3
 import sys
 import threading
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -18,11 +19,11 @@ from lab_agent.contracts import MODELS, Fault, decode, encode, require
 from lab_agent.supervisor import ROOT, verify_checkout
 
 
-def serve(agent: Agent, pair: bool) -> None:
+def serve(agent: Agent, pair: bool, listener: socket.socket | None = None) -> None:
     sys.path[1:1] = [str(ROOT / "src"), str(ROOT)]
     from lab_agent.probes import monitor
 
-    with Server(agent) as server:
+    with Server(agent, listener=listener) as server:
         if pair:
             code = agent.begin_pair()
             print(f"One-time Mac pairing code {code} (5 minutes, 5 attempts)", flush=True)
@@ -32,8 +33,13 @@ def serve(agent: Agent, pair: bool) -> None:
         samples = threading.Thread(target=asyncio.run, args=(monitor(agent, stop),), daemon=True)
         samples.start()
         try:
-            print("Serving Lab v1 on 127.0.0.1:48731. Press Ctrl+C to stop.", flush=True)
-            server.serve_forever()
+            if listener is not None:
+                from lab_agent.development import managed_loop
+
+                managed_loop(server)
+            else:
+                print("Serving Lab v1 on 127.0.0.1:48731. Press Ctrl+C to stop.", flush=True)
+                server.serve_forever()
         finally:
             stop.set()
             samples.join()
@@ -47,6 +53,7 @@ def main() -> None:
     configure.add_argument("--digest", required=True, help="Independently approved SHA-256")
     configure.add_argument("--model", choices=MODELS, default=MODELS[0])
     commands.add_parser("serve", allow_abbrev=False).add_argument("--pair", action="store_true")
+    commands.add_parser("managed", allow_abbrev=False)
     commands.add_parser("revoke")
     args = parser.parse_args()
     require(
@@ -79,7 +86,15 @@ def main() -> None:
             return
         require(path.exists(), "configure_first")
         config = Config(**decode(path.read_bytes()))
-        if args.action == "serve":
+        listener = None
+        if args.action == "managed":
+            # Python's Windows venv launcher can have a different PID than this interpreter.
+            require(not sys.stdin.isatty(), "use_development_manager")
+            print(encode({"pid": os.getpid()}), flush=True)
+            boot = decode(sys.stdin.buffer.readline(4096))
+            config = replace(config, commit=boot["commit"])
+            listener = socket.fromshare(bytes.fromhex(boot["listener"]))
+        if args.action in ("serve", "managed"):
             verify_checkout(config)
         agent = Agent(root / "journal.sqlite3", config)
         try:
@@ -87,7 +102,7 @@ def main() -> None:
                 agent.revoke()
                 print("Pairing revoked. A new pairing cannot access previous runs.")
             else:
-                serve(agent, args.pair)
+                serve(agent, args.action == "serve" and args.pair, listener)
         finally:
             agent.close()
 

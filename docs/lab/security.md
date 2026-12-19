@@ -1,5 +1,20 @@
 # Lab security boundaries
 
+## Opt-in development builds
+
+The approval boundary is the owner's native confirmation of the current
+`markl2006/VIOLETT-` main SHA. Review the source and locked dependencies
+first. GitHub branch membership alone gives no assurance about reviews or CI.
+Builds execute code with the user's permissions. Use private development
+accounts without access to production PRIME data or deployment credentials.
+
+Starting the Windows manager gives the existing paired credential permission
+to request a build of the current GitHub main commit. The Windows service
+independently checks the exact SHA. Anyone with the paired identity and
+bearer can also request this operation directly. Keep Tailscale Serve
+private, restrict access to the paired device, and stop the manager when
+unused. The manual Agent leaves these routes disabled.
+
 ## Local report reader
 
 The macOS account owner controls Lab and chooses a qualification JSON in a native

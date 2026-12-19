@@ -3,10 +3,12 @@
 import asyncio
 
 from lab_agent import Agent, Config, Server
+from lab_agent.development import Development
 from test_diagnostics import DIGEST, MODEL, Fixture, ram
 from test_lab_agent import MixedPerformance
 from test_lab_landscape import Driver, injected
 from test_qualification_v11 import Heldout
+from worker import simulations
 
 from benchmarks.diagnostics import diagnose
 from benchmarks.lab_trace import capture
@@ -17,8 +19,16 @@ def fixture(config, settings, emit, stop):
     if settings.suite == "compatibility":
         if getattr(fixture, "repeat", False):
             stop.wait(10)
+            # The cancellation exercise must not start another simulation.
+            return {"tests": 1, "outcome": "OK", "exit_code": 0, "platform": "win32"}
         fixture.repeat = True
-        return {"tests": 1, "outcome": "OK", "exit_code": 0, "platform": "win32"}
+        return {
+            "tests": 1,
+            "outcome": "OK",
+            "exit_code": 0,
+            "platform": "win32",
+            "simulations": asyncio.run(simulations()),
+        }
     with capture(emit):
         if settings.suite == "diagnostic":
             driver = Fixture()
@@ -54,6 +64,8 @@ def fixture(config, settings, emit, stop):
 
 if __name__ == "__main__":
     agent = Agent(":memory:", Config("c" * 40, DIGEST, MODEL), runner=fixture)
+    # Exercise the actual authenticated manager routes without touching a checkout.
+    development = Development(agent, lambda target: development.publish("ready", target))
     server = Server(agent, port=0)
     print(server.server_port, agent.begin_pair(), flush=True)
     server.serve_forever()

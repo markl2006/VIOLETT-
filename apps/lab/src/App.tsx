@@ -20,6 +20,8 @@ import {
 import { Dashboard } from './Dashboard'
 import { Compare } from './Compare'
 import { Development } from './Development'
+import { DevelopmentActions, useDevelopmentUpdate } from './DevelopmentActions'
+import { useTestReport } from './TestReport'
 import { Experiments } from './Experiments'
 import { Inspector } from './Inspector'
 import { RunDetails } from './RunDetails'
@@ -88,6 +90,8 @@ export function App() {
   const main = useRef<HTMLElement>(null)
   const { id, report, remote } = selection
   const selected = entries.find((e) => e.id === id)
+  const update = useDevelopmentUpdate(ready)
+  const updating = !!update.step
   const agent = useAgent(ready, async (localId) => {
     try {
       setEntries(await library.list())
@@ -99,7 +103,8 @@ export function App() {
     } catch (e) {
       setError(typeof e === 'string' ? e : 'Could not reopen the saved run.')
     }
-  })
+  }, updating)
+  const batch = useTestReport(agent, entries)
   const { health, progress } = agent
   const latest = progress?.run ?? health?.latest
   const archived = latest ? entries.find((e) => e.remoteId === latest.id) : undefined
@@ -192,7 +197,7 @@ export function App() {
 
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (!e.metaKey || modal || editing || busy || e.repeat) return
+      if (!e.metaKey || modal || editing || busy || updating || e.repeat) return
       if (e.key === 'o') void pick()
       else if (shortcuts[Number(e.key) - 1]) navigate(shortcuts[Number(e.key) - 1])
       else if (e.key === '/') setModal('help')
@@ -201,7 +206,7 @@ export function App() {
     }
     document.addEventListener('keydown', key)
     return () => document.removeEventListener('keydown', key)
-  }, [busy, modal, editing])
+  }, [busy, modal, editing, updating])
 
   const details = () => setModal('details')
   const inspect = (index: number) => {
@@ -212,7 +217,7 @@ export function App() {
 
   return (
     <div className="shell">
-      <aside>
+      <aside inert={updating}>
         <div className="traffic" data-tauri-drag-region="" />
         <Logo />
         <nav aria-label="Workspace">
@@ -276,7 +281,7 @@ export function App() {
         </div>
       </aside>
       <div className="workspace">
-        <header data-tauri-drag-region="">
+        <header data-tauri-drag-region="" inert={updating}>
           <strong>{page}</strong>
           <div className="spacer" data-tauri-drag-region="" />
           {page === 'Dashboard' && (
@@ -309,7 +314,7 @@ export function App() {
               <span className="divider" />
             </>
           )}
-          <button className="primary" onClick={pick} disabled={busy}>
+          <button className="primary" onClick={pick} disabled={busy || updating}>
             <FileUp size={15} />
             Import JSON<kbd>⌘O</kbd>
           </button>
@@ -327,7 +332,10 @@ export function App() {
           key={displayReport ? id + page : page}
           className={page === 'Task inspector' || page === 'Live inspector' ? 'inspecting' : ''}
         >
-          {page === 'Dashboard' &&
+          {page === 'Dashboard' && (
+            <DevelopmentActions agent={agent} batch={batch} update={update} open={open} disabled={busy || !ready} />
+          )}
+          {page === 'Dashboard' && !updating &&
             (report ? (
               <Dashboard
                 execution={selected?.remoteId ? selected.status : undefined}

@@ -249,3 +249,18 @@ fn public_repository_smoke() {
         );
     }
 }
+
+#[test]
+fn development_target_is_only_the_full_main_sha() {
+    for (name, sha, accepted) in [
+        ("main", HEAD, true),
+        ("feature", HEAD, false),
+        ("main", "abc", false),
+    ] {
+        let head = main_head(&Fixture(|path: &str| {
+            assert_eq!(path, "branches/main");
+            json!({"name":name, "commit":{"sha":sha}})
+        }));
+        assert_eq!(head.is_ok(), accepted);
+    }
+}

@@ -1,0 +1,13 @@
+.development-actions { max-width: 1480px; margin: 0 auto; padding: 22px var(--pad) 0; }
+.dev-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 15px 17px; background: linear-gradient(110deg,#221e32,#19191f 68%); }
+.dev-versions { display: grid; gap: 5px; margin-right: auto; }
+.dev-versions small { display: flex; flex-wrap: wrap; gap: 12px; font-variant-numeric: tabular-nums; }
+.dev-toolbar .actions { flex-wrap: wrap; gap: 9px; }
+.dev-toolbar .actions button { height: 36px; }
+.dev-feedback { flex-basis: 100%; display: flex; align-items: center; gap: 9px; border-top: 1px solid var(--edge); padding-top: 12px; font-size: 12px; overflow-wrap: anywhere; user-select: text; }
+.dev-feedback svg { flex: none; }
+.dev-feedback button { margin-left: auto; }
+@media (prefers-reduced-motion: no-preference) {
+  .dev-spin { animation: dev-rotate 1.4s linear infinite; }
+  @keyframes dev-rotate { to { transform: rotate(360deg); } }
+}

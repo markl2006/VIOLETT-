@@ -57,18 +57,27 @@ export type Health = {
   landscape?: { v: 1; ready: boolean } | null
   latest: Run | null
 }
-type Progress = { run: Run; events: Observation[]; archived: string | null; removed?: boolean }
+type Progress = {
+  run: Run
+  events: Observation[]
+  archived: string | null
+  removed?: boolean
+  batch?: string
+  groupError?: string
+}
 export type Device = { id: string; name: string; online: boolean }
 export const discover = () => invoke<Device[]>('discover_agents')
 export const running = (run?: Run | null) => run?.status === 'running' || run?.status === 'cancelling'
 export const message = (e: unknown) => (typeof e === 'string' ? e : 'Unable to reach the Windows agent.')
 
-export function useAgent(ready: boolean, archived: (id: string) => Promise<void>) {
+export function useAgent(ready: boolean, archived: (id: string) => Promise<void>, updating = false) {
   const [health, setHealth] = useState<Health | null>(null)
   const [progress, setProgress] = useState<Progress | null>(null)
   const [warning, setWarning] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [reporting, setReporting] = useState(false)
+  const reportRun = useRef<{ id: string; batch?: string } | null>(null)
   // Require fresh health before launching after an operation or reconnect.
   const [checked, setChecked] = useState(false)
   const [revision, refresh] = useState(0)
@@ -123,6 +132,20 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
             throw 'Invalid event sequence. Retrying from the last confirmed event.'
           }
           const events = current.events.concat(page.events)
+          // Only group a job whose start was acknowledged for this report. An
+          // unrelated latest run, even with identical settings, stays separate.
+          const pending = reportRun.current
+          if (page.archived && pending?.id === id) {
+            const batch = pending.batch ?? page.archived
+            try {
+              await invoke('group_run', { id: page.archived, batch })
+              page.batch = batch
+            } catch (e) {
+              page.groupError = typeof e === 'string' ? e : 'Could not group this run in History.'
+            }
+            if (stale()) return
+            reportRun.current = null
+          }
           update({ ...page, events })
           if (page.archived) {
             await onArchive(page.archived)
@@ -172,6 +195,9 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
     checked,
     progress,
     busy,
+    reporting,
+    setReporting,
+    updating,
     warning,
     error,
     discard: (id: string) => {
@@ -192,11 +218,20 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
         update(null)
       }),
     start: (settings: Settings) => {
-      if (!health || !checked) return Promise.resolve(false)
+      if (!health || !checked || reporting || updating) return Promise.resolve(false)
       return act(async () => {
         const run = await invoke<Run>('start_run', { settings })
         update({ run, events: [], archived: null })
       })
+    },
+    startReportRun: async (settings: Settings, expected: Pick<Health, 'commit' | 'digest'>, batch?: string) => {
+      if (!health || !checked || !reporting || updating) return null
+      const accepted = await act(async () => {
+        const run = await invoke<Run>('start_run', { settings, expected })
+        reportRun.current = { id: run.id, batch }
+        update({ run, events: [], archived: null })
+      })
+      return accepted ? cursor.current?.run ?? null : null
     },
     cancel: () =>
       act(async () => {

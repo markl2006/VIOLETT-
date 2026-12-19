@@ -3,6 +3,7 @@ import { ArrowUpRight, ChevronRight, Download, FileJson, FileUp, Pencil, Search,
 import { emptyMetadata, type Entry, type Metadata } from './library'
 import { date, ExecutionStatus, Facts, Modal, Select, Status } from './shared'
 import { standardized, suites } from './agent'
+import { ReportSummary } from './ReportSummary'
 
 export function suiteName(item: Entry) {
   return item.suite === 'heldout'
@@ -120,6 +121,9 @@ export function HistoryView({
   const [category, setCategory] = useState('')
   const [suite, setSuite] = useState('')
   const [status, setStatus] = useState('')
+  const [batch, selectBatch] = useState('')
+  const groups = new Map<string, Entry>()
+  for (const e of entries) if (e.batch) groups.set(e.batch, e)
   const filtered = entries.filter(
     (e) =>
       (!category || category === e.metadata?.category) &&
@@ -164,6 +168,22 @@ export function HistoryView({
         {filtered.length} of {entries.length} {entries.length === 1 ? 'experiment' : 'experiments'} · Stored
         on this Mac
       </p>
+      {groups.size > 0 && (
+        <section className="report-history">
+          <div className="bar">
+            <h2>Test reports</h2>
+            <Select label="Saved test report" value={groups.has(batch) ? batch : ''} onChange={selectBatch}>
+              <option value="">Choose a report…</option>
+              {[...groups].map(([key, e]) => (
+                <option key={key} value={key}>
+                  {date(e.utc)} · {e.commit?.slice(0, 10)} · {key.slice(0, 8)}
+                </option>
+              ))}
+            </Select>
+          </div>
+          {groups.has(batch) && <ReportSummary group={batch} entries={entries} open={open} />}
+        </section>
+      )}
       {entries.length > 0 && (
         <div className="history-filters">
           <label className="search">

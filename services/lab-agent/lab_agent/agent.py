@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .contracts import (
     CONTEXT,
@@ -38,6 +39,9 @@ from .contracts import (
 )
 from .supervisor import execute
 
+if TYPE_CHECKING:
+    from .development import Development
+
 Emitter = Callable[[str, Row], None]
 Runner = Callable[[Config, Settings, Emitter, threading.Event], Row]
 ACTIVE = ("running", "cancelling")
@@ -53,6 +57,7 @@ class Agent:
         self.worker: threading.Thread | None = None
         self.stop = threading.Event()
         self.closing = False
+        self.development: Development | None = None
         self.sample = Sample(
             gpu=None, system=None, ollama=None, cpu_pct=None, error="awaiting_sample"
         )
@@ -270,6 +275,7 @@ class Agent:
                 return existing
             latest = self._latest()
             require(not latest or latest["status"] not in ACTIVE, "busy", 409)
+            require(not self.development or not self.development.busy, "busy", 409)
             if settings.suite == "qualification" or settings.suite in LANDSCAPE:
                 require(self._qualified(), "diagnostic_required", 409)
             run = new_run(name, settings, self.config)

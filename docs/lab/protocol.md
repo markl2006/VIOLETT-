@@ -1,5 +1,22 @@
 # Lab protocol v1
 
+## Development and reports
+
+The optional [Windows manager](development-windows.md) adds two routes behind
+the existing Serve identity and bearer checks. `POST /v1/development/update`
+accepts just `{"commit":"<40 lowercase hex digits>"}`. The response echoes
+`v` and `commit` to acknowledge the request. A busy Agent returns 409.
+`GET /v1/development` returns `v`, running `commit`, optional `target`,
+`phase` (idle, staging, restarting, ready or failed) and optional `error`.
+After a lost acknowledgment, read status and verify health. Never replay
+the POST automatically.
+
+Reports reuse the existing run, event and artifact routes. Compatibility
+artifacts can include `simulations` keyed by `cognitive`, `reasoning_candidate`
+and `longitudinal`. Each contains passed and total task counts (`passed`,
+`tasks`) with a dataset `revision`, or an `error` of unavailable or failed.
+Older Agents can omit simulations. Grouping is local to the Mac.
+
 Private Tailscale Serve HTTPS port 8844 forwards to 127.0.0.1:48731. UTF-8 JSON,
 snake_case, strict requests. All responses include v=1. Errors are non-2xx
 {v,error:string}. All routes except pairing require Authorization Bearer.

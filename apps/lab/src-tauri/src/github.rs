@@ -386,5 +386,17 @@ pub fn revision(sha: String, pull: Option<Selection>) -> Result<Revision> {
         .inspect(&client()?, sha, pull)
 }
 
+fn main_head(source: &impl Source) -> Result<String> {
+    let branch: BranchRecord = source.get("branches/main")?;
+    if branch.name.0 != "main" || !hex_id(&branch.commit.sha, 40) {
+        return Err(INVALID);
+    }
+    Ok(branch.commit.sha)
+}
+
+pub fn approved_head() -> Result<String> {
+    main_head(&client()?)
+}
+
 #[cfg(test)]
 mod tests;

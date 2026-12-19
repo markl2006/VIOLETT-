@@ -1,4 +1,4 @@
 [[permission]]
 identifier = "allow-history"
 description = "Use the native picker and manage copies in Lab's local archive."
-commands.allow = ["import_report", "list_reports", "load_report", "remove_report", "save_metadata", "export_report"]
+commands.allow = ["import_report", "list_reports", "load_report", "remove_report", "save_metadata", "export_report", "group_run"]

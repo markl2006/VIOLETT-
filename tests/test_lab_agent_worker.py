@@ -10,7 +10,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import httpx
 
@@ -30,6 +30,53 @@ OPTIONS = Settings("diagnostic", CONFIG.model, 8192, "baseline", 1, 313)
 
 
 class WorkerTests(unittest.TestCase):
+    def test_offline_summary_uses_specific_arms_and_only_evaluated_trials(self):
+        cognitive = Mock(
+            run=AsyncMock(
+                return_value={"arms": {"full": {"passed": 2, "tasks": 3}}, "cases": ["private"]}
+            ),
+            dataset_digest=Mock(return_value="a" * 64),
+        )
+        reasoning = Mock(
+            run=AsyncMock(
+                return_value={
+                    "arms": {"candidate": {"passed": 5, "tasks": 6}},
+                    "dataset_digest": "b" * 64,
+                }
+            )
+        )
+        memory = Mock(
+            run=AsyncMock(
+                return_value={
+                    "execution": "completed",
+                    "version": "synthetic-v1",
+                    "summary": {"captured": 5, "evaluated": 4, "passed": 3},
+                }
+            )
+        )
+        with patch.object(worker, "import_module", side_effect=[cognitive, reasoning, memory]):
+            report = asyncio.run(worker.simulations())
+        self.assertEqual(
+            report,
+            {
+                "cognitive": {"passed": 2, "tasks": 3, "revision": "a" * 64},
+                "reasoning_candidate": {"passed": 5, "tasks": 6, "revision": "b" * 64},
+                "longitudinal": {"passed": 3, "tasks": 4, "revision": "synthetic-v1"},
+            },
+        )
+        check_artifact({"simulations": report}, False)
+        cognitive.run.assert_awaited_once_with(313)
+        cognitive.dataset_digest.assert_called_once_with(313)
+        reasoning.run.assert_awaited_once_with(313)
+        memory.run.assert_awaited_once_with()
+
+        cognitive.run.side_effect = RuntimeError("private path")
+        with patch.object(worker, "import_module", side_effect=[cognitive, ImportError(), memory]):
+            partial = asyncio.run(worker.simulations())
+        self.assertEqual(partial["cognitive"], {"error": "failed"})
+        self.assertEqual(partial["reasoning_candidate"], {"error": "unavailable"})
+        self.assertEqual(partial["longitudinal"], report["longitudinal"])
+
     def test_no_secret_propagation(self):
         env = {
             "SYSTEMROOT": r"C:\Windows",
@@ -199,5 +246,12 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(verify.call_count, 2)
         self.assertEqual(report["outcome"], "OK")
         self.assertEqual(report["tests"], 1)
+        self.assertEqual(
+            report["simulations"],
+            {
+                name: {"error": "unavailable"}
+                for name in ("cognitive", "reasoning_candidate", "longitudinal")
+            },
+        )
         self.assertEqual(progress[-1]["tests"], 1)
         self.assertNotIn("private worker text", str([report, progress]))

@@ -20,6 +20,7 @@ pub struct Metadata {
 pub(super) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS annotations (id TEXT PRIMARY KEY, fields TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS report_batches (id TEXT PRIMARY KEY, batch TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS remote_index (
             remote_id TEXT PRIMARY KEY, local_id TEXT UNIQUE, revision TEXT, digest TEXT,
             status TEXT, repeats INTEGER
@@ -33,6 +34,35 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
 }
 
 impl Archive {
+    // Group existing evidence without rewriting artifacts, annotations or their hashes.
+    // The first (compatibility) row supplies the batch ID. Its model may be absent.
+    pub fn group_run(&self, id: &str, batch: &str) -> Result<()> {
+        let rows = self
+            .0
+            .execute(
+                "INSERT INTO report_batches(id,batch)
+             SELECT x.local_id, ?2 FROM remote_index x
+             JOIN remote_index first ON first.local_id=?2 AND first.revision=x.revision
+             JOIN reports r ON r.id=x.local_id
+             JOIN reports initial ON initial.id=first.local_id
+             WHERE x.local_id=?1 AND initial.suite='compatibility'
+               AND (?1=?2 OR EXISTS (SELECT 1 FROM report_batches WHERE id=?2 AND batch=?2))
+               AND NOT EXISTS (
+                 SELECT 1 FROM report_batches b
+                 JOIN remote_index prev ON prev.local_id=b.id
+                 JOIN reports p ON p.id=b.id
+                 WHERE b.batch=?2 AND (prev.digest<>x.digest OR p.model<>r.model
+                       OR (r.suite=p.suite AND r.id<>p.id)))
+             ON CONFLICT(id) DO UPDATE SET batch=excluded.batch WHERE batch=excluded.batch",
+                params![id, batch],
+            )
+            .map_err(|_| STORAGE_ERROR)?;
+        if rows != 1 {
+            return Err("The archived run does not match this report's revision, model or suite.");
+        }
+        Ok(())
+    }
+
     pub fn save_metadata(&self, id: &str, m: Metadata) -> Result<()> {
         if [&m.name, &m.engine, &m.category, &m.label]
             .iter()

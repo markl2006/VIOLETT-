@@ -1,5 +1,5 @@
 //! Private Lab v1 contracts. The webview supplies typed options and identifiers,
-//! never a URL, revision, command line, filesystem path or long-lived credential.
+//! never a URL, deployment target, executable path or long-lived credential.
 use crate::{report, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -151,9 +151,9 @@ pub struct Health {
     gpu: Option<Gpu>,
     ollama: Option<Ollama>,
     error: Option<String>,
-    commit: String,
+    pub commit: String,
     model: String,
-    digest: String,
+    pub digest: String,
     contexts: Vec<u32>,
     suites: Vec<Suite>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -491,6 +491,7 @@ impl Remote {
         }
         if s.suite == Suite::Compatibility {
             if r["outcome"].is_string()
+                && r.get("simulations").is_none_or(valid_simulations)
                 && (!succeeded
                     || (r["outcome"] == "OK"
                         && r["exit_code"] == 0
@@ -545,6 +546,34 @@ impl Remote {
         }
         Ok(())
     }
+}
+
+fn valid_simulations(value: &Value) -> bool {
+    let Some(rows) = value.as_object() else {
+        return false;
+    };
+    rows.iter().all(|(key, row)| {
+        let Some(fields) = row.as_object() else {
+            return false;
+        };
+        if !matches!(
+            key.as_str(),
+            "cognitive" | "reasoning_candidate" | "longitudinal"
+        ) {
+            return false;
+        }
+        if let Some(error) = fields.get("error") {
+            return fields.len() == 1 && matches!(error.as_str(), Some("failed" | "unavailable"));
+        }
+        fields.len() == 3
+            && matches!((row["passed"].as_u64(), row["tasks"].as_u64()),
+                (Some(passed), Some(tasks)) if passed <= tasks && tasks > 0)
+            && if key == "longitudinal" {
+                row["revision"] == "synthetic-v1"
+            } else {
+                row["revision"].as_str().is_some_and(|s| hex_id(s, 64))
+            }
+    })
 }
 
 // The terminal counters must describe the preserved rows. A turn with multiple

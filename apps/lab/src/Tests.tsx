@@ -204,6 +204,8 @@ export function canStart(agent: Agent, suite: Settings['suite']) {
     !!h &&
     agent.checked &&
     !agent.busy &&
+    !agent.reporting &&
+    !agent.updating &&
     h.suites.includes(suite) &&
     (!standardized(suite) || (h.landscape?.v === 1 && h.landscape.ready === true)) &&
     (!standardized(suite) || h.synced || !h.latest) &&
@@ -476,7 +478,7 @@ export function Tests({
       <div className="bar">
         <h1>Windows workstation</h1>
         {(h || agent.warning) && (
-          <button className="link" disabled={agent.busy} onClick={() => setConfirm(true)}>
+          <button className="link" disabled={agent.busy || agent.reporting || agent.updating} onClick={() => setConfirm(true)}>
             Forget device
           </button>
         )}
@@ -514,6 +516,7 @@ export function Tests({
             </button>
             <button
               className="secondary danger"
+              disabled={agent.busy || agent.reporting || agent.updating}
               onClick={() => {
                 setConfirm(false)
                 void agent.forget()
