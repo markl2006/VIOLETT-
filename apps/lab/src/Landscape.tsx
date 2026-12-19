@@ -26,7 +26,6 @@ const tabs = [
 ] as const
 type Props = {
   entries: Entry[]
-  writingReference: (busy: boolean) => void
   selected?: Entry
   agent: Agent
   monitor: () => void
@@ -38,7 +37,6 @@ const benchmarks: Benchmark[] = ['ifeval', 'mmlu_pro']
 
 function launchBlock(agent: Agent, suite: Benchmark, active: boolean) {
   const h = agent.health
-  if (agent.updating) return 'Wait for the Windows agent update to finish.'
   if (!h) return 'Pair or reconnect the Windows agent in Tests.'
   if (h.landscape?.v !== 1 || !h.suites.includes(suite)) return 'This agent has no approved Landscape preset.'
   if (active) return 'Another run is active.'
@@ -170,7 +168,7 @@ function Explorer({ suite }: { suite: Benchmark }) {
   )
 }
 
-export function Landscape({ entries, selected, agent, monitor, open, tests, compare, writingReference }: Props) {
+export function Landscape({ entries, selected, agent, monitor, open, tests, compare }: Props) {
   const valid = entries.filter((e) => standardized(e.suite) && e.complete && e.remoteId && e.scope === 'live')
   const initial = valid.find((e) => e.id === selected?.id) ?? valid[0]
   const [suite, choose] = useState<Benchmark>(standardized(initial?.suite) ? initial.suite : 'ifeval')
@@ -179,7 +177,7 @@ export function Landscape({ entries, selected, agent, monitor, open, tests, comp
   const [method, show] = useState(false)
   const [loose, setLoose] = useState(false)
   const [category, group] = useState('')
-  const book = useRegistry(writingReference)
+  const book = useRegistry()
   const runs = valid.filter((e) => e.suite === suite)
   const sample = requested === 'fixture'
   const entry = sample ? undefined : (runs.find((e) => e.id === requested) ?? runs[0])

@@ -37,20 +37,11 @@
             "allow-references",
             "allow-agent",
             "allow-github-discovery",
-            "allow-lab-updates",
             "core:window:allow-start-dragging",
             "core:window:allow-internal-toggle-maximize"
           ]
         }
       ]
-    }
-  },
-  "plugins": {
-    "updater": {
-      "pubkey": "",
-      "requireSignedVersion": true,
-      "allowDowngrades": false,
-      "endpoints": ["https://github.com/markl2006/VIOLETT-/releases/latest/download/lab-macos.json"]
     }
   },
   "bundle": {

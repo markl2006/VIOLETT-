@@ -106,17 +106,7 @@ export function Select({
   )
 }
 
-export function Modal({
-  title,
-  close,
-  children,
-  locked = false,
-}: {
-  title: string
-  close: () => void
-  children: ReactNode
-  locked?: boolean
-}) {
+export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const dialog = ref.current!
@@ -127,18 +117,15 @@ export function Modal({
     <dialog
       ref={ref}
       aria-label={title}
-      onCancel={(e) => {
-        if (locked) e.preventDefault()
-        else close()
-      }}
+      onCancel={close}
       onClick={(e) => {
-        if (!locked && e.target === e.currentTarget) close()
+        if (e.target === e.currentTarget) close()
       }}
     >
       <section>
         <div className="bar">
           <h2>{title}</h2>
-          <button className="icon" aria-label="Close" onClick={close} disabled={locked}>
+          <button className="icon" aria-label="Close" onClick={close}>
             <X size={17} />
           </button>
         </div>

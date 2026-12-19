@@ -2,71 +2,55 @@
 
 ## Automated checks
 
-From the repository root on macOS, run the following.
+Use a reviewed checkout and the [Mac build prerequisites](setup-macos.md#build-from-source),
+plus uv and Python 3.11. From the repository root on macOS, run the following.
+Dependency setup can download locked packages. The tests use temporary
+archives and agent journals. The build step neither installs nor launches Lab.
 
 ```sh
-uv sync --frozen --python 3.11
-uv sync --project services/lab-supervisor --locked --no-build --python 3.11
-services/lab-supervisor/.venv/bin/python -I -B -m unittest discover -s services/lab-supervisor/tests -v
-PYTHONPATH=src uv run --frozen --python 3.11 python -m unittest discover -s tests -v
+UV_PROJECT_ENVIRONMENT="$PWD/.venv" uv sync --frozen --python 3.11
+PYTHONPATH=src:tests .venv/bin/python -B -m unittest discover -s tests -v
 cd apps/lab
 npm ci
 npm run typecheck
 npm test
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo check --manifest-path src-tauri/Cargo.toml --locked
-cargo test --manifest-path src-tauri/Cargo.toml --locked -- --include-ignored
-npm run tauri -- build --bundles app
-open "src-tauri/target/release/bundle/macos/VIOLETT Lab.app"
+cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
+cargo test --manifest-path src-tauri/Cargo.toml --locked -- --include-ignored --skip public_repository_smoke
+npm run tauri -- build --bundles app --no-sign -- --locked
+app="src-tauri/target/release/bundle/macos/VIOLETT Lab.app"
+plutil -lint "$app/Contents/Info.plist"
+test -x "$app/Contents/MacOS/violett-lab"
 ```
 
-The supervisor tests use their own locked environment. The benchmark runtime
-has no signing dependency. See the [Windows update acceptance checklist](../development/WINDOWS_AGENT_SUPERVISOR_REPORT.md)
-for the separate physical checks and the [release guide](agent-release.md)
-for signing tests. Use the signed app for real pairing.
+The skipped smoke test reads public GitHub metadata. To opt in, run this
+from the repository root with network access.
+
+```sh
+VIOLETT_LAB_PUBLIC_SMOKE=1 cargo test --locked --manifest-path apps/lab/src-tauri/Cargo.toml github::tests::public_repository_smoke -- --ignored
+```
+
+For a Windows-only check, use a disposable [reviewed Agent checkout](setup-windows.md#1-prepare-a-reviewed-local-copy)
+after dependency setup. In a fresh PowerShell window at its root, run the
+Agent and worker tests, then the full offline suite. The latter writes
+private logs under `runtime\windows-tests`. Neither requires a paired machine,
+a real model or a running Agent.
+
+```powershell
+$env:PYTHONPATH = 'src'
+$env:PYTHONUTF8 = '1'
+.\.venv\Scripts\python.exe -B -m unittest discover -s tests -p 'test_lab_agent*.py' -v
+if ($LASTEXITCODE -ne 0) { throw 'Agent tests failed' }
+.\.venv\Scripts\python.exe scripts/windows_tests.py
+if ($LASTEXITCODE -ne 0) { throw 'Windows tests failed' }
+```
 
 The Rust tests check schema projection, count and median consistency, absent scores,
 unsafe paths, file size, BOM handling, duplicate imports, reopen, corruption and
 removal. The React tests use mocked IPC and jsdom. They exercise filters, drill-down,
 missing data, unknown prompt sets, inert text rendering, import and history. Test the
 native picker separately in the packaged application.
-
-## Signed releases
-
-The [Rust checks](../../apps/lab/src-tauri/src/updates/tests.rs) use a
-disposable signing vector with an inert text entry. Both Tauri target
-selections are verified without a network or install. The [React tests](../../apps/lab/src/Updates.test.tsx)
-use simulated IPC. From the repository root, run the offline release checks
-without Apple, GitHub or updater credentials.
-
-```sh
-python3 -m unittest discover -s tests -p 'test_lab_release*.py' -v
-python3 -m unittest discover -s tests -p 'test_lab_private_release.py' -v
-python3 -m unittest discover -s tests -p 'test_lab_agent_release.py' -v
-bash -n scripts/lab_release_macos.sh
-cargo test --locked --manifest-path apps/lab/src-tauri/Cargo.toml updates::tests
-cargo test --locked --manifest-path apps/lab/src-tauri/Cargo.toml --features private-updates -- --include-ignored --skip public_repository_smoke
-(cd apps/lab && npm test -- Updates.test.tsx)
-```
-
-Use Python 3.11 or later. The [release runbook](updates.md#recovery-and-acceptance)
-covers signing, a real two-version update, testing on both architectures and
-preservation of data and pairing. A fixture pass does not establish these.
-For the private channel follow the [two-device acceptance checklist](../development/PRIVATE_UPDATES_REPORT.md#physical-acceptance).
-The [readiness audit](../development/PRIVATE_UPDATES_REPORT.md#verification-evidence)
-also ran both complete native suites from the repository root using the existing
-dependency cache. The opt-in smoke test reads public GitHub metadata. The two
-agent contracts run against a local fixture and require the root Python environment.
-
-```sh
-VIOLETT_LAB_PUBLIC_SMOKE=1 cargo test --offline --locked --manifest-path apps/lab/src-tauri/Cargo.toml -- --include-ignored
-VIOLETT_LAB_PUBLIC_SMOKE=1 cargo test --offline --locked --manifest-path apps/lab/src-tauri/Cargo.toml --features private-updates -- --include-ignored
-```
-
-Pushes that change Windows update inputs or the installation guide on
-`codex/lab-private-updates` run the Windows test matrix with read-only permissions.
-These jobs use disposable GitHub runners. The desktop CI job runs on pull
-requests. All three release workflows remain manual.
 
 ## Generate fresh private test files
 
@@ -146,7 +130,7 @@ The [integration test](../../apps/lab/src-tauri/src/agent/tests.rs) requires the
 repository's Python 3.11 virtual environment. It starts the real agent HTTP
 handler and journal on ephemeral loopback. Only the test client permits plain
 HTTP and supplies a fixture identity header. An injected runner exercises real
-diagnostic, baseline and held-out harnesses with scripted provider and device
+diagnostic, baseline, held-out, IFEval and MMLU-Pro harnesses with scripted provider and device
 data. The [test worker](../../apps/lab/src-tauri/tests/contract.py) stubs the
 wire platform and scope in memory for client validation. It cannot run through
 the Windows service CLI. Results go to a temporary test database.
@@ -175,8 +159,8 @@ result. **Live B.1 acceptance remains pending.** Local replay can check preserve
 evidence but cannot confirm current device readings, Windows process containment
 on this PC, Keychain access after a rebuild or actual tailnet recovery.
 
-1. Sync any remaining work. Follow the [paired Windows upgrade](setup-windows.md#updating-a-paired-phase-b-agent)
-   and [Mac rebuild](setup-macos.md#updating-an-existing-phase-b-installation).
+1. Sync any remaining work. Follow the [paired Windows setup](setup-windows.md#existing-pairings)
+   and [Mac rebuild](setup-macos.md#existing-installations).
    Keep the existing pairing. Record versions, reviewed SHA, approved tag and digest,
    driver, context, UTC and run IDs privately. Keep tokens, logins, machine names,
    paths and report text out of shared logs.

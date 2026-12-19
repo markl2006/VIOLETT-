@@ -13,10 +13,10 @@ verified.** No result here establishes that orchestration improves Qwen.
 | Audit target | `VIOLETT_LAB_PHASE_D_ENGINEERING_SPEC.md`, SHA-256 `86e85a3072f5162e36c7ccf4152191dd226e38dfb60cc81891ec1f820738c85a` |
 | Phase C base | `9584b64b47533379e3c1f65147a4c4a836d72428`, including B.1 `9ea10fa87f1d4bb2e4b4745be41336e76425f357` |
 | Tested implementation, including audit correction | `e4e1d7ec635391faa2f961529b2c3f1e489fb012` |
-| Installation revision | Use the full **branch tip SHA** from the handoff for both machines. The final documentation commit updates this report and the [checklist](../specifications/PHASE_D_INTELLIGENCE_LANDSCAPE.md). Verify with `git log -1 --format=%H -- docs/development/PHASE_D_COMPLETION_REPORT.md` at the handoff revision. |
+| Original handoff | [Phase D audit and historical installation record](https://github.com/markl2006/VIOLETT-/blob/e730804e2c5a3b63eb1762dadcffa3047e78fc49/docs/development/PHASE_D_COMPLETION_REPORT.md). For current installations follow the [local build guides](#install-or-update-after-review). |
 | Scope | Branch publication only. No PR, merge, installation, deployment, candidate execution, production PRIME edits or paid provider calls. B.1 and C remain separate. |
 
-## Release gates against the original specification
+## Acceptance criteria against the original specification
 
 | Gate | Audit finding | What remains |
 | --- | --- | --- |
@@ -254,225 +254,23 @@ PY
 
 ## Install or update after review
 
-Use the same independently reviewed **40-character branch tip SHA** on
-both machines. These instructions install from GitHub in fresh directories.
-An earlier offline bundle predates the audit correction and is superseded.
-No service, credentials, models or installed Mac applications were changed
-during this audit. The steps below are for the owner to perform after review.
+The development branch has moved since the original audit. Keep the test
+evidence above tied to the audited commit. Use the same independently reviewed
+checkout revision on both machines for a new paired installation.
 
-### 1. Verify the handoff on the development Mac
+1. [Build Lab locally on macOS](../lab/setup-macos.md#build-from-source).
+   For an existing account, [preserve the archive and Keychain entry](../lab/setup-macos.md#existing-installations)
+   before changing app copies.
+2. [Prepare a dedicated Windows checkout](../lab/setup-windows.md#1-prepare-a-reviewed-local-copy).
+   Use the [offline checks](../lab/testing.md#automated-checks) for both systems.
+3. For a [paired PC](../lab/setup-windows.md#existing-pairings), preserve the
+   account, journal and Serve mapping. On a new workstation, complete
+   [local approval](../lab/setup-windows.md#2-approve-the-local-model),
+   private HTTPS setup and one-time pairing.
+4. Follow the [physical checks](#physical-acceptance-still-required) before
+   treating a workstation as qualified.
 
-Compare the remote ref with the full SHA from the delivery message. Inspect
-the changes including build scripts and dependency locks. The last diff must
-be empty. Stop on any unexpected revision or change. Never approve a hash
-solely because it appears in a checkout.
-
-```sh
-(
-  set -eu
-  cd "$HOME/.codex/worktrees/lab-phase-d/VIOLETT"
-  git status --short --branch
-  git rev-parse HEAD
-  git ls-remote --heads origin refs/heads/codex/lab-phase-d
-  git log --oneline 9584b64..HEAD
-  git diff --stat 9584b64..HEAD
-  git diff 9584b64..HEAD -- apps/lab/src apps/lab/src-tauri benchmarks services tests
-  git diff --exit-code e4e1d7ec635391faa2f961529b2c3f1e489fb012 HEAD -- . ':(exclude)docs/**'
-)
-```
-
-### 2. Build and install on Mac
-
-Use a Mac with Git, Xcode Command Line Tools, stable Rust/Cargo, Node 24 or 26,
-npm, uv and Python 3.11. Keep the same macOS login when upgrading. Quit the
-older app first. Dependency setup can download locked packages. This procedure
-creates a separate checkout so that `npm ci` leaves development dependencies
-alone. Run in Terminal using zsh.
-
-```sh
-(
-  set -eu
-  xcode-select -p
-  rustc -V
-  cargo -V
-  node -v
-  npm -v
-  uv --version
-  repo='https://github.com/markl2006/VIOLETT-.git'
-  printf 'Independently reviewed full Phase D SHA > '
-  read -r revision
-  printf '%s\n' "$revision" | grep -Eq '^[0-9a-f]{40}$'
-  lab="$HOME/VIOLETT-Lab-D-$revision"
-  test ! -e "$lab"
-  git clone --no-checkout --single-branch --branch codex/lab-phase-d "$repo" "$lab"
-  cd "$lab"
-  test "$(git rev-parse HEAD)" = "$revision"
-  git switch --detach "$revision"
-  test -z "$(git status --porcelain)"
-  uv sync --frozen --python 3.11
-  cd apps/lab
-  npm ci
-  npm run typecheck
-  npm test
-  npm run tauri -- build --bundles app --no-sign -- --locked
-  app="src-tauri/target/release/bundle/macos/VIOLETT Lab.app"
-  plutil -lint "$app/Contents/Info.plist"
-  mkdir -p "$HOME/Applications"
-  dest="$HOME/Applications/VIOLETT Lab Phase D.app"
-  if test -e "$dest"; then
-    mv "$dest" "$HOME/Applications/VIOLETT Lab Phase D $(date +%Y%m%d-%H%M%S).app"
-  fi
-  ditto "$app" "$dest"
-  open "$dest"
-)
-```
-
-This local bundle retains identifier `com.violett.lab` and version 0.2.1.
-The alternate filename keeps the original app intact. The same account
-shares history and Keychain with earlier builds. Run only one copy. Verify
-any Keychain prompt against the trusted build. Use **Intelligence Landscape**
-for standalone inspection. Mac-side inference and Ollama are unnecessary.
-For pairing, sign into the same private tailnet on the Mac with
-`/Applications/Tailscale.app` or a supported Tailscale CLI installation.
-See [Mac setup](../lab/setup-macos.md) for pairing and history behavior.
-
-### 3. Prepare the Windows checkout
-
-Use ordinary 64-bit PowerShell under the dedicated non-administrator account
-with Git, uv, Python 3.11 x64, a working NVIDIA driver, the private Tailscale
-client and trusted Ollama already installed. Use a local NTFS home directory.
-Keep personal PRIME data, cloud credentials and repository write keys out of
-this account. On upgrades, first let the prior Mac finish syncing. Stop the
-idle Windows agent with Ctrl+C. Keep `%LOCALAPPDATA%\VIOLETT\LabAgent` intact.
-The new checkout leaves the old one untouched. Run each complete block in
-the same PowerShell session. Stop on any error. The dot before a script
-block preserves its variables for later steps.
-
-```powershell
-. {
-  $ErrorActionPreference = 'Stop'
-  $repo = 'https://github.com/markl2006/VIOLETT-.git'
-  $revision = Read-Host 'Independently reviewed full Phase D commit SHA'
-  if ($revision -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid SHA' }
-  $lab = Join-Path $HOME ("VIOLETT-Lab-D-" + $revision)
-  if (Test-Path -LiteralPath $lab) { throw 'Choose a fresh folder or verify the previously prepared checkout' }
-  git clone --no-checkout --single-branch --branch codex/lab-phase-d $repo $lab
-  if ($LASTEXITCODE -ne 0) { throw 'Clone failed' }
-  Set-Location -LiteralPath $lab
-  $head = git rev-parse --verify HEAD
-  if ($LASTEXITCODE -ne 0 -or $head -cne $revision) { throw 'Revision mismatch' }
-  git switch --detach $revision
-  if ($LASTEXITCODE -ne 0) { throw 'Checkout failed' }
-  $changes = git status --porcelain
-  if ($LASTEXITCODE -ne 0 -or $changes) { throw 'Dirty checkout' }
-  uv sync --frozen --python 3.11
-  if ($LASTEXITCODE -ne 0) { throw 'Locked environment setup failed' }
-  $python = Join-Path $lab '.venv\Scripts\python.exe'
-  & $python -I -c "import sys,struct; assert sys.version_info[:2]==(3,11) and struct.calcsize('P')==8"
-  if ($LASTEXITCODE -ne 0) { throw 'Need Python 3.11 x64' }
-  $env:PYTHONUTF8 = '1'
-  $priorPath = $env:PYTHONPATH
-  try {
-    $env:PYTHONPATH = 'src;tests'
-    & $python -B -m unittest -v test_standardized test_landscape_catalog test_lab_landscape test_longitudinal test_lab_agent test_lab_agent_worker
-    if ($LASTEXITCODE -ne 0) { throw 'Offline tests failed' }
-  } finally {
-    $env:PYTHONPATH = $priorPath
-  }
-}
-```
-
-### 4. Verify local hardware and configure the agent
-
-Verify the [approved host](../windows-ollama.md#2-verify-the-test-host), cloud-disabled
-Ollama startup, loopback listener, RTX 5080 16 GiB and **previously approved**
-Qwen3.5 9B Q4_K_M tag and digest. No automatic pull is authorized. The default
-tag below may be changed to `qwen3.5:9b-q4_K_M` only if that is the approved
-installed tag. The configure step updates the local approval and preserves
-the pairing. Keep the old approved revision, digest and tag available for rollback.
-
-```powershell
-. {
-  if ($env:VIOLETT_OLLAMA_TOKEN) { throw 'Use a token-free session' }
-  $listeners = @(Get-NetTCPConnection -State Listen -LocalPort 11434)
-  if ($listeners.Count -ne 1 -or $listeners[0].LocalAddress -ne '127.0.0.1') { throw 'Ollama must use loopback only' }
-  nvidia-smi
-  if ($LASTEXITCODE -ne 0) { throw 'Check GPU driver' }
-  ollama --version
-  if ($LASTEXITCODE -ne 0) { throw 'Check Ollama installation' }
-  ollama list
-  if ($LASTEXITCODE -ne 0) { throw 'Cannot read installed models' }
-  $tag = 'qwen3.5:9b'
-  $digest = Read-Host 'Independently approved model SHA-256'
-  if ($digest -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid digest' }
-  $installed = (Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -Method Get).models
-  $match = @($installed | Where-Object { $_.name -ceq $tag })
-  if ($match.Count -ne 1 -or $match[0].digest -cne $digest -or $match[0].details.quantization_level -cne 'Q4_K_M') { throw 'Model mismatch' }
-  $inventory = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/ps' -Method Get
-  if ($null -eq $inventory.models) { throw 'Missing model inventory' }
-  $loaded = @($inventory.models)
-  if ($loaded.Count -gt 1 -or ($loaded.Count -eq 1 -and ($loaded[0].digest -cne $digest -or $loaded[0].context_length -ne 8192))) { throw 'Reserve Ollama for the approved profile first' }
-  & $python -I services/lab-agent/agent.py configure --commit $revision --digest $digest --model $tag
-  if ($LASTEXITCODE -ne 0) { throw 'Approval failed' }
-  tailscale status
-  if ($LASTEXITCODE -ne 0) { throw 'Check the private tailnet' }
-  tailscale serve status
-  if ($LASTEXITCODE -ne 0) { throw 'Check Serve status' }
-}
-```
-
-For a paired upgrade, keep the existing private Serve mapping. For a first
-installation, follow [private HTTPS setup](../lab/setup-windows.md#3-enable-private-https).
-Require MagicDNS, HTTPS, a user-owned untagged Mac on the same tailnet and a
-policy restricting TCP 8844 to the owner's Mac. Review certificate transparency
-before enabling HTTPS. Verify both ports are free and no conflicting mapping
-exists. For first setup, inspect the output above and run this read-only check.
-
-```powershell
-. {
-  $busy = @(Get-NetTCPConnection -State Listen | Where-Object { $_.LocalPort -in 8844,48731 })
-  if ($busy.Count -gt 0) { throw 'Port conflict. Preserve the existing listeners.' }
-}
-```
-
-Only after checking for conflicts, run this for a new authorized mapping.
-Skip it on upgrades with an existing correct mapping.
-
-```powershell
-. {
-  tailscale serve --bg --https=8844 http://127.0.0.1:48731
-  if ($LASTEXITCODE -ne 0) { throw 'Serve setup failed' }
-  tailscale serve status
-  if ($LASTEXITCODE -ne 0) { throw 'Verify the mapping before starting the agent' }
-}
-```
-
-Check the [Serve destination](https://tailscale.com/kb/1242/tailscale-serve)
-and [user identity forwarding](https://tailscale.com/docs/features/tailscale-serve).
-Require a tailnet-only `.ts.net:8844` endpoint to `127.0.0.1:48731`. Keep
-Funnel disabled. Do not expose Ollama, relax the firewall or open router ports.
-
-For the first pairing only, run
-
-```powershell
-& $python -I services/lab-agent/agent.py serve --pair
-```
-
-On Mac, open **Tests** (⌘5), choose **Refresh devices**, match the full
-Serve name, enter the 12-character code privately and select **Pair device**.
-It expires in five minutes or five attempts.
-An already paired upgrade or subsequent restart uses the following instead.
-
-```powershell
-Set-Location -LiteralPath $lab
-& $python -I services/lab-agent/agent.py serve
-```
-
-In a new PowerShell window, first set `$lab` to that exact checkout and
-`$python = Join-Path $lab '.venv\Scripts\python.exe'`. Leave the standard user
-signed in and keep the PC awake. Ctrl+C stops the service.
-
-### 5. Roll back without losing the journal
+### Returning to a pre-Phase D checkout
 
 Allow pending runs to finish and sync first. Prefer keeping the Phase D Mac
 reader if the PC is reverted. Older versions cannot interpret Phase D runs.

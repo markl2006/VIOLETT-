@@ -1,4 +1,0 @@
-[[permission]]
-identifier = "allow-lab-updates"
-description = "Check the pinned Lab feed and request a native confirmation for the verified Mac release."
-commands.allow = ["update_status", "check_update", "install_update", "update_everything", "update_progress", "dismiss_recovery"]

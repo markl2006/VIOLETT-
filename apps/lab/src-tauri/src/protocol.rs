@@ -1,6 +1,5 @@
 //! Private Lab v1 contracts. The webview supplies typed options and identifiers,
 //! never a URL, revision, command line, filesystem path or long-lived credential.
-pub mod supervisor;
 use crate::{report, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -152,40 +151,19 @@ pub struct Health {
     gpu: Option<Gpu>,
     ollama: Option<Ollama>,
     error: Option<String>,
-    pub commit: String,
-    pub model: String,
-    pub digest: String,
+    commit: String,
+    model: String,
+    digest: String,
     contexts: Vec<u32>,
     suites: Vec<Suite>,
     #[serde(skip_serializing_if = "Option::is_none")]
     landscape: Option<Landscape>,
-    #[serde(
-        default,
-        deserialize_with = "supervisor::present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub supervisor: Option<supervisor::Supervisor>,
     pub latest: Option<Run>,
 }
 
 impl Health {
-    // A new agent commit requires a new diagnostic. Landscape readiness is
-    // deliberately separate from support for the negotiated wire protocol.
-    pub fn supports(&self, protocol: u8, landscape: u8) -> bool {
-        self.v == protocol
-            && self.landscape.as_ref().is_some_and(|l| l.v == landscape)
-            && [
-                Suite::Compatibility,
-                Suite::Diagnostic,
-                Suite::Qualification,
-            ]
-            .iter()
-            .all(|suite| self.suites.contains(suite))
-    }
-
     pub fn allows(&self, settings: &Settings) -> bool {
         settings.valid()
-            && !self.updating()
             && self.model == settings.model
             && self.suites.contains(&settings.suite)
             && (!settings.suite.landscape()
@@ -195,10 +173,6 @@ impl Health {
     pub fn valid(&self) -> bool {
         self.v == 1
             && approved(&self.model)
-            && self
-                .supervisor
-                .as_ref()
-                .is_none_or(supervisor::Supervisor::valid)
             && self.landscape.as_ref().is_none_or(|l| l.v == 1)
             && [Suite::Ifeval, Suite::MmluPro]
                 .iter()

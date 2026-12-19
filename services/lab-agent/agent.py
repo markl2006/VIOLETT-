@@ -18,11 +18,11 @@ from lab_agent.contracts import MODELS, Fault, decode, encode, require
 from lab_agent.supervisor import ROOT, verify_checkout
 
 
-def serve(agent: Agent, pair: bool, *, on_ready=None, listener=None) -> None:
+def serve(agent: Agent, pair: bool) -> None:
     sys.path[1:1] = [str(ROOT / "src"), str(ROOT)]
     from lab_agent.probes import monitor
 
-    with Server(agent, listener=listener) as server:
+    with Server(agent) as server:
         if pair:
             code = agent.begin_pair()
             print(f"One-time Mac pairing code {code} (5 minutes, 5 attempts)", flush=True)
@@ -32,10 +32,7 @@ def serve(agent: Agent, pair: bool, *, on_ready=None, listener=None) -> None:
         samples = threading.Thread(target=asyncio.run, args=(monitor(agent, stop),), daemon=True)
         samples.start()
         try:
-            if on_ready:
-                on_ready(server)
-            else:
-                print("Serving Lab v1 on 127.0.0.1:48731. Press Ctrl+C to stop.", flush=True)
+            print("Serving Lab v1 on 127.0.0.1:48731. Press Ctrl+C to stop.", flush=True)
             server.serve_forever()
         finally:
             stop.set()

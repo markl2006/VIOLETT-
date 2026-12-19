@@ -1,26 +1,25 @@
 # VIOLETT Lab on macOS
 
-For Lab 0.5.0, use the [private Mac installation guide](private-updates.md#one-time-mac-installation)
-to build locally and manage both devices without an Apple distribution account.
-For a Developer ID installation, follow the [signed Mac installation and update guide](updates.md).
-Earlier builds need a one-time manual installation of the first official
-signed release. An unsigned source build cannot replace a signed installation
-through the in-app updater. Keep these builds in separate locations.
+For a first install, [build from source](#build-from-source) and then
+[connect once](#connect-once) if you want to run tests on Windows.
+You can use **History**, **Compare** and **Intelligence Landscape**
+offline without a PC.
 
-If the app is already installed, open **VIOLETT Lab** in your Applications folder or run
+## Existing installations
 
-```sh
-open "$HOME/Applications/VIOLETT Lab.app"
-```
-
-## Updating an existing Phase B installation
-
-Build version 0.2.1 from the reviewed revision using [Build from source](#build-from-source).
-Quit the older copy before opening the new bundle. Keep the same macOS account,
-application identifier, private history and Keychain entry. Check any Keychain
-prompt against the trusted build. Rebuilding enables corrected History labels
-and the new event summary. [Update the Windows agent](setup-windows.md#updating-a-paired-phase-b-agent)
-to record the corrected result for future runs. A routine upgrade needs no new pairing.
+1. Let any run finish and confirm its result appears in **History**. Save
+   annotations and quit Lab. Keep your old app and back up the entire
+   `~/Library/Application Support/com.violett.lab/` directory privately,
+   including the database and any SQLite sidecars.
+2. [Build a separate app](#build-from-source) under the same macOS account.
+   Keep the identifier `com.violett.lab` and the existing Keychain entry for
+   `com.violett.lab.agent.v1`. Run only one copy at a time. A different build
+   can prompt for Keychain access. Verify the requesting app before allowing it.
+3. Reopen a known experiment and check the run ID, notes and timeline.
+   For a paired PC, follow [existing Windows pairings](setup-windows.md#existing-pairings).
+   Open **Tests** and check the existing device, approved SHA, model and
+   digest. If history or pairing appears missing, check the account, app
+   and device identity before doing anything else. Do not reset the pairing.
 
 **Completed** means the qualification finished and produced a validated result.
 Review the runtime and evaluation counts separately. For older mixed runs, the
@@ -48,11 +47,12 @@ original agent label remains available in **Run details** and **Full event log**
 
 ## Run and inspect
 
-- Start with **Run Diagnostic** in Tests or the dashboard shortcut. Each click
-  requests local inference on Windows. The diagnostic checks the approved
+- Start with **Windows compatibility** to run the offline test suite without
+  model inference. When ready for local inference on Windows, use **Run
+  Diagnostic** in Tests or the dashboard shortcut. It checks the approved
   Qwen3.5 9B Q4_K_M model at 8,192 tokens. A passing diagnostic is required
-  before running the seven-configuration qualification. Use **Windows
-  compatibility** to run the offline test suite without model inference.
+  before the seven-configuration qualification or a live **Intelligence
+  Landscape** smoke run.
 - In **Live inspector** (⌘6), follow current work or select an earlier task,
   run events or system samples. Inspect the released request, response, tool
   receipts, scores and timing. **Cancel** requests cancellation on the PC.
@@ -70,42 +70,75 @@ original agent label remains available in **Run details** and **Full event log**
   report, it contains the retained run and events.
 - If disconnected, keep Lab open. Check the agent and both Tailscale clients.
   Lab retries automatically. Never run a second copy to recover a lost click.
-  If the name, node ID or pairing changes, revoke on Windows, choose **Forget
-  device** on the Mac and pair again. This is also the recovery path after a
-  successful code exchange followed by failed Keychain storage.
+  For a confirmed device identity change or failed Keychain storage after a
+  successful exchange, read the [recovery steps](setup-windows.md#restart-recover-or-revoke)
+  first. Revoking and pairing again disconnects the new owner from prior
+  Windows records. Already saved Mac archives remain available.
 
 ## Build from source
 
-Use Xcode Command Line Tools, a current stable Rust toolchain with Cargo, and Node.js
-24 or 26 with npm. Check with `xcode-select -p`, `rustc -V`, `cargo -V`, `node -v`
-and `npm -v`. The first build downloads locked dependencies. From the repository root
-run the following for a development window.
+Use Git, Xcode Command Line Tools, stable Rust with Cargo and Node.js 24
+or 26 with npm. Start in a reviewed local checkout containing this guide.
+If you need a fresh checkout after merge, run the following in Terminal.
+Use the full approved commit SHA from review. Keep the old checkout intact.
 
 ```sh
-cd apps/lab
-npm ci
-npm run tauri -- dev
+(
+  set -eu
+  printf 'Reviewed commit SHA on main > '
+  read -r revision </dev/tty
+  printf '%s\n' "$revision" | grep -Eq '^[0-9a-f]{40}$'
+  lab="$HOME/VIOLETT-Lab"
+  test ! -e "$lab"
+  test ! -L "$lab"
+  git clone --no-checkout --single-branch --branch main https://github.com/markl2006/VIOLETT-.git "$lab"
+  cd "$lab"
+  git merge-base --is-ancestor "$revision" origin/main
+  git switch --detach "$revision"
+)
 ```
 
-Quit the development process before building the standalone native application.
-From the same `apps/lab` directory run
+After a successful fresh clone, run `cd "$HOME/VIOLETT-Lab"`. For an existing
+checkout, start at its root. Supply the reviewed SHA at the prompt. This
+build stops if the checkout differs or a command fails. The first build
+can download locked dependencies. Build in a separate checkout from any
+app running out of a build directory.
 
 ```sh
-npm run tauri -- build --bundles app
-open "src-tauri/target/release/bundle/macos/VIOLETT Lab.app"
+(
+  set -eu
+  printf 'Full SHA of reviewed checkout > '
+  read -r revision </dev/tty
+  head_sha=$(git rev-parse --verify HEAD)
+  changes=$(git status --porcelain)
+  test "$revision" = "$head_sha" || { echo 'Wrong revision'; exit 1; }
+  test -z "$changes" || { echo 'Use a clean checkout'; exit 1; }
+  xcode-select -p
+  cd apps/lab
+  export CARGO_TARGET_DIR="$PWD/src-tauri/target"
+  npm ci
+  npm run tauri -- build --bundles app --no-sign -- --locked
+  app="$PWD/src-tauri/target/release/bundle/macos/VIOLETT Lab.app"
+  plutil -lint "$app/Contents/Info.plist"
+  test -x "$app/Contents/MacOS/violett-lab"
+  printf 'Built %s at %s\n' "$head_sha" "$app"
+)
 ```
 
-For a first development install, quit the app and copy it to a separate destination.
+Continue only if the final `Built` line shows the approved SHA. A failed build
+can leave an older app in the output folder. In Finder use **Go → Go to Folder**
+with the printed path to locate the bundle. Open it directly or copy it to a
+new, empty folder in your home directory first. Keep the old app intact.
 
-```sh
-mkdir -p "$HOME/Applications"
-test ! -e "$HOME/Applications/VIOLETT Lab Development.app" &&
-  ditto "src-tauri/target/release/bundle/macos/VIOLETT Lab.app" "$HOME/Applications/VIOLETT Lab Development.app" &&
-  open "$HOME/Applications/VIOLETT Lab Development.app"
-```
+This local bundle targets the build Mac's architecture and needs no Apple
+Developer membership. If macOS blocks launch, stop and check the build and
+system policy. Leave Gatekeeper and quarantine protections in place.
+Offline review in the packaged app needs no web server, Node, Python,
+Tailscale or Ollama. Remote testing requires Tailscale and the Windows Agent.
 
-The local build targets the build Mac's architecture. It is not a notarized distribution.
-Offline review in the release app requires no web server, Node, Python, Tailscale or Ollama. Remote testing requires Tailscale and the Windows agent.
+For frontend development, quit the packaged app first. From `apps/lab`
+after `npm ci`, run `npm run tauri -- dev`. Use a disposable account for
+test data and the packaged app for real pairing. See [automated checks](testing.md).
 
 ## Review results
 

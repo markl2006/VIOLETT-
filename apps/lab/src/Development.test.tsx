@@ -37,7 +37,6 @@ it('opens disconnected, loads only on demand and pins inert PR text and CI to th
   mockIPC((cmd, args) => {
     if (cmd === 'list_reports') return []
     if (cmd === 'agent_health') return null
-    if (cmd === 'update_status') return { version: '0.2.1', configured: false }
     return read(cmd, args)
   })
   render(<App />)
