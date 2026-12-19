@@ -110,7 +110,9 @@ export function App() {
       : 'Connected'
     : agent.warning
       ? 'Reconnecting'
-      : 'Disconnected'
+      : agent.checked
+        ? 'Disconnected'
+        : 'Checking…'
   const monitor = () => navigate('Live inspector')
   const displayReport = ![
     'Live inspector',

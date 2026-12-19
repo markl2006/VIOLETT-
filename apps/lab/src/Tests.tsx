@@ -469,6 +469,8 @@ export function Tests({
 }) {
   const [confirm, setConfirm] = useState(false)
   const h = agent.health
+  const unpaired = !h && agent.checked && !agent.warning
+  const pending = agent.warning ? 'Reconnecting' : 'Checking pairing…'
   return (
     <div className="page tests-page">
       <div className="bar">
@@ -486,7 +488,7 @@ export function Tests({
         </span>
         <span className={h ? 'good' : 'muted'}>
           <i className="dot" />
-          {h ? 'Connected via Tailscale' : agent.warning ? 'Reconnecting' : 'Not paired'}
+          {h ? 'Connected via Tailscale' : unpaired ? 'Not paired' : pending}
         </span>
         {h && <span>Protocol v{h.v}</span>}
       </div>
@@ -498,7 +500,7 @@ export function Tests({
           <Configure health={h} agent={agent} monitor={monitor} />
         </>
       ) : (
-        !agent.warning && <Pair agent={agent} />
+        unpaired && <Pair agent={agent} />
       )}
       {confirm && (
         <Modal title="Forget this Windows device?" close={() => setConfirm(false)}>

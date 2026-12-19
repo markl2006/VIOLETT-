@@ -8,20 +8,24 @@ Dependency setup can download locked packages. The tests use temporary
 archives and agent journals. The build step neither installs nor launches Lab.
 
 ```sh
-UV_PROJECT_ENVIRONMENT="$PWD/.venv" uv sync --frozen --python 3.11
-PYTHONPATH=src:tests .venv/bin/python -B -m unittest discover -s tests -v
-cd apps/lab
-npm ci
-npm run typecheck
-npm test
-cargo fmt --manifest-path src-tauri/Cargo.toml --check
-cargo check --manifest-path src-tauri/Cargo.toml --locked
-cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
-cargo test --manifest-path src-tauri/Cargo.toml --locked -- --include-ignored --skip public_repository_smoke
-npm run tauri -- build --bundles app --no-sign -- --locked
-app="src-tauri/target/release/bundle/macos/VIOLETT Lab.app"
-plutil -lint "$app/Contents/Info.plist"
-test -x "$app/Contents/MacOS/violett-lab"
+(
+  set -eu
+  UV_PROJECT_ENVIRONMENT="$PWD/.venv" uv sync --frozen --python 3.11
+  PYTHONPATH=src:tests .venv/bin/python -B -m unittest discover -s tests -v
+  cd apps/lab
+  export CARGO_TARGET_DIR="$PWD/src-tauri/target"
+  npm ci
+  npm run typecheck
+  npm test
+  cargo fmt --manifest-path src-tauri/Cargo.toml --check
+  cargo check --manifest-path src-tauri/Cargo.toml --locked
+  cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
+  cargo test --manifest-path src-tauri/Cargo.toml --locked -- --include-ignored --skip public_repository_smoke
+  npm run tauri -- build --bundles app --no-sign -- --locked
+  app="src-tauri/target/release/bundle/macos/VIOLETT Lab.app"
+  plutil -lint "$app/Contents/Info.plist"
+  test -x "$app/Contents/MacOS/violett-lab"
+)
 ```
 
 The skipped smoke test reads public GitHub metadata. To opt in, run this

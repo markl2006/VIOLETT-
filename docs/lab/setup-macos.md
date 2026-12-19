@@ -17,9 +17,10 @@ offline without a PC.
    can prompt for Keychain access. Verify the requesting app before allowing it.
 3. Reopen a known experiment and check the run ID, notes and timeline.
    For a paired PC, follow [existing Windows pairings](setup-windows.md#existing-pairings).
-   Open **Tests** and check the existing device, approved SHA, model and
-   digest. If history or pairing appears missing, check the account, app
-   and device identity before doing anything else. Do not reset the pairing.
+   Open **Tests** and let **Checking pairing…** finish. Check the existing
+   device, protocol v1, approved SHA, model and digest. If history or pairing
+   appears missing, check the account, app and device identity before doing
+   anything else. Do not reset the pairing.
 
 **Completed** means the qualification finished and produced a validated result.
 Review the runtime and evaluation counts separately. For older mixed runs, the
