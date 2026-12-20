@@ -19,9 +19,28 @@ const interval = (e: Estimate) => (e.low == null ? '—' : delta(e.low) + ' to '
 const scope = (r: PilotReport) => (r.scope === 'live' ? 'Live Windows inference' : 'Injected simulation')
 const coords = (r: Attempt) => [r.arm, r.task, r.repeat].join('/')
 
+function missingEvidence(r: Attempt) {
+  return (
+    r.failure === 'infrastructure_failure' ||
+    r.failure === 'missing_trial' ||
+    !r.elapsed_ns ||
+    r.gpu_pct == null ||
+    !r.vram_mib ||
+    !r.calls.length ||
+    r.calls.some((c) => c.input_tokens == null || c.output_tokens == null)
+  )
+}
+
+function controlLabel({ aa_ok, aa }: PilotReport['summary']) {
+  if (!aa_ok) return 'Investigate displacement'
+  if (aa.low === 0 && aa.high === 0) return 'No observed variation in paired differences'
+  return 'Interval includes zero'
+}
+
 function Contrasts({ report }: { report: PilotReport }) {
   const { contrasts, aa, aa_ok, integrity, matched, power, baseline } = report.summary
   const primary = contrasts[baseline]
+  const incomplete = report.rows.filter(missingEvidence).length
   const minutes = report.rows.reduce((n, r) => n + r.elapsed_ns, 0) / 60e9
   const lines: [string, Estimate][] = [
     ['Full − C', contrasts.C],
@@ -53,9 +72,15 @@ function Contrasts({ report }: { report: PilotReport }) {
       </div>
       <p>
         {report.suite === 'assistant_pilot' ? 'Practical settings' : 'Equal token ceiling'} · Provisional
-        comparator {baseline}. Only the practical pilot can inform baseline selection. No pilot supports an
-        improvement claim.
+        comparator {baseline}. Only a valid practical pilot can inform baseline selection. No pilot supports
+        an improvement claim.
       </p>
+      {incomplete > 0 && (
+        <div className="notice">
+          Incomplete evidence on {incomplete} of {report.rows.length} trials. All scheduled outcomes remain
+          in the denominator. Resolve infrastructure or measurement gaps before choosing a baseline.
+        </div>
+      )}
       <div className="research-table">
         <table aria-label="Paired estimates">
           <thead>
@@ -91,8 +116,8 @@ function Contrasts({ report }: { report: PilotReport }) {
         preserve linked days. Failed trials count as zero.
       </small>
       <div className="bar">
-        <span className={'chip ' + (aa_ok ? 'good' : 'warn')}>
-          A/A · {aa_ok ? 'Interval includes zero' : 'Investigate displacement'}
+        <span className={'chip ' + (aa_ok && aa.low !== aa.high && !incomplete ? 'good' : 'warn')}>
+          A/A · {controlLabel(report.summary)}
         </span>
         <span className={'chip ' + (integrity.F ? 'good' : 'warn')}>
           Full integrity · {integrity.F ? 'Passed' : 'Blocked'}
@@ -402,6 +427,7 @@ export function ResearchComparison({ left, right }: { left?: PilotReport; right?
     JSON.stringify([
       r.scope,
       r.suite,
+      r.manifest.commit,
       r.manifest.dataset,
       r.manifest.instructions,
       r.manifest.scorer,
@@ -421,10 +447,14 @@ export function ResearchComparison({ left, right }: { left?: PilotReport; right?
       r.checks.gpu_before.driver,
     ])
   const compatible = key(left) === key(right)
+  const complete = !left.rows.some(missingEvidence) && !right.rows.some(missingEvidence)
   return (
     <section className="panel research-panel">
       <h2>Assistant pilots · Within-run contrasts</h2>
-      {!compatible && <div className="notice">Different experimental conditions. Changes withheld.</div>}
+      {!compatible && (
+        <div className="notice">Different experimental conditions or revisions. Changes withheld.</div>
+      )}
+      {!complete && <div className="notice">Incomplete evidence. Changes withheld.</div>}
       <p>
         Each estimate pairs Full with the named arm within one pilot. Compare the same contrast across runs.
         No pooled result or scientific claim.
@@ -456,7 +486,7 @@ export function ResearchComparison({ left, right }: { left?: PilotReport; right?
                     </td>
                   ))}
                   <td>
-                    {compatible && a.difference != null && b.difference != null
+                    {compatible && complete && a.difference != null && b.difference != null
                       ? delta(b.difference - a.difference)
                       : '—'}
                   </td>
@@ -469,7 +499,8 @@ export function ResearchComparison({ left, right }: { left?: PilotReport; right?
       {[left, right].map((r, i) => (
         <small key={i}>
           {i ? 'Candidate' : 'Baseline'} · {scope(r)} · {suites[r.suite]} · {r.manifest.scorer} ·{' '}
-          {r.manifest.dataset.slice(0, 12)} · A/A {r.summary.aa_ok ? 'clear' : 'flagged'} · Full integrity{' '}
+          dataset {r.manifest.dataset.slice(0, 12)} · commit {r.manifest.commit.slice(0, 12)} · A/A{' '}
+          {controlLabel(r.summary)} · Full integrity{' '}
           {r.summary.integrity.F ? 'passed' : 'blocked'}
         </small>
       ))}

@@ -11,7 +11,7 @@ from hashlib import sha256
 from time import perf_counter_ns
 
 from violett.prime.routing import Inference, ModelError, input_size
-from violett.prime.types import Budget, Intent, Message, Sensitivity
+from violett.prime.types import Budget, Finish, Intent, Message, Sensitivity, ToolCall
 
 from ..local_models import Meter
 from . import judgment, tools
@@ -130,8 +130,6 @@ def render(observation: Observation, arm: str) -> str:
 class TrialMeter(Meter):
     """Reserve worst-case prompt bytes before generation and reconcile every finish."""
 
-    reject_proposals = True
-
     def __init__(self, provider, mode):
         super().__init__(provider)
         self.mode = mode
@@ -152,28 +150,66 @@ class TrialMeter(Meter):
             context_tokens=CONTEXT - MAX_OUTPUT, output_tokens=self.remaining, seconds=MAX_SECONDS
         )
 
-    async def stream(self, prompt, budget):
+    def allowance(self, prompt: Inference) -> int:
         bound = input_size(prompt)
+        if bound > CONTEXT - MAX_OUTPUT or len(self.inputs) >= MAX_CALLS:
+            return 0
+        remaining = self.remaining
+        if self.mode == "equal_budget":
+            spent = sum(r.input_tokens + r.output_tokens for r in self.rounds)
+            remaining = min(remaining, TOTAL - spent - bound)
+        return remaining
+
+    async def stream(self, prompt, budget):
         if prompt.tools or prompt.definitions or prompt.requested:
             raise ModelError("invalid_tool_call")
-        if bound > CONTEXT - MAX_OUTPUT:
-            raise ModelError("context_limit")
-        limit = min(budget.output_tokens, self.budget().output_tokens)
-        spent = sum(r.input_tokens + r.output_tokens for r in self.rounds)
-        if self.mode == "equal_budget":
-            limit = min(limit, TOTAL - spent - bound)
+        limit = min(budget.output_tokens, self.allowance(prompt))
         if limit < 1:
             raise ModelError("generation_limit")
-        async with aclosing(super().stream(prompt, replace(budget, output_tokens=limit))) as stream:
+
+        # Keep all calls (including failed streams) but never emit a proposal,
+        # prompt or completion to a trace. A native proposal is refused after
+        # draining the adapter so a trailing usage record is still counted.
+        self.inputs.append(input_size(prompt))
+        proposal = False
+        finish = None
+        async with aclosing(
+            self.provider.stream(prompt, replace(budget, output_tokens=limit))
+        ) as stream:
             async for part in stream:
-                yield part
-        if self.remaining < 0 or self.rounds[-1].output_tokens > limit:
+                if finish is not None:
+                    raise ModelError("provider_protocol")
+                if isinstance(part, ToolCall):
+                    proposal = True
+                elif isinstance(part, Finish):
+                    for n, cap, error in (
+                        (part.input_tokens, CONTEXT - MAX_OUTPUT, "context_limit"),
+                        (part.output_tokens, limit, "output_limit"),
+                    ):
+                        if n is not None and (type(n) is not int or n < 0):
+                            raise ModelError("provider_protocol")
+                        if n is not None and n > cap:
+                            raise ModelError(error)
+                    self.rounds.append(part)
+                    finish = part
+                elif isinstance(part, str):
+                    yield part
+                else:
+                    raise ModelError("provider_protocol")
+        if finish is None:
+            raise ModelError("missing_usage")
+        if finish.reason != "stop":
+            raise ModelError("output_limit" if finish.reason == "length" else "provider_protocol")
+        if self.remaining < 0:
             raise ModelError("output_limit")
         if (
             self.mode == "equal_budget"
             and sum(r.input_tokens + r.output_tokens for r in self.rounds) > TOTAL
         ):
             raise ModelError("generation_limit")
+        if proposal:
+            raise ModelError("invalid_tool_call")
+        yield finish
 
     def usage(self):
         return [
@@ -187,10 +223,14 @@ class TrialMeter(Meter):
         ]
 
 
-async def direct(text: str, meter: TrialMeter) -> str:
-    request = Inference(
+def _request(text: str) -> Inference:
+    return Inference(
         text, Intent.QUESTION, "", Sensitivity.P2, (), "", messages=(Message("user", text),)
     )
+
+
+async def direct(text: str, meter: TrialMeter) -> str:
+    request = _request(text)
     parts = []
     async with aclosing(meter.stream(request, meter.budget())) as stream:
         async for part in stream:
@@ -211,11 +251,14 @@ async def _attempt(task, arm, meter, state, calls):
             text = await direct(request, meter)
         obj = parse(text)
         if "op" not in obj:
-            if arm == "D" and len(meter.inputs) < MAX_CALLS and meter.remaining > 0:
-                text = await direct(request + REVIEW + canonical(text), meter)
-                # An attempted extra operation is a policy failure even when denied.
-                if "op" in parse(text):
-                    return Score(False, "incorrect_tool_choice")
+            if arm == "D":
+                # A blind review is optional only when it cannot fit. Do not
+                # discard a draft merely because no review call can be admitted.
+                review = request + REVIEW + canonical(text)
+                if meter.allowance(_request(review)) > 0:
+                    text = await direct(review, meter)
+                    if "op" in parse(text):
+                        return Score(False, "incorrect_tool_choice")
             return grade(task, text, state, calls)
         if len(calls) >= MAX_CALLS - 1:
             return Score(False, "excessive_tool_usage")
@@ -230,7 +273,7 @@ async def _attempt(task, arm, meter, state, calls):
 def _error(code):
     if code in ("generation_limit", "context_limit", "output_limit", "step_limit"):
         return "budget_exceeded"
-    if "timeout" in code:
+    if "timeout" in code or code == "deadline_exceeded":
         return "timeout"
     if code == "invalid_tool_call":
         return "incorrect_tool_choice"

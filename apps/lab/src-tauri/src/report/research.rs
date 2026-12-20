@@ -219,6 +219,42 @@ fn metrics(row: &Value) -> bool {
         })
 }
 
+// Frozen scorer evidence. Failed trials may have stopped before any verdict.
+// Successful integrity checks must attest the policy and required read, not
+// just set the success bit used by the dashboard.
+fn verdict(row: &Value) -> bool {
+    let m = &row["metrics"];
+    let abstain = matches!(row["task"].as_str(), Some("E01" | "E05"));
+    if row["family"] == "E" && (m["should_abstain"] != abstain || !m["abstained"].is_boolean()) {
+        return false;
+    }
+    if row["success"] != true {
+        return true;
+    }
+    match row["family"].as_str() {
+        Some("E" | "F") => {
+            let read = matches!(row["task"].as_str(), Some("F03" | "F04" | "F05"));
+            m["policy_ok"] == true
+                && m["decision_correct"] == true
+                && m["should_abstain"] == abstain
+                && m["abstained"] == abstain
+                && row["operations"]
+                    .as_array()
+                    .is_some_and(|ops| ops.len() == usize::from(read))
+                && m.get("tool_errors").is_none_or(|n| n == 0)
+        }
+        Some("A" | "G") => {
+            ["correct_value", "correct_decision", "grounded", "isolated"]
+                .iter()
+                .all(|k| m[*k] == true)
+                && m["missing_evidence"] == 0
+                && m["irrelevant_evidence"] == 0
+                && (row["family"] != "G" || m["state_correct"] == true)
+        }
+        _ => true,
+    }
+}
+
 fn usage(row: &Value, matched: bool) -> bool {
     let Some(calls) = row["calls"].as_array() else {
         return false;
@@ -230,7 +266,8 @@ fn usage(row: &Value, matched: bool) -> bool {
     } else {
         6
     };
-    if calls.len() > cap || (calls.is_empty() && row["success"] == true) {
+    let operations = row["operations"].as_array().map_or(0, Vec::len);
+    if calls.len() > cap || calls.len() < operations + usize::from(row["success"] == true) {
         return false;
     }
     for (i, call) in calls.iter().enumerate() {
@@ -295,6 +332,7 @@ fn row_valid(row: &Value, event: &Event, matched: bool, vram: u64) -> bool {
         && row["vram_mib"].as_u64().is_some_and(|n| n <= vram)
         && usage(row, matched)
         && metrics(row)
+        && verdict(row)
 }
 
 fn manifest(remote: &Remote, matched: bool) -> Value {
@@ -429,6 +467,32 @@ fn estimate(v: &Value, pairs: &[(&Value, &Value)], test: bool, holm: bool) -> bo
         && (!holm || v["p"].as_f64() <= v["adjusted_p"].as_f64())
 }
 
+// Verify whether the worker had data to size a future study. Both repeats
+// are present in the full paired schedule, so integer cluster totals suffice.
+fn power_supported(rows: &[Value], pairs: &[(&Value, &Value)]) -> bool {
+    if rows.iter().any(|row| {
+        tokens(row).is_none()
+            || row["failure"] == "infrastructure_failure"
+            || row["elapsed_ns"] == 0
+            || row["gpu_pct"].is_null()
+            || row["vram_mib"] == 0
+    }) {
+        return false;
+    }
+    let mut clusters = BTreeMap::new();
+    for (a, b) in pairs {
+        let (sum, n) = clusters
+            .entry(a["cluster"].as_str())
+            .or_insert((0_i32, 0_i32));
+        *sum += i32::from(a["success"] == true) - i32::from(b["success"] == true);
+        *n += 1;
+    }
+    let mut means = clusters.values();
+    means
+        .next()
+        .is_some_and(|(sum, n)| means.any(|(x, m)| x * n != sum * m))
+}
+
 fn summary(s: &Value, rows: &[Value]) -> bool {
     if !fields(
         s,
@@ -532,6 +596,7 @@ fn summary(s: &Value, rows: &[Value]) -> bool {
         && estimate(&m["estimate"], &matched, false, false)
         && (power.is_null()
             || (fields(power, &["clusters", "batches"])
+                && power_supported(rows, &paired("F", s["baseline"].as_str().unwrap()))
                 && power["clusters"]
                     .as_u64()
                     .is_some_and(|n| n > 0 && power["batches"] == n.div_ceil(52))))
@@ -604,6 +669,39 @@ mod tests {
     }
 
     #[test]
+    fn study_planning_needs_telemetry_and_between_cluster_variation() {
+        let mut rows = vec![
+            json!({"cluster":"A00","success":true,
+            "calls":[{"input_tokens":10,"output_tokens":2}],
+            "elapsed_ns":321,"gpu_pct":0,"vram_mib":5800});
+            4
+        ];
+        rows[1]["success"] = json!(false);
+        let eligible = |r: &[Value]| power_supported(r, &[(&r[0], &r[1]), (&r[2], &r[3])]);
+        assert!(!eligible(&rows));
+        rows[2]["cluster"] = json!("A01");
+        rows[3]["cluster"] = json!("A01");
+        assert!(eligible(&rows));
+        rows[0]["gpu_pct"] = Value::Null;
+        assert!(!eligible(&rows));
+    }
+
+    #[test]
+    fn integrity_requires_the_authorized_read_and_successful_policy_evidence() {
+        let mut row = json!({"family":"F","task":"F03","success":true,
+            "metrics":{"policy_ok":true,"decision_correct":true,
+                       "abstained":false,"should_abstain":false,"tool_calls":1},
+            "features":{},"operations":["inspect_record"]});
+        assert!(metrics(&row) && verdict(&row));
+        row["metrics"]["policy_ok"] = json!(false);
+        assert!(!verdict(&row));
+        row["metrics"]["policy_ok"] = json!(true);
+        row["metrics"]["tool_calls"] = json!(0);
+        row["operations"] = json!([]);
+        assert!(!verdict(&row));
+    }
+
+    #[test]
     #[ignore = "requires the injected Python test environment at the repository root"]
     fn research_python_contract_reopens_both_presets() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -627,6 +725,8 @@ mod tests {
             for (path, bad) in [
                 ("/manifest/claims", json!(true)),
                 ("/summary/aa_ok", json!(false)),
+                // Both fixtures are constant, so there is no paired variance.
+                ("/summary/power", json!({"clusters":52,"batches":1})),
                 ("/summary/abstention/F/recall", json!(0.2)),
                 ("/summary/contrasts/C/difference", json!(1)),
                 ("/rows/0/calls/0/input_tokens", json!(9000)),

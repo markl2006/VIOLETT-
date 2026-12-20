@@ -369,6 +369,7 @@ class Agent:
         research = settings.suite in RESEARCH
         restricted = landscape or research or settings.configuration == "heldout"
         evidence = set()
+        research_probes: dict[str, Row] = {}
         trials = []
         grades = []
         fields: tuple[str, ...] = ("arm", "task", "repeat", "status", "error", "elapsed_ns")
@@ -382,6 +383,17 @@ class Agent:
                 from .research import validate_event
 
                 validate_event(kind, data, self.config)
+                # Bind the worker report to the actual journaled preflight, including
+                # optional model fingerprints. Never buffer the scored trial payloads.
+                if kind in (
+                    "model_identity",
+                    "environment_validated",
+                    "resources",
+                    "generation_completed",
+                    "task_completed",
+                ) and not data.get("scored"):
+                    require(kind not in research_probes, "duplicate_probe")
+                    research_probes[kind] = json.loads(encode(data))
             elif landscape:
                 if kind in ("task_started", "prompt_submitted", "response"):
                     require(
@@ -428,7 +440,7 @@ class Agent:
                 elif research:
                     from .research import validate
 
-                    validate(result, settings, self.config, evidence, trials)
+                    validate(result, settings, self.config, research_probes, trials)
                     good = True
                 elif landscape:
                     from .landscape import completed_outcomes

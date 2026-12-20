@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
-import { type Agent, type Pilot, type Remote, suites } from './agent'
+import { type Agent, type Pilot, type Remote, suites, useAgent } from './agent'
 import { example, type Entry } from './library'
 import { Tests, canStart } from './Tests'
 import { Landscape } from './Landscape'
@@ -168,6 +168,7 @@ it('reopens the selected pilot through Landscape with separate integrity and tri
   )
   expect(await screen.findByText('Verified assistant-task completion')).toBeTruthy()
   expect(screen.getByText('Scientific claims blocked')).toBeTruthy()
+  expect(screen.getByText(/No observed variation in paired differences/)).toBeTruthy()
   expect(screen.getByText(/Injected simulation/)).toBeTruthy()
   expect(screen.getByText('Full integrity · Blocked')).toBeTruthy()
   expect(screen.getByText('assistant-v1 / verified-v1')).toBeTruthy()
@@ -189,6 +190,7 @@ it('opens the remote result without a generic task table and withholds inconsist
   render(<RemoteResults remote={remote} inspect={noop} details={noop} exportReport={noop} explore={noop} />)
   expect(await screen.findByText('Verified assistant-task completion')).toBeTruthy()
   expect(screen.queryByText('Task results')).toBeNull()
+  expect(screen.getByText(/Incomplete evidence on 1 of 902 trials/)).toBeTruthy()
   report.manifest.mode = 'equal_budget'
   expect(researchReport(remote)).toBeUndefined()
 })
@@ -203,4 +205,35 @@ it('withholds differences across practical and equal-budget archives', async () 
   expect(await screen.findByText(/Different experimental conditions/)).toBeTruthy()
   expect(screen.getByRole('table', { name: 'Assistant pilot comparison' })).toBeTruthy()
   expect(screen.queryByText('Paired changes')).toBeNull()
+})
+
+it('keeps estimates separate across evaluator revisions even with unchanged task IDs', async () => {
+  const pilots = [archive('assistant_pilot'), archive('assistant_pilot', 'b')]
+  const second = pilots[1]
+  second.entry.commit = second.remote.run.commit = second.report.manifest.commit = 'e'.repeat(40)
+  mockIPC(async (_cmd, args) => {
+    const id = (args as { id: string }).id
+    return { id, report: null, remote: pilots.find((a) => a.entry.id === id)?.remote }
+  })
+  render(<Compare entries={pilots.map((p) => p.entry)} />)
+  expect(await screen.findByText(/Different experimental conditions or revisions/)).toBeTruthy()
+  expect(screen.getByRole('table', { name: 'Assistant pilot comparison' })).toBeTruthy()
+})
+
+it('pins the displayed checkout and model and refuses a mismatched pilot receipt', async () => {
+  const { remote } = archive('assistant_pilot')
+  const expected = { commit, digest: 'd'.repeat(64) }
+  const invoke = vi.fn(async (cmd: string, _args: unknown) => {
+    if (cmd === 'agent_health') return { ...expected, research: true, latest: null }
+    if (cmd === 'start_run') return { ...remote.run, commit: 'a'.repeat(40) }
+    throw new Error(cmd)
+  })
+  mockIPC(invoke)
+  const { result } = renderHook(() => useAgent(true, async () => {}))
+  await waitFor(() => expect(result.current.checked).toBe(true))
+  await act(async () => {
+    expect(await result.current.start(remote.run.settings)).toBe(false)
+  })
+  expect(invoke).toHaveBeenCalledWith('start_run', { settings: remote.run.settings, expected })
+  expect(result.current.progress).toBeNull()
 })

@@ -1,6 +1,6 @@
 # Phase E experiment runbook
 
-Read the [preregistered protocol](../specifications/PHASE_E_SCIENTIFIC_EVALUATION.md) before starting. The two new presets are optional. **Run Tests & Report** still runs its original six stages. No Phase E job is launched by startup, updates or the six-stage report.
+Read the [preregistered protocol](../specifications/PHASE_E_SCIENTIFIC_EVALUATION.md) before starting. The [implementation audit](../development/PHASE_E_FINAL_AUDIT.md) records the Windows replay diagnosis, scientific checks and remaining limitations. The two new presets are optional. **Run Tests & Report** still runs its original six stages. No Phase E job is launched by startup, updates or the six-stage report.
 
 ## Check the harness locally
 
@@ -8,7 +8,7 @@ Use a reviewed checkout with the [normal dependencies](testing.md#automated-chec
 
 ```sh
 PYTHONPATH=src:tests .venv/bin/python -B -m unittest discover -s tests -p 'test_phase_e*.py' -v
-PYTHONPATH=src:tests .venv/bin/python -B -m unittest test_lab_agent_research -v
+PYTHONPATH=src:tests .venv/bin/python -B -m unittest test_lab_agent_research test_lab_agent_research_validation -v
 cd apps/lab
 npm test
 cargo test --locked --manifest-path src-tauri/Cargo.toml research_python_contract_reopens_both_presets -- --ignored
@@ -19,7 +19,7 @@ A positive replay knows the scripted development answers. The broken replay supp
 ## First physical RTX 5080 pilot
 
 1. After review and approval, use the existing [paired development setup](testing.md#two-button-acceptance) at the same reviewed main SHA on both computers. Keep pairing, model approval, archives and the private Tailscale route. Reserve the GPU and Ollama on Windows. Do not run PRIME or another benchmark concurrently. Use the already approved Qwen 3.5 9B Q4_K_M installation with context 8192 and thinking off. No Mac inference or model download is required.
-2. In Lab choose **Advanced → Tests**. Confirm the checkout and model digest. Run **Diagnostic** on the paired Agent. Confirm the RTX 5080, full GPU placement and correct model identity. If the presets are absent, check the Agent revision and connection. If disabled, finish syncing prior results and check the diagnostic. Keep the checks enabled.
+2. In Lab choose **Advanced → Tests**. Confirm the checkout and model digest. Lab pins both when you start a pilot. If either changes, refresh the connection and review the new identity before proceeding. Run **Diagnostic** on the paired Agent. Confirm the RTX 5080, full GPU placement and correct model identity. If the presets are absent, check the Agent revision and connection. If disabled, finish syncing prior results and check the diagnostic. Keep the checks enabled.
 3. Under **Approved test → Test suite**, choose **Assistant pilot · Practical** and **Run pilot** once. Use **exactly one 70-task batch**, seed 313 and two repeats. There are 57 tasks with seven arms and 13 with four arms, for **902 trials** plus warmup. Do not start a second job during a disconnect. Reconnect to the existing run. Cancellation or infrastructure failure preserves diagnostic evidence and cannot yield a complete pilot.
 4. Open the completed run in **History**. Check provenance, 120 paired Full versus C and D observations each, 100 Full versus Bare pairs, 100 A/A pairs, the integrity gate and failure counts. Close and reopen Lab and verify the run ID and measurements. **Intelligence Landscape → Benchmark → Assistant pilots · Phase E** also opens these reports. Use **Compare** for side-by-side conditions. Incompatible runs do not get a change estimate.
 5. If the first run is valid and affordable, separately run **Assistant pilot · Equal budget** with the same approval. Inspect actual matched-pair coverage and consumption. Do not pool the two modes. Stop before any final evaluation for displaced A/A, unclear integrity failures, missing usage, changes to the environment or inadequate coverage.
@@ -62,7 +62,7 @@ $lock = Join-Path $study 'registration.json'
 if ($LASTEXITCODE -ne 0) { throw 'Validation failed' }
 ```
 
-Review `validation.json` and freeze the method. **Only with final authorization**, the custodian runs the following once per registered zero-based batch in the same shell, setting the batch number each time. Keep results sealed until all batches finish. An existing destination blocks overwrites. Preserve any interrupted file and log the failed attempt for independent review. Do not rerun individual tasks.
+Review `validation.json` and freeze the method. Its comparison must use the baseline already chosen on the practical pilot. Analysis checks each saved batch against that registration and recomputes its summary before pooling. **Only with final authorization**, the custodian runs the following once per registered zero-based batch in the same shell, setting the batch number each time. Keep results sealed until all batches finish. An existing destination blocks overwrites. Preserve any interrupted file and log the failed attempt for independent review. Do not rerun individual tasks.
 
 ```powershell
 $batch = 0

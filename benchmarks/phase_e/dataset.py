@@ -1,5 +1,6 @@
 """Split domains and private grader dispatch. Never pass a Task to a model adapter."""
 
+import re
 from dataclasses import asdict
 from hashlib import sha256
 from random import Random
@@ -41,8 +42,13 @@ def generate(split: str = "development", seed: int = PILOT_SEED) -> list[Task]:
 def final_batch(secret_seed: bytes, batch: int, *, lock: dict, revision: str) -> list[Task]:
     """Offline custodian interface only. The public pilot cannot select this path."""
     if (
-        len(secret_seed) != 32
-        or len(revision) != 40
+        type(secret_seed) is not bytes
+        or len(secret_seed) != 32
+        or type(revision) is not str
+        or not re.fullmatch("[0-9a-f]{40}", revision)
+        or type(lock) is not dict
+        or type(lock.get("batches")) is not int
+        or not 1 <= lock["batches"] <= 10_000
         or lock.get("revision") != revision
         or lock.get("generator") != GENERATOR
         or lock.get("scorer") != SCORER

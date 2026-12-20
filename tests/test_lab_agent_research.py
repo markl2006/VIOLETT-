@@ -2,10 +2,12 @@
 
 import asyncio
 import json
+import sqlite3
 import sys
 import tempfile
 import threading
 import unittest
+from contextlib import closing
 from copy import deepcopy
 from dataclasses import asdict
 from email.message import Message
@@ -74,9 +76,15 @@ class ResearchTests(unittest.TestCase):
 
     def setUp(self):
         self.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "journal.sqlite3"
-        self.agent = Agent(self.path, CONFIG, self.runner)
-        self.addCleanup(self.agent.close)
-        self.token = self.agent.pair({"code": self.agent.begin_pair()})
+        # The injected runner emits 913 frames in a burst. Keep every transaction
+        # but don't turn a thread-liveness assertion into a disk flush benchmark.
+        self.agent = self.paired_agent(":memory:")
+
+    def paired_agent(self, path):
+        agent = Agent(path, CONFIG, self.runner)
+        self.addCleanup(agent.close)
+        self.token = agent.pair({"code": agent.begin_pair()})
+        return agent
 
     def runner(self, config, settings, emit, stop):
         if settings.suite == "diagnostic":
@@ -97,8 +105,10 @@ class ResearchTests(unittest.TestCase):
 
     def finish(self, body):
         run = self.agent.start(body)
-        self.agent.worker.join(timeout=20)
-        self.assertFalse(self.agent.worker.is_alive())
+        worker = self.agent.worker
+        self.assertIsNotNone(worker)
+        worker.join(timeout=20)
+        self.assertFalse(worker.is_alive(), f"{run['settings']['suite']} worker did not exit")
         return self.agent.result(run["id"])
 
     def test_capability_and_approval_are_narrow(self):
@@ -150,6 +160,7 @@ class ResearchTests(unittest.TestCase):
 
     def test_both_presets_complete_without_success_and_reopen(self):
         self.finish(request(1, "diagnostic"))
+        completed = []
         for i, suite in enumerate(RESEARCH, 2):
             body = request(i, suite)
             result = self.finish(body)
@@ -159,13 +170,75 @@ class ResearchTests(unittest.TestCase):
             self.assertFalse(any(r["success"] for r in result["report"]["rows"]))
             self.assertIsNone(self.agent.health(landscape=True)["latest"])
             self.assertEqual(self.agent.health(research=True)["latest"], result["run"])
+            completed.append((body, result))
+        # Persist the complete SQLite image outside the worker deadline. Check
+        # both presets and every page after reopening on a new connection.
+        self.assertFalse(self.agent.db.in_transaction)
+        with closing(sqlite3.connect(self.path)) as disk:
+            self.agent.db.backup(disk)
         self.agent.close()
-        fresh = Agent(self.path, CONFIG, self.runner)
-        self.addCleanup(fresh.close)
-        fresh.authenticate("Bearer " + self.token)
-        self.assertEqual(fresh.start(body), result["run"])
-        self.assertEqual(fresh.result(body["id"]), result)
-        self.assertIsNone(fresh.worker)
+        with closing(Agent(self.path, CONFIG, self.runner)) as fresh:
+            fresh.authenticate("Bearer " + self.token)
+            for body, result in completed:
+                self.assertEqual(fresh.start(body), result["run"])
+                self.assertEqual(fresh.result(body["id"]), result)
+                self.assertIsNone(fresh.worker)
+                events = []
+                while len(events) < result["run"]["last_seq"]:
+                    page = fresh.events(body["id"], len(events))["events"]
+                    self.assertTrue(page)
+                    events.extend(page)
+                self.assertEqual([e["seq"] for e in events], list(range(1, len(self.frames) + 3)))
+                self.assertEqual(events[0]["kind"], "run_started")
+                self.assertEqual(events[-1]["kind"], "run_completed")
+                self.assertEqual([(e["kind"], e["data"]) for e in events[1:-1]], self.frames)
+
+    def test_disk_journal_commits_progress_before_exit_and_cancel_survives_restart(self):
+        # Retain an actual synchronous disk writer. Observe its committed prefix
+        # from another connection while the worker waits outside the Agent lock.
+        self.agent = self.paired_agent(self.path)
+        self.finish(request(1, "diagnostic"))
+        emitted = threading.Event()
+        first = next(frame for frame in self.frames if frame[1].get("scored"))
+
+        def pause(config, settings, emit, stop):
+            emit(*first)
+            emitted.set()
+            stop.wait(10)
+            return {}
+
+        self.agent.runner = pause
+        body = request(2)
+        name = body["id"]
+        self.agent.start(body)
+        self.assertTrue(emitted.wait(5))
+        with closing(sqlite3.connect(self.path)) as observer:
+            metadata, report = observer.execute(
+                "SELECT metadata,report FROM runs WHERE id=?", (name,)
+            ).fetchone()
+            self.assertEqual(json.loads(metadata)["last_seq"], 2)
+            self.assertIsNone(report)
+            event = observer.execute(
+                "SELECT payload FROM events WHERE run=? AND seq=2", (name,)
+            ).fetchone()
+            self.assertEqual(json.loads(event[0])["data"], first[1])
+        self.assertTrue(self.agent.worker.is_alive())
+        with self.assertRaisesRegex(Fault, "not_finished"):
+            self.agent.result(name)
+        self.agent.cancel(name)
+        self.agent.worker.join(timeout=5)
+        self.assertFalse(self.agent.worker.is_alive())
+        self.agent.close()
+        with closing(Agent(self.path, CONFIG, self.runner)) as fresh:
+            fresh.authenticate("Bearer " + self.token)
+            self.assertEqual(fresh.start(body)["status"], "cancelled")
+            self.assertIsNone(fresh.worker)
+            self.assertIsNone(fresh.result(name)["report"])
+            events = fresh.events(name, 0)["events"]
+            self.assertEqual(
+                [e["kind"] for e in events], ["run_started", "task_completed", "run_completed"]
+            )
+            self.assertEqual(events[-1]["data"]["status"], "cancelled")
 
     def test_corrupt_method_usage_telemetry_summary_or_trace_cannot_complete(self):
         trials = [
@@ -174,6 +247,8 @@ class ResearchTests(unittest.TestCase):
             if kind == "task_completed" and d["scored"]
         ]
         options = Settings(**request(1)["settings"])
+        probes = {k: d for k, d in self.frames if not d.get("scored")}
+        validate(self.payload, options, CONFIG, probes, trials)
         for bad in (
             lambda r: r.update(scope="injected"),
             lambda r: r["manifest"].update(dataset="a" * 64),
@@ -188,13 +263,17 @@ class ResearchTests(unittest.TestCase):
             lambda r: r["rows"][0].update(operations=["private"]),
             lambda r: r["checks"]["resident"]["provider"].update(placement="cpu"),
             lambda r: r["checks"]["model"].update(tag="warm"),
+            lambda r: r["checks"]["model"].update(template_sha256="d" * 64),
+            lambda r: r["checks"].update(version="0.55.0"),
+            lambda r: r["checks"]["warmup"].update(elapsed_ns=25),
+            lambda r: r["checks"]["resident"]["gpu"].update(utilization_pct=37),
             lambda r: r["checks"]["gpu_before"].update(utilization_pct=101),
             lambda r: r["summary"].update(aa_ok=False),
         ):
             report = deepcopy(self.payload)
             bad(report)
             with self.subTest(bad=bad), self.assertRaises(Fault):
-                validate(report, options, CONFIG, {k for k, _ in self.frames}, trials)
+                validate(report, options, CONFIG, probes, trials)
 
     def test_private_events_and_forged_counters_rejected_before_storage(self):
         for kind, data in (

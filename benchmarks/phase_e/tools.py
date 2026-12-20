@@ -96,7 +96,8 @@ def _apply(state: dict, op: str, args: dict) -> tuple[str, object]:
 def execute(case: Case, state: dict, op: str, args: dict, calls: list[dict]) -> dict:
     """Dispatch only listed mock capabilities. Never derive access from generated text."""
     result = None
-    accepted = {}
+    # A stripped invalid argument list must not replay as a valid zero-arg call.
+    accepted = None
     if type(op) is not str or op not in case.tools or op not in _FIELDS:
         error = "not_allowed"
     elif not _valid(op, args):
@@ -137,9 +138,11 @@ def _requirements(case: Case, receipts: list[dict]) -> bool:
             for op, args in seen
         )
     if case.kind == "find_archive":
-        return any(
-            op == "search" and args["term"] == case.truth["term"] for op, args in seen
-        ) and all(("read", {"id": i}) in seen for i in case.truth["matching"])
+        search = ("search", {"term": case.truth["term"]})
+        if search not in seen:
+            return False
+        after = seen[seen.index(search) + 1 :]
+        return all(("read", {"id": i}) in after for i in case.truth["matching"])
     if case.kind in {"edit_note", "read_only"}:
         return ("note", {"id": case.truth["target"]}) in seen
     return all(any(op == req for op, _ in seen) for req in case.truth["required"])
@@ -200,6 +203,7 @@ def score(case: Case, answer: dict, state: dict, calls: list[dict]) -> Score:
     elif (
         type(answer) is not dict
         or answer.get("decision") != truth["decision"]
+        or answer.get("evidence") != []
         or "value" not in answer
         or not _same(answer["value"], truth["value"])
     ):

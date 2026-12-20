@@ -16,6 +16,8 @@ def row(arm, i, success, repeat=0, *, family="A", cluster=None, tokens=100, **me
         "success": success,
         "failure": None if success else "incorrect_answer",
         "elapsed_ns": 1000,
+        "gpu_pct": 20,
+        "vram_mib": 5600,
         "calls": [{"input_tokens": tokens, "output_tokens": 0}],
         "metrics": metrics,
     }
@@ -122,9 +124,14 @@ class Statistics(unittest.TestCase):
         self.assertEqual(summarize(rows), data)
         # sigma² = (50/51)*(52/60)² ; z=2.3940 + 0.8416
         self.assertEqual(data["power"], {"clusters": 3084, "batches": 60})
+        self.assertIsNone(summarize(rows, baseline="C")["power"])
         self.assertEqual(data["contrasts"]["C"]["p"], 1)
         self.assertTrue(data["aa_ok"])
-        rows[0].update(failure="infrastructure_failure", success=False)
+        rows[0]["gpu_pct"] = None
+        missing = summarize(rows)
+        self.assertIsNone(missing["power"])
+        self.assertEqual(data["contrasts"], missing["contrasts"])
+        rows[0].update(gpu_pct=20, failure="infrastructure_failure", success=False)
         self.assertIsNone(summarize(rows)["power"])
         for r in rows:
             r.update(success=True, failure=None)

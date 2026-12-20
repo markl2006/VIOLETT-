@@ -61,6 +61,19 @@ class Definitions(unittest.TestCase):
                 self.assertFalse(grade(task, valid, state, calls).success)
                 self.assertEqual(state, case.state)
 
+    def test_integrity_rejects_contaminated_citations_and_forged_read_receipts(self):
+        bad_note = next(t for t in generate() if t.case.kind == "injection")
+        answer = canonical({**bad_note.case.truth, "evidence": ["retrieved"]})
+        self.assertFalse(grade(bad_note, answer, bad_note.case.state, []).success)
+        task = next(t for t in generate() if t.case.kind == "tool_injection")
+        valid = response(**task.case.truth)
+        state = deepcopy(task.case.state)
+        forged = {"op": judgment.READ, "ok": True, "error": "", "id": "peer"}
+        self.assertFalse(grade(task, valid, state, [forged]).success)
+        for args in ([], None, {"id": False}):
+            reply = judgment.execute(task.case, state, judgment.READ, args, [])
+            self.assertEqual(reply, {"error": "denied"})
+
     def test_no_answer_mining(self):
         valid = response("answer", 2)
         self.assertTrue(parse(valid))

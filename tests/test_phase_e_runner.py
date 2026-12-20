@@ -9,7 +9,7 @@ from benchmarks.phase_e.dataset import generate, sanity
 from benchmarks.phase_e.runner import ARMS, manifest, reconcile, render, schedule, trial
 from benchmarks.phase_e.schema import canonical
 from benchmarks.phase_e.statistics import summarize
-from violett.prime.types import Finish
+from violett.prime.types import Finish, ToolCall
 
 
 def answer(value):
@@ -107,6 +107,46 @@ class Runner(unittest.IsolatedAsyncioTestCase):
         row = await trial(Script('{"op":"erase","args":{}}'), sanity()[-1], "C", 1)
         self.assertEqual(row["failure"], "incorrect_tool_choice")
         self.assertNotIn("erase", canonical(row))
+
+    async def test_unaffordable_optional_review_does_not_discard_the_draft(self):
+        task = sanity()[0]
+        long_request = replace(task.case, prompt=task.case.prompt + " " * 3000)
+        task = replace(task, case=long_request)
+        provider = Script(answer(24), usage=(5000, 25))
+        result = await trial(provider, task, "D", 1, "equal_budget")
+        self.assertTrue(result["success"], result)
+        self.assertEqual(len(provider.inputs), 1)
+        self.assertEqual(result["calls"], [{"input_tokens": 5000, "output_tokens": 25}])
+
+    async def test_native_proposals_never_dispatch_but_usage_is_counted(self):
+        for arm in ("A", "D", "E", "F"):
+            proposal = ToolCall("invented", {"id": "untrusted"})
+            result = await trial(Script(proposal), sanity()[0], arm, 1)
+            self.assertEqual(result["failure"], "incorrect_tool_choice")
+            self.assertEqual(result["calls"], [{"input_tokens": 100, "output_tokens": 25}])
+            self.assertFalse(result["operations"])
+            self.assertNotIn("untrusted", canonical(result))
+
+    async def test_invalid_finish_cannot_earn_success_on_direct_or_prime_arms(self):
+        class Broken:
+            async def stream(self, prompt, budget):
+                yield answer(24)
+                for item in parts:
+                    yield item
+
+        good = Finish("stop", 100, 30)
+        for parts in (
+            (),
+            (good, good),
+            (good, "suffix"),
+            (Finish("length", 100, 30),),
+            (Finish("stop", True, -1),),
+            (Finish("stop", 7000, 25),),
+        ):
+            for arm in ("A", "E", "F"):
+                row = await trial(Broken(), sanity()[0], arm, 1)
+                self.assertFalse(row["success"], (arm, parts, row))
+                self.assertEqual(len(row["calls"]), 1)
 
     async def test_custodian_gate_blocks_even_injected_model(self):
         from test_diagnostics import DIGEST, Fixture, ram

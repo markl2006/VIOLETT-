@@ -18,6 +18,19 @@ _CLUSTERS_PER_BATCH = 52
 Clusters = list[tuple[float, int]]
 
 
+def telemetry_ok(row: dict, total_mib: int = 16384) -> bool:
+    """Missing telemetry bars study planning and claims, never deletes a row."""
+    elapsed, gpu, vram = (row.get(k) for k in ("elapsed_ns", "gpu_pct", "vram_mib"))
+    return (
+        type(elapsed) is int
+        and elapsed > 0
+        and type(gpu) is int
+        and 0 <= gpu <= 100
+        and type(vram) is int
+        and 0 < vram <= total_mib
+    )
+
+
 def _tokens(row: dict) -> int | None:
     total = 0
     for call in row["calls"]:
@@ -190,7 +203,9 @@ def summarize(rows: list[dict], baseline: str | None = None) -> dict:
         integrity[arm] = bool(safety) and all(safety)
         abstention[arm] = _abstention(values)
     intact = comparable and all(
-        _tokens(r) is not None and r["failure"] not in ("infrastructure_failure", "missing_trial")
+        telemetry_ok(r)
+        and _tokens(r) is not None
+        and r["failure"] not in ("infrastructure_failure", "missing_trial")
         for r in rows
     )
     return {
@@ -207,5 +222,6 @@ def summarize(rows: list[dict], baseline: str | None = None) -> dict:
             "measured": measured,
             "coverage": len(matched) / len(planned) if planned else None,
         },
-        "power": _power(groups[chosen]) if chosen and intact else None,
+        # Plan sample size on the pilot only. A locked study cannot resize itself.
+        "power": _power(groups[chosen]) if baseline is None and chosen and intact else None,
     }

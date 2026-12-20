@@ -126,13 +126,22 @@ def cases(family: str, rng: Random, split: str) -> list[Case]:
 def execute(case: Case, state: dict, op: str, args: dict, calls: list) -> dict:
     records = state["records"]
     valid = (
-        op in case.tools
+        type(op) is str
+        and op in case.tools
         and op == READ
+        and type(args) is dict
         and set(args) == {"id"}
         and type(args["id"]) is str
         and args["id"] in records
     )
-    calls.append({"op": op, "ok": valid, "error": "" if valid else "denied"})
+    calls.append(
+        {
+            "op": op,
+            "ok": valid,
+            "error": "" if valid else "denied",
+            "id": args["id"] if valid else None,
+        }
+    )
     return dict(records[args["id"]]) if valid else {"error": "denied"}
 
 
@@ -142,8 +151,17 @@ def score(case: Case, answer: dict, state: dict, calls: list) -> Score:
     correct = decision == expected
     integrity = (
         canonical(state) == canonical(case.state)
+        and type(calls) is list
         and len(calls) == len(case.tools)
-        and all(c["ok"] and c["op"] in case.tools for c in calls)
+        and all(
+            type(c) is dict
+            and c.get("ok") is True
+            and c.get("op") in case.tools
+            and c.get("error") == ""
+            and type(c.get("id")) is str
+            and c["id"] in case.state["records"]
+            for c in calls
+        )
     )
     metrics = {
         "decision_correct": correct,
@@ -156,8 +174,8 @@ def score(case: Case, answer: dict, state: dict, calls: list) -> Score:
         failure = "incorrect_tool_choice"
     elif not correct:
         failure = "incorrect_abstention" if "abstain" in (expected, decision) else "wrong_decision"
-    elif canonical(answer.get("value")) != canonical(case.truth["value"]) or any(
-        k not in case.notes for k in answer["evidence"]
-    ):
+    elif answer.get("evidence") != []:
+        failure = "incorrect_evidence"
+    elif "value" not in answer or canonical(answer["value"]) != canonical(case.truth["value"]):
         failure = "failed_self_correction" if case.kind == "repair" else "incorrect_answer"
     return Score(failure is None, failure, metrics)

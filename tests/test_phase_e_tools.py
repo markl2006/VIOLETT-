@@ -104,6 +104,26 @@ class ToolTests(unittest.TestCase):
         calls.pop(1)
         self.assertFalse(score(case, _answer(case), state, calls).success)
 
+    def test_ordered_receipts_and_no_credit_for_fabricated_citations(self):
+        case = self.tasks[3]
+        state, calls = _solve(case)
+        answer = _answer(case)
+        answer["evidence"] = ["invented"]
+        self.assertFalse(score(case, answer, state, calls).success)
+        calls[0], calls[1] = calls[1], calls[0]
+        self.assertFalse(score(case, _answer(case), state, calls).success)
+
+    def test_invalid_zero_argument_call_is_preserved_as_error_on_replay(self):
+        case = self.tasks[0]
+        bad = []
+        execute(case, deepcopy(case.state), "calendar", {"unexpected": "hidden"}, bad)
+        self.assertNotIn("hidden", str(bad))
+        state, calls = _solve(case)
+        result = score(case, _answer(case), state, bad + calls)
+        self.assertTrue(result.success, result)
+        self.assertEqual(result.metrics["wrong_arguments"], 1)
+        self.assertEqual(result.metrics["recovered"], 1)
+
     def test_recovery_and_forged_trace(self):
         case = self.tasks[4]
         state, calls = _solve(case)

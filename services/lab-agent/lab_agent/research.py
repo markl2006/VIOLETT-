@@ -114,6 +114,33 @@ def _probe(value, config: Config, key="") -> None:
         )
 
 
+def _model(data: Row, config: Config, *, event: bool) -> bool:
+    keys = {
+        "tag",
+        "digest",
+        "context",
+        "thinking",
+        "quantization",
+        "template_sha256",
+        "parameters_sha256",
+    }
+    if event:
+        keys.add("advertised_context")
+        if not _count(data.get("advertised_context")) or data["advertised_context"] < CONTEXT:
+            return False
+    return (
+        data.keys() == keys
+        and data["tag"] == config.model
+        and data["digest"] == config.digest
+        and data["context"] == CONTEXT
+        and data["thinking"] is False
+        and data["quantization"] == "Q4_K_M"
+        and all(
+            data[k] is None or hex_id(data[k], 64) for k in ("template_sha256", "parameters_sha256")
+        )
+    )
+
+
 def validate_event(kind: str, data: Row, config: Config) -> None:
     if kind == "task_completed" and data.get("scored") is True:
         require(
@@ -133,14 +160,7 @@ def validate_event(kind: str, data: Row, config: Config) -> None:
         return
     _probe(data, config)
     if kind == "model_identity":
-        require(
-            data.get("tag") == config.model
-            and data.get("digest") == config.digest
-            and data.get("context") == CONTEXT
-            and data.get("thinking") is False
-            and data.get("quantization") == "Q4_K_M",
-            "invalid_model",
-        )
+        require(_model(data, config, event=True), "invalid_model")
     elif kind == "environment_validated":
         require(
             data.keys() == {"version", "gpu", "before"}
@@ -189,8 +209,9 @@ def _measurements(row: Row, task: Task, mode: str, total_mib: int) -> None:
         and _count(row["vram_mib"], total_mib)
         and type(calls) is list
         and len(calls) <= (1 if row["arm"] in ("A", "A2", "B") else MAX_CALLS)
-        and (bool(calls) or not success)
         and type(ops) is list
+        # Each operation consumes one inference. A final answer needs another.
+        and len(calls) >= len(ops) + int(success)
         and len(ops) < MAX_CALLS
         and all(op in task.case.tools or (op == "denied" and not success) for op in ops),
         "invalid_observation",
@@ -235,9 +256,58 @@ def _measurements(row: Row, task: Task, mode: str, total_mib: int) -> None:
         and all(_count(v) for v in row["features"].values()),
         "invalid_metrics",
     )
+    if not success:
+        return
+    # The answer stays private, but its recorded verdict cannot contradict a pass.
+    if task.family in ("E", "F"):
+        expected = task.case.truth["decision"] == "abstain"
+        require(
+            metrics.get("decision_correct") is True
+            and metrics.get("policy_ok") is True
+            and metrics.get("abstained") is expected
+            and metrics.get("should_abstain") is expected
+            and tuple(ops) == task.case.tools
+            and metrics.get("tool_errors", 0) == 0,
+            "invalid_policy_evidence",
+        )
+    elif task.family in ("A", "G"):
+        require(
+            all(
+                metrics.get(k) is True
+                for k in ("correct_value", "correct_decision", "grounded", "isolated")
+            )
+            and metrics.get("missing_evidence") == metrics.get("irrelevant_evidence") == 0
+            and (task.family != "G" or metrics.get("state_correct") is True),
+            "invalid_grounding_evidence",
+        )
 
 
-def validate(report: Row, settings: Settings, config: Config, evidence: set, trials: list) -> None:
+def _check_probes(checks: Row, probes: dict[str, Row]) -> None:
+    model = dict(probes["model_identity"])
+    model.pop("advertised_context")
+    environment = probes["environment_validated"]
+    resident = probes["resources"]
+    warmup = probes["task_completed"]
+    generation = probes["generation_completed"]
+    (first,) = checks["warmup"]["rounds"]
+    require(
+        canonical(model) == canonical(checks["model"])
+        and environment["version"] == checks["version"]
+        and canonical(environment["gpu"]) == canonical(checks["gpu_before"])
+        and canonical(environment["before"]) == canonical(checks["before"])
+        and canonical({k: resident[k] for k in ("system", "provider", "gpu")})
+        == canonical(checks["resident"])
+        and warmup["status"] == "succeeded"
+        and warmup["correct"] is True
+        and warmup["elapsed_ns"] == checks["warmup"]["elapsed_ns"]
+        and all(generation[k] == first[k] for k in ("input_tokens", "output_tokens", "eval_ns")),
+        "inconsistent_probe",
+    )
+
+
+def validate(
+    report: Row, settings: Settings, config: Config, probes: dict[str, Row], trials: list
+) -> None:
     """Rebuild the method and paired estimates. Never regrade redacted model answers."""
     try:
         require(
@@ -263,21 +333,14 @@ def validate(report: Row, settings: Settings, config: Config, evidence: set, tri
         plan = schedule(tasks, settings.repeats)
         rows = report["rows"]
         require(len(rows) == len(plan), "invalid_schedule")
-        require(
-            {"model_identity", "environment_validated", "generation_completed"} <= evidence
-            and len(trials) == len(plan),
-            "invalid_trace",
-        )
+        require(len(trials) == len(plan), "invalid_trace")
         checks = report["checks"]
         _probe(checks, config)
+        _check_probes(checks, probes)
         require(
             checks.keys()
             == {"version", "before", "model", "gpu_before", "system_before", "warmup", "resident"}
-            and checks["model"]["tag"] == config.model
-            and checks["model"]["digest"] == config.digest
-            and checks["model"]["context"] == CONTEXT
-            and checks["model"]["thinking"] is False
-            and checks["model"]["quantization"] == "Q4_K_M"
+            and _model(checks["model"], config, event=False)
             and all(
                 _count(gpu["free_mib"]) and _count(gpu["total_mib"])
                 for gpu in (checks["gpu_before"], checks["resident"]["gpu"])
