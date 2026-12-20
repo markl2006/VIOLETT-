@@ -22,11 +22,8 @@ import { Workstation, useFreshHealth } from './Workstation'
 import { LatestEvaluation } from './LatestEvaluation'
 import { Palette, type Destination } from './Palette'
 import { Dashboard } from './Dashboard'
-import { Compare } from './Compare'
-import { Development } from './Development'
 import { DevelopmentActions, RepositoryDetails, useDevelopmentUpdate } from './DevelopmentActions'
 import { useTestReport } from './TestReport'
-import { Experiments } from './Experiments'
 import { Inspector } from './Inspector'
 import { RunDetails } from './RunDetails'
 import { Modal } from './shared'
@@ -39,13 +36,14 @@ import { RemoteDetails, RemoteResults } from './RemoteResults'
 import { TraceInspector } from './Trace'
 import './remote.css'
 
+const Development = lazy(async () => ({ default: (await import('./Development')).Development }))
+const Comparison = lazy(async () => ({ default: memo((await import('./Compare')).Compare) }))
+const ExperimentAnalysis = lazy(async () => ({ default: memo((await import('./Experiments')).Experiments) }))
 const Landscape = lazy(async () => ({ default: (await import('./Landscape')).Landscape }))
 // An incoming health sample does not change the selected archive.
 const Qualification = memo(Dashboard)
-const ExperimentAnalysis = memo(Experiments)
 const TaskDetail = memo(Inspector)
 const SavedTrace = memo(TraceInspector)
-const Comparison = memo(Compare)
 
 export function App() {
   const [selection, setSelection] = useState<Selection>(example)
@@ -417,16 +415,16 @@ export function App() {
                     />
                   )
                 ))}
-              {view === 'Development' && <Development entries={entries} />}
-              {view === 'Intelligence Landscape' &&
-                (ready ? (
-                  <Suspense
-                    fallback={
-                      <div className="empty" role="status">
-                        Opening Landscape…
-                      </div>
-                    }
-                  >
+              <Suspense
+                fallback={
+                  <div className="empty" role="status">
+                    Opening {view}…
+                  </div>
+                }
+              >
+                {view === 'Development' && <Development entries={entries} />}
+                {view === 'Intelligence Landscape' &&
+                  (ready ? (
                     <Landscape
                       focusSuite={focusSuite}
                       entries={entries}
@@ -437,13 +435,26 @@ export function App() {
                       tests={() => navigate('Tests')}
                       compare={() => navigate('Compare')}
                     />
-                  </Suspense>
-                ) : (
-                  <div className="empty" role="status">
-                    Reading history…
-                  </div>
-                ))}
-              {view === 'Compare' && ready && <Comparison entries={entries} />}
+                  ) : (
+                    <div className="empty" role="status">
+                      Reading history…
+                    </div>
+                  ))}
+                {view === 'Compare' && ready && <Comparison entries={entries} />}
+                {view === 'Experiments' &&
+                  (report ? (
+                    <ExperimentAnalysis key={id} report={report} inspect={inspect} events={remote?.events} />
+                  ) : (
+                    <div className="empty">
+                      <ChartNoAxesCombined />
+                      <h2>Compare cognitive configurations</h2>
+                      <p>Open a qualification report in History or run a seven-configuration test.</p>
+                      <button className="secondary" onClick={() => navigate('History')}>
+                        Open History
+                      </button>
+                    </div>
+                  ))}
+              </Suspense>
               {view === 'Tests' && (
                 <Tests
                   focusSuite={focusSuite}
@@ -504,19 +515,6 @@ export function App() {
                   )}
                 </div>
               )}
-              {view === 'Experiments' &&
-                (report ? (
-                  <ExperimentAnalysis key={id} report={report} inspect={inspect} events={remote?.events} />
-                ) : (
-                  <div className="empty">
-                    <ChartNoAxesCombined />
-                    <h2>Compare cognitive configurations</h2>
-                    <p>Open a qualification report in History or run a seven-configuration test.</p>
-                    <button className="secondary" onClick={() => navigate('History')}>
-                      Open History
-                    </button>
-                  </div>
-                ))}
               {view === 'History' && history(false)}
             </KeepState>
           )}

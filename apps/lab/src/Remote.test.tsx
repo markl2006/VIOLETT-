@@ -316,7 +316,7 @@ it('keeps archived qualification traces attached to the exact task and trial', a
   click('Full event log')
   expect(screen.getByText('Execution order')).toBeTruthy()
   click('Experiments')
-  expect(screen.getByText('Measured efficiency')).toBeTruthy()
+  expect(await screen.findByText('Measured efficiency')).toBeTruthy()
 })
 
 it('uses all attempts for per-pass costs and withholds missing usage and unsupported tails', () => {

@@ -44,7 +44,7 @@ it('opens disconnected, loads only on demand and pins inert PR text and CI to th
   localStorage.setItem(modeKey, 'advanced')
   render(<App />)
   click('Development')
-  expect(screen.getByText('GitHub disconnected')).toBeTruthy()
+  expect(await screen.findByText('GitHub disconnected')).toBeTruthy()
   expect(read).not.toHaveBeenCalled()
   click('Load from GitHub')
   expect((await screen.findByText('<img src=x>')).tagName).toBe('BDI')
