@@ -15,6 +15,17 @@ bearer can also request this operation directly. Keep Tailscale Serve
 private, restrict access to the paired device, and stop the manager when
 unused. The manual Agent leaves these routes disabled.
 
+The native client chooses the fixed repository and main SHA. Each host
+checks a clean checkout and the compatibility contract before executing
+project or dependency installers. Git redirects and inherited signing,
+proxy and Python overrides are excluded from the managed build commands.
+Local receipts detect unexpected replacement or interrupted writes. An
+attacker with write access to the same account could change both a file
+and its receipt. Locked dependencies still execute third-party scripts.
+Review changes to lockfiles, build scripts and controllers as executable
+code. Trust in GitHub, HTTPS, local developer tools and their caches remains
+necessary. Avoid sharing this account with production workloads.
+
 ## Local report reader
 
 The macOS account owner controls Lab and chooses a qualification JSON in a native

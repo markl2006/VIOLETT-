@@ -1,6 +1,6 @@
 import type { Benchmark, Observation, Remote } from '../agent'
 import type { Checks, Snapshot } from '../report'
-import { runtimeFinding } from '../comparison'
+import { placement, runtimeFinding, stableSamples } from '../comparison'
 import { median, percentile } from '../report'
 
 export const arms = { bare: 'Bare Qwen', full: 'VIOLETT · Full' }
@@ -89,8 +89,15 @@ export function archived(remote: Remote | undefined, suite: Benchmark) {
     remote?.run.status !== 'succeeded' ||
     remote.run.settings.suite !== suite ||
     remote.run.commit !== r.manifest.commit ||
-    !r.checks?.model ||
-    !r.rows?.length
+    remote.run.settings.seed !== r.seed ||
+    remote.run.settings.repeats !== r.repeats ||
+    remote.run.settings.context !== r.manifest.context ||
+    remote.run.settings.model !== r.checks?.model?.tag ||
+    !r.checks.model?.digest ||
+    r.checks.model.context !== r.manifest.context ||
+    r.checks.model.thinking !== r.manifest.thinking ||
+    !r.rows?.length ||
+    !stableSamples(r.checks, r.rows)
   )
     return
   return r
@@ -146,7 +153,7 @@ export function summarize(rows: Trial[], metric: Metric, events: Observation[] =
   const tokens = sum(rows.map(workload))
   const elapsed = sum(rows.map((r) => r.elapsed_ns))
   const success = rows.filter((r) => r.status === 'succeeded')
-  const times = success.map((r) => r.elapsed_ns)
+  const times = success.map((r) => r.elapsed_ns).filter(known)
   const finishes = new Map(
     events
       .filter((e) => e.kind === 'task_completed' && e.data.scored === true)
@@ -189,7 +196,9 @@ export function summarize(rows: Trial[], metric: Metric, events: Observation[] =
     'Outside adapter': outside,
   }
   const repairs = rows.map((r) => finishes.get(key(r))?.repair_tokens)
-  const decode = sum(calls.map((c) => (c.completed ? c.eval_ns : null)))
+  // One missing denominator invalidates the pooled rate, even if other
+  // calls supply a nonzero duration.
+  const decode = sum(calls.map((c) => (c.completed && c.eval_ns ? c.eval_ns : null)))
   return {
     ...scores,
     rows,
@@ -259,6 +268,8 @@ export function gaps(a: Report, b: Report) {
     !m.template_sha256 ||
     m.digest !== n.digest ||
     m.tag !== n.tag ||
+    m.context !== n.context ||
+    m.thinking !== n.thinking ||
     m.parameters_sha256 !== n.parameters_sha256 ||
     m.template_sha256 !== n.template_sha256 ||
     m.quantization !== n.quantization
@@ -270,6 +281,12 @@ export function gaps(a: Report, b: Report) {
     g.name !== h.name ||
     g.driver !== h.driver ||
     g.total_mib !== h.total_mib ||
+    !stableSamples(a.checks, a.rows) ||
+    !stableSamples(b.checks, b.rows) ||
+    !a.checks.before || !b.checks.before ||
+    placement(a.checks.before) !== placement(b.checks.before) ||
+    placement(a.checks.resident!.provider) !== placement(b.checks.resident!.provider) ||
+    a.checks.system_before?.total_bytes !== b.checks.system_before?.total_bytes ||
     !a.checks.version ||
     a.checks.version !== b.checks.version ||
     a.platform !== b.platform

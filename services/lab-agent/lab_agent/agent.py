@@ -158,20 +158,33 @@ class Agent:
 
     def _qualified(self) -> bool:
         """Only the owner's latest diagnostic attests this specific approval."""
+        # Select the newest diagnostic even if its first event is missing. An
+        # inner join would silently grant credit for an older successful run.
         for metadata, first in self.db.execute(
-            """SELECT metadata, payload FROM runs JOIN events ON events.run = runs.id
-               WHERE runs.owner=? AND events.seq=1 ORDER BY runs.rowid DESC""",
+            """SELECT metadata, payload FROM runs
+               LEFT JOIN events ON events.run = runs.id AND events.seq=1
+               WHERE runs.owner=? ORDER BY runs.rowid DESC""",
             (self.owner,),
         ):
             run = json.loads(metadata)
             if run["settings"]["suite"] == "diagnostic":
-                return (
-                    run["status"] == "succeeded"
-                    and run["commit"] == self.config.commit
-                    and run["settings"]["model"] == self.config.model
-                    and run["settings"]["context"] == CONTEXT
-                    and json.loads(first)["data"]["digest"] == self.config.digest
-                )
+                if first is None:
+                    return False
+                try:
+                    started = json.loads(first)
+                    identity = started["data"]
+                    return (
+                        started["kind"] == "run_started"
+                        and identity["commit"] == self.config.commit
+                        and identity["suite"] == "diagnostic"
+                        and identity["digest"] == self.config.digest
+                        and run["status"] == "succeeded"
+                        and run["commit"] == self.config.commit
+                        and run["settings"]["model"] == self.config.model
+                        and run["settings"]["context"] == CONTEXT
+                    )
+                except (KeyError, TypeError, ValueError):
+                    return False
         return False
 
     def _run(self, name: str) -> Run:
@@ -257,11 +270,26 @@ class Agent:
                     pass
 
     def start(self, body: Row) -> Run:
-        require(body.keys() == {"id", "settings"} and hex_id(body["id"], 32))
+        require(body.keys() in ({"id", "settings"}, {"id", "settings", "expected"}))
+        require(hex_id(body["id"], 32))
         name = body["id"]
         settings = Settings.parse(body["settings"], self.config)
         with self.lock:
             require(not self.closing, "shutting_down", 503)
+            expected = body.get("expected")
+            if "expected" in body:
+                require(
+                    type(expected) is dict
+                    and expected.keys() == {"commit", "digest"}
+                    and hex_id(expected["commit"], 40)
+                    and hex_id(expected["digest"], 64)
+                )
+                require(
+                    expected["commit"] == self.config.commit
+                    and expected["digest"] == self.config.digest,
+                    "revision_mismatch",
+                    409,
+                )
             prior = self.db.execute(
                 "SELECT metadata,owner FROM runs WHERE id=?", (name,)
             ).fetchone()
@@ -272,6 +300,17 @@ class Agent:
                     "request_conflict",
                     409,
                 )
+                if expected:
+                    first = self.db.execute(
+                        "SELECT payload FROM events WHERE run=? AND seq=1", (name,)
+                    ).fetchone()
+                    require(
+                        existing["commit"] == expected["commit"]
+                        and first is not None
+                        and json.loads(first[0])["data"]["digest"] == expected["digest"],
+                        "revision_mismatch",
+                        409,
+                    )
                 return existing
             latest = self._latest()
             require(not latest or latest["status"] not in ACTIVE, "busy", 409)
@@ -290,7 +329,10 @@ class Agent:
                     {
                         "suite": settings.suite,
                         "commit": self.config.commit,
-                        "digest": self.config.digest if settings.suite != "compatibility" else None,
+                        # Older compatibility readers require a null digest.
+                        "digest": self.config.digest
+                        if expected or settings.suite != "compatibility"
+                        else None,
                     },
                 )
             self.stop = threading.Event()

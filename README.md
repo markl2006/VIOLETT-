@@ -16,12 +16,25 @@ and Tailscale mapping. Follow the [Mac rebuild](docs/lab/setup-macos.md#existing
 and [paired Windows setup](docs/lab/setup-windows.md#existing-pairings)
 instructions for manual builds.
 
-For **Update Everything**, set up the [Windows development manager](docs/lab/development-windows.md)
-and then the [Mac helper](docs/lab/development-macos.md) once. Review the
-exact GitHub `main` commit on the dashboard before approving a build of both
-development copies. Production PRIME stays separate. **[Run Tests & Report](docs/lab/test-report.md)**
-uses the paired Agent and saves the evidence in History. It also works with
-the manual Agent.
+### Two-button development setup
+
+After merge, use the same reviewed GitHub `main` SHA for both hosts. With
+an existing pairing, install the [Windows manager](docs/lab/development-windows.md)
+first and then the [Mac helper](docs/lab/development-macos.md). Keep existing
+accounts and data. Use **maintain** on a host that already has the PR #21
+development controller. A first-time pairing uses the
+[manual Agent](docs/lab/setup-windows.md) before manager setup.
+
+- **[Update Everything](docs/lab/architecture.md#development-dashboard)** builds
+  only the dedicated development copies after native confirmation. Windows
+  activates first. [Recovery](docs/lab/architecture.md#deployment-recovery)
+  covers interrupted restarts and mismatched revisions.
+- **[Run Tests & Report](docs/lab/test-report.md)** saves six stages of
+  Windows evidence to History. Manual Agents can also run tests.
+
+Use the [physical acceptance checklist](docs/lab/testing.md#two-button-acceptance)
+before relying on this pair. See the [module map](docs/lab/architecture.md#module-map)
+and [trust boundaries](docs/lab/security.md#opt-in-development-builds).
 
 **Intelligence Landscape** (⌘9) adds matched public IFEval and MMLU-Pro smoke
 presets, category and version comparisons, per-call efficiency, and separate

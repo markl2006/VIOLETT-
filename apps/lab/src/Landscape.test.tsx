@@ -202,7 +202,7 @@ it('launches the approved preset from Benchmarks, drains the restricted trace an
   click('View results')
   await screen.findByText('Matched smoke run')
   click('History')
-  click(/MMLU-Pro · live · 8 tasks/)
+  click(/MMLU-Pro smoke · live · 8 tasks/)
   expect(await screen.findByRole('heading', { name: title })).toBeTruthy()
   expect(document.querySelector('img[onerror]')).toBeNull()
   click('Open in Intelligence Landscape')

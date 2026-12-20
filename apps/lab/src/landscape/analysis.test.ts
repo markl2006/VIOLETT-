@@ -95,6 +95,24 @@ it('retains partial counters and real zero usage, without imputing visible time 
   expect(a.timings.find((v) => v.name === 'First text token')?.n).toBe(1)
   expect(a.samples.length).toBe(2)
 })
+it('pools decode durations, samples both GPU boundaries and times only successful turns', () => {
+  const a = trial(), b = trial(), failed = trial()
+  a.elapsed_ns = 10
+  b.elapsed_ns = 40
+  failed.elapsed_ns = 200
+  failed.status = 'failed'
+  failed.before.gpu.free_mib = 1000
+  a.after.gpu.utilization_pct = null
+  b.before.gpu.utilization_pct = 0
+  b.calls[0].eval_ns = 400_000_000
+  const result = summarize([a, b, failed], 'strict')
+  expect(result.p50).toBe(25)
+  expect(result.vram).toBe(failed.before.gpu.total_mib - 1000)
+  expect(result.utilization).toEqual([17, 0, 17, 17, 17])
+  expect(result.decodeRate).toBe(50)
+  a.calls[0].eval_ns = 0
+  expect(summarize([a, b], 'strict').decodeRate).toBeNull()
+})
 it('applies the same per-task threshold without dropping over-budget failures', () => {
   const t = trial(),
     bad = trial()
@@ -125,6 +143,10 @@ it('gates verdicts on complete method, weights, prompt and runtime fingerprints'
     (r: Report) => (r.manifest.adapter.prompt_sha256 = '2'.repeat(64)),
     (r: Report) => (r.checks.model!.digest = '3'.repeat(64)),
     (r: Report) => (r.checks.gpu_before!.driver = 'changed'),
+    (r: Report) => (r.checks.before = r.checks.resident!.provider),
+    (r: Report) => (r.checks.model!.thinking = true),
+    (r: Report) => (r.rows[0].before.provider.placement = 'cpu'),
+    (r: Report) => (r.rows[1].after.provider.context_length = 4096),
     (r: Report) => (r.scope = 'live'),
     (r: Report) => r.rows.reverse(),
     (r: Report) => (r.manifest.seconds = 120),

@@ -10,10 +10,12 @@ import {
   scoreLabels,
   tokens,
   type Arm,
+  type Checks,
   type Placement,
   type Report,
   type Row,
   type ScoreKey,
+  type Snapshot,
   type Task,
 } from './report'
 
@@ -62,14 +64,14 @@ export function knownPrompts(r: Report) {
   return r.prompts_sha256 === (r.suite === 'heldout' ? heldoutPromptHash : baselinePromptHash)
 }
 
-function placement(p: Placement | { residency: 'cold' }) {
+export function placement(p: Placement | { residency: 'cold' }) {
   return p.residency === 'cold'
     ? 'cold'
     : [p.residency, p.placement, p.context_length, p.size, p.size_vram].join('/')
 }
 
 // Exclude utilization and free memory from the controls. Those are measurements.
-export function stableEnvironment({ checks: c, rows, interruption, repeats }: Report) {
+export function stableSamples(c: Checks, rows: { before: Snapshot; after: Snapshot }[]) {
   const resident = c.resident
   if (!resident || !c.gpu_before || !c.system_before || !c.model) return false
   const { name, driver, total_mib } = c.gpu_before
@@ -77,10 +79,8 @@ export function stableEnvironment({ checks: c, rows, interruption, repeats }: Re
   const loaded = placement(resident.provider)
   return (
     !!c.warmup?.rounds.length &&
-    interruption.length === repeats &&
-    interruption.every((p) => p.cancelled && p.idle.rounds.length && p.foreground.rounds.length) &&
     resident.provider.context_length === c.model.context &&
-    [resident, ...[...rows, ...interruption].flatMap((r) => [r.before, r.after])].every(
+    [resident, ...rows.flatMap((r) => [r.before, r.after])].every(
       ({ gpu, system, provider }) =>
         gpu.name === name &&
         gpu.driver === driver &&
@@ -88,6 +88,14 @@ export function stableEnvironment({ checks: c, rows, interruption, repeats }: Re
         system.total_bytes === ram &&
         placement(provider) === loaded,
     )
+  )
+}
+
+export function stableEnvironment({ checks, rows, interruption, repeats }: Report) {
+  return (
+    interruption.length === repeats &&
+    interruption.every((p) => p.cancelled && p.idle.rounds.length && p.foreground.rounds.length) &&
+    stableSamples(checks, [...rows, ...interruption])
   )
 }
 

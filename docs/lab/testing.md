@@ -1,5 +1,42 @@
 # Testing VIOLETT Lab
 
+## Two-button acceptance
+
+Use the following checks on the real machines after merge. Record the
+reviewed main SHA and any failure details privately. Keep credentials,
+device names and personal information out of shared reports.
+
+- [ ] Sync pending jobs and back up the stopped Windows journal and Mac
+  archive including SQLite sidecars. Keep the original apps, pairing,
+  Keychain entry, approved model and private Serve mapping.
+- [ ] Complete [Windows setup](development-windows.md) followed by
+  [Mac setup](development-macos.md) at the same SHA. For an existing PR #21
+  controller use that guide's maintenance path. Start one manager and one
+  dedicated Mac app. Reopen an old experiment and verify its ID and notes.
+- [ ] Match both dashboard commits and check the model tag and digest in **Tests**. Confirm GPU,
+  driver, placement and context with the PC. Cancel the native update prompt
+  once and verify that both running revisions stay unchanged.
+- [ ] Approve a matching SHA with **Update Everything**. Confirm **SUCCESS**
+  and both full SHAs. When a later reviewed main is available, repeat and
+  confirm Windows activation, automatic Mac relaunch, unchanged pairing,
+  previous History and the same deployment ID at verification.
+- [ ] Run **[Run Tests & Report](test-report.md)** with Ollama reserved.
+  Check the six History stages, diagnostic evidence, 49 and 63 turns and
+  four public questions per arm in each smoke preset. Inspect missing data
+  and failures individually. Reopen after restarting Lab and confirm that
+  the same IDs, timestamps, provenance and notes remain available.
+- [ ] Cancel a separate report while compatibility is running. Confirm no
+  downstream submission, check the terminal status and retain the partial
+  evidence. Test a temporary disconnect during a separate job. Reconnect
+  and confirm a single Windows run ID and a single saved record.
+- [ ] If a host fails during real use, follow [deployment recovery](architecture.md#deployment-recovery).
+  Use disposable installations for deliberate fault injection. Never interrupt
+  a live installation to simulate loss of power.
+
+The original [hardware acceptance checks](#real-mac-and-rtx-5080-acceptance)
+remain useful for detailed inspection. A hosted runner cannot attest to
+the physical pair or its benchmark performance.
+
 ## Automated checks
 
 Use a reviewed checkout and the [Mac build prerequisites](setup-macos.md#build-from-source),

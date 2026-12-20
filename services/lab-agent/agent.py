@@ -15,11 +15,29 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from lab_agent import Agent, Config, Server
-from lab_agent.contracts import MODELS, Fault, decode, encode, require
+from lab_agent.contracts import MODELS, Fault, Row, decode, encode, require
 from lab_agent.supervisor import ROOT, verify_checkout
 
 
-def serve(agent: Agent, pair: bool, listener: socket.socket | None = None) -> None:
+def require_paired_profile(root: Path) -> None:
+    # Managed startup never initializes an empty journal under a different account.
+    for name in (
+        "approval.json",
+        "journal.sqlite3",
+        "lock",
+        "journal.sqlite3-wal",
+        "journal.sqlite3-shm",
+        "journal.sqlite3-journal",
+    ):
+        path = root / name
+        require(not path.is_symlink() and path.resolve() == path, "redirected_agent_profile")
+        if name in ("approval.json", "journal.sqlite3"):
+            require(path.is_file(), "use_existing_paired_profile")
+
+
+def serve(
+    agent: Agent, pair: bool, listener: socket.socket | None = None, boot: Row | None = None
+) -> None:
     sys.path[1:1] = [str(ROOT / "src"), str(ROOT)]
     from lab_agent.probes import monitor
 
@@ -33,10 +51,10 @@ def serve(agent: Agent, pair: bool, listener: socket.socket | None = None) -> No
         samples = threading.Thread(target=asyncio.run, args=(monitor(agent, stop),), daemon=True)
         samples.start()
         try:
-            if listener is not None:
+            if boot is not None:
                 from lab_agent.development import managed_loop
 
-                managed_loop(server)
+                managed_loop(server, boot)
             else:
                 print("Serving Lab v1 on 127.0.0.1:48731. Press Ctrl+C to stop.", flush=True)
                 server.serve_forever()
@@ -53,7 +71,7 @@ def main() -> None:
     configure.add_argument("--digest", required=True, help="Independently approved SHA-256")
     configure.add_argument("--model", choices=MODELS, default=MODELS[0])
     commands.add_parser("serve", allow_abbrev=False).add_argument("--pair", action="store_true")
-    commands.add_parser("managed", allow_abbrev=False)
+    commands.add_parser("managed", allow_abbrev=False).add_argument("--probe", action="store_true")
     commands.add_parser("revoke")
     args = parser.parse_args()
     require(
@@ -66,8 +84,37 @@ def main() -> None:
     require(not ctypes.windll.shell32.IsUserAnAdmin(), "use_standard_user")
     import msvcrt
 
+    listener = boot = None
+    if args.action == "managed":
+        from lab_agent.development import AGENT, PROTOCOL, check_versions, managed_loop
+
+        require(not sys.stdin.isatty(), "use_development_manager")
+        # A Windows venv launcher's PID may differ from that of the interpreter.
+        print(encode({"pid": os.getpid(), "protocol": PROTOCOL, "agent": AGENT}), flush=True)
+        boot = decode(sys.stdin.buffer.readline(4096))
+        check_versions(boot)
+        listener = socket.fromshare(bytes.fromhex(boot["listener"]))
+        if args.probe:
+            # A maintenance check cannot open the user's approval, pairing or journal.
+            config = Config(boot["commit"], "0" * 64)
+            verify_checkout(config)
+            sys.path[1:1] = [str(ROOT / "src"), str(ROOT)]
+            from lab_agent.probes import monitor  # noqa: F401 - check imports without sampling
+
+            probe = Agent(":memory:", config)
+            try:
+                probe.pair({"code": probe.begin_pair()})
+                with Server(probe, listener.getsockname()[1], listener=listener) as server:
+                    managed_loop(server, boot)
+            finally:
+                probe.close()
+            return
+
     root = Path(os.environ["LOCALAPPDATA"]) / "VIOLETT" / "LabAgent"
-    root.mkdir(parents=True, exist_ok=True)
+    if boot is not None:
+        require_paired_profile(root)
+    else:
+        root.mkdir(parents=True, exist_ok=True)
     with (root / "lock").open("a+b") as lock:
         lock.seek(0)
         try:
@@ -86,14 +133,8 @@ def main() -> None:
             return
         require(path.exists(), "configure_first")
         config = Config(**decode(path.read_bytes()))
-        listener = None
-        if args.action == "managed":
-            # Python's Windows venv launcher can have a different PID than this interpreter.
-            require(not sys.stdin.isatty(), "use_development_manager")
-            print(encode({"pid": os.getpid()}), flush=True)
-            boot = decode(sys.stdin.buffer.readline(4096))
+        if boot is not None:
             config = replace(config, commit=boot["commit"])
-            listener = socket.fromshare(bytes.fromhex(boot["listener"]))
         if args.action in ("serve", "managed"):
             verify_checkout(config)
         agent = Agent(root / "journal.sqlite3", config)
@@ -102,7 +143,7 @@ def main() -> None:
                 agent.revoke()
                 print("Pairing revoked. A new pairing cannot access previous runs.")
             else:
-                serve(agent, args.action == "serve" and args.pair, listener)
+                serve(agent, args.action == "serve" and args.pair, listener, boot)
         finally:
             agent.close()
 

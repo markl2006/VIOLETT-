@@ -21,7 +21,7 @@ export const stages = [
 type Measurement = {
   arm: string
   passes: string
-  failed: number
+  failed: number | null
   latency: number | null
   decode: number | null
   gpu: number | null
@@ -34,6 +34,7 @@ type Summary = {
   provenance?: string
   comparison?: string
   priorId?: string
+  priorCommit?: string
 }
 const ratio = (hits: number, count: number) => count ? hits + ' / ' + count : '—'
 
@@ -71,7 +72,7 @@ function qualification(report: Report): Measurement[] {
     return {
       arm: arms[arm],
       passes: ratio(passed, graded),
-      failed: rows.length - good.length,
+      failed: rows.length ? rows.length - good.length : null,
       latency: median(good.map((r) => r.elapsed_ns)),
       decode: median(good.map((r) => r.decode_tokens_per_second)),
       gpu: median(gpu.map((g) => g.utilization_pct)),
@@ -82,6 +83,7 @@ function qualification(report: Report): Measurement[] {
 
 function verdicts(warnings: string[], results: { verdict: string }[]) {
   if (warnings.length) return 'Inconclusive · ' + warnings.join(' ')
+  if (!results.length) return 'Inconclusive · No matched observations.'
   return ['regressed', 'improved', 'unchanged', 'inconclusive']
     .map((v) => results.filter((row) => row.verdict === v).length + ' ' + v)
     .join(' · ')
@@ -108,7 +110,7 @@ export function summarizeRun(selection: Selection, prior?: Selection): Summary {
     const gpu = object(checks.gpu_before)
     const tools = object(raw.tool_diagnostics)
     return { detail: [
-      raw.ok === true ? 'Passed' : 'Unqualified', failure, text(gpu.name),
+      run.status === 'succeeded' && raw.ok === true ? 'Passed' : 'Unqualified', failure, text(gpu.name),
       gpu.driver && 'Driver ' + text(gpu.driver), checks.version && 'Ollama ' + text(checks.version),
       Array.isArray(tools.steps) && tools.steps.length + ' tool steps', text(tools.failure_category),
     ].filter(Boolean).join(' · ') }
@@ -128,7 +130,7 @@ export function summarizeRun(selection: Selection, prior?: Selection): Summary {
       measurements: modes.map((arm) => {
         const a = summarize(r.rows.filter((row) => row.arm === arm), metric, remote.events)
         return {
-          arm: arms[arm], passes: ratio(a.hits, a.n), failed: a.rows.length - a.success,
+          arm: arms[arm], passes: ratio(a.hits, a.n), failed: a.rows.length ? a.rows.length - a.success : null,
           latency: a.p50, decode: a.decodeRate, gpu: median(a.utilization), vram: a.vram,
         }
       }),
@@ -137,9 +139,15 @@ export function summarizeRun(selection: Selection, prior?: Selection): Summary {
         'Prompts ' + adapter.prompt_sha256, 'Scorer ' + adapter.scorer_sha256].join(' · '),
       comparison: delta && verdicts(delta.warnings, delta.rows),
       priorId: before && prior?.id,
+      priorCommit: before?.manifest.commit,
     }
   }
-  if (!report || report.scope !== 'live') return { detail: 'No validated live qualification.' }
+  if (!report || report.scope !== 'live' || !report.complete || !report.rows.length ||
+      report.suite !== run.settings.configuration || report.seed !== run.settings.seed ||
+      report.repeats !== run.settings.repeats || report.checks.model?.tag !== run.settings.model ||
+      report.checks.model.context !== run.settings.context) {
+    return { detail: 'No validated live qualification.' }
+  }
   const old = prior?.report
   const delta = old && prior?.remote && old.scope === 'live' ? compare(old, report) : null
   const outcomes = report.rows.map(outcome)
@@ -156,21 +164,41 @@ export function summarizeRun(selection: Selection, prior?: Selection): Summary {
     measurements: qualification(report),
     provenance: ['Prompts ' + report.prompts_sha256, 'Context ' + fmt(report.checks.model?.context),
       'Seed ' + report.seed, 'Repeats ' + report.repeats].join(' · '),
-    comparison: delta ? verdicts(delta.warnings, delta.tasks) : undefined,
+    comparison: delta ? verdicts([...delta.warnings, ...delta.notes], delta.tasks) : undefined,
     priorId: delta ? prior?.id : undefined,
+    priorCommit: delta ? prior?.remote?.run.commit : undefined,
   }
+}
+
+// Native validation covers the artifact. Also bind the History row used for
+// grouping and choosing a prior run to that same artifact and Windows job.
+function matchesEntry(item: Entry, selection: Selection) {
+  const remote = selection.remote
+  if (!remote || selection.id !== item.id) return false
+  const { id, settings, commit } = remote.run
+  const offline = settings.suite === 'compatibility'
+  const suite = settings.suite === 'qualification' ? settings.configuration : settings.suite
+  const digest = remote.events[0]?.data.digest
+  return item.remoteId === id && item.commit === commit && item.suite === suite &&
+    item.scope === (offline ? 'offline' : 'live') && item.repeats === settings.repeats &&
+    (offline && !digest ? !item.digest && !item.model
+      : !!digest && item.digest === digest && item.model === settings.model)
 }
 
 // Only compare earlier native experiments. Load at most two archives per stage
 // and discard the traces after projecting the measurements and verdicts.
 async function readSummary(entries: Entry[], item: Entry): Promise<Summary> {
   const current = await library.load(item.id)
-  const prior = item.digest && item.status === 'completed' && entries.slice(entries.indexOf(item) + 1)
-    .find((e) => e.remoteId && e.scope === 'live' && e.suite === item.suite && e.status === 'completed' &&
+  if (!matchesEntry(item, current)) return { detail: 'History and run provenance disagree. Scores withheld.' }
+  const prior = item.complete && item.digest && item.status === 'completed' && entries.slice(entries.indexOf(item) + 1)
+    .find((e) => e.remoteId && e.remoteId !== item.remoteId && e.scope === 'live' &&
+      e.complete && e.suite === item.suite && e.status === 'completed' &&
       e.digest === item.digest && e.model === item.model && e.repeats === item.repeats)
   const before = prior ? await library.load(prior.id).catch(() => undefined) : undefined
-  const result = summarizeRun(current, before)
-  if (prior && !before) result.comparison = 'Earlier evidence unavailable.'
+  const verified = prior && before && matchesEntry(prior, before)
+  const result = summarizeRun(current, verified ? before : undefined)
+  if (item.suite === 'compatibility' && !item.digest) result.detail += ' · Older Agent, no offline model record.'
+  if (prior && !result.priorId) result.comparison = 'Inconclusive · Earlier evidence unavailable or inconsistent.'
   return result
 }
 
@@ -187,7 +215,7 @@ function Measurements({ data }: { data: Measurement[] }) {
         <tbody>
           {data.map((m) => (
             <tr key={m.arm}>
-              <th>{m.arm}</th><td>{m.passes}</td><td>{m.failed}</td><td>{duration(m.latency)}</td>
+              <th>{m.arm}</th><td>{m.passes}</td><td>{fmt(m.failed)}</td><td>{duration(m.latency)}</td>
               <td>{fmt(m.decode)}</td><td>{m.gpu == null ? '—' : fmt(m.gpu) + '%'}</td><td>{fmt(m.vram)}</td>
             </tr>
           ))}
@@ -202,10 +230,17 @@ export function ReportSummary({ group, entries, open }: {
   entries: Entry[]
   open: (id: string) => void
 }) {
-  const [results, setResults] = useState<Record<string, Summary>>({})
+  const [loaded, setLoaded] = useState<{ entries: Entry[]; group: string; results: Record<string, Summary> }>()
+  const results = loaded?.group === group && loaded.entries === entries ? loaded.results : {}
   const members = entries.filter((e) => e.batch === group)
   const model = members.find((e) => e.digest && e.model)
+  const conflict = members.some((e) => {
+    if (!e.commit || e.commit !== members[0].commit) return true
+    if (e.suite === 'compatibility' && !e.digest && !e.model) return false
+    return !model || e.digest !== model.digest || e.model !== model.model
+  }) || new Set(members.map((e) => e.suite)).size !== members.length
   useEffect(() => {
+    if (conflict) return
     let stale = false
     async function load() {
       const summary: Record<string, Summary> = {}
@@ -217,13 +252,14 @@ export function ReportSummary({ group, entries, open }: {
           summary[member.id] = { detail: 'Cannot read this archive. No scores available.' }
         }
       }
-      if (!stale) setResults(summary)
+      if (!stale) setLoaded({ entries, group, results: summary })
     }
     void load()
     return () => { stale = true }
-  }, [entries, group])
+  }, [entries, group, conflict])
 
   if (!members.length) return <p>Check History for the individual archived runs.</p>
+  if (conflict) return <p className="warn">Conflicting report provenance. Open individual runs in History.</p>
   return (
     <div className="report-summary">
       <details>
@@ -252,8 +288,8 @@ export function ReportSummary({ group, entries, open }: {
                 <Measurements data={r.measurements} />
                 <small>
                   {r.priorId && (
-                    <button className="link" onClick={() => open(r.priorId!)}>
-                      Prior run {r.priorId.slice(0, 8)}
+                    <button className="link" title={r.priorCommit} onClick={() => open(r.priorId!)}>
+                      Prior run {r.priorId.slice(0, 8)} · Git {r.priorCommit?.slice(0, 10)}
                     </button>
                   )} {r.comparison ?? 'No matching earlier run for regression checks.'}
                 </small>

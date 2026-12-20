@@ -7,6 +7,10 @@
 .dev-feedback { flex-basis: 100%; display: flex; align-items: center; gap: 9px; border-top: 1px solid var(--edge); padding-top: 12px; font-size: 12px; overflow-wrap: anywhere; user-select: text; }
 .dev-feedback svg { flex: none; }
 .dev-feedback button { margin-left: auto; }
+.dev-evidence { min-width: 0; }
+.dev-evidence details, .dev-evidence .link { margin-top: 8px; }
+.dev-evidence summary { cursor: pointer; }
+.dev-evidence code { display: block; margin-top: 4px; white-space: normal; color: var(--muted); }
 @media (prefers-reduced-motion: no-preference) {
   .dev-spin { animation: dev-rotate 1.4s linear infinite; }
   @keyframes dev-rotate { to { transform: rotate(360deg); } }

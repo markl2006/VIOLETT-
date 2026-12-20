@@ -12,6 +12,7 @@ on:
       - 'docs/lab/development-windows.md'
       - 'docs/lab/development-macos.md'
       - 'scripts/lab_mac_helper.py'
+      - 'lab-development.json'
       - 'docs/lab/testing.md'
       - 'scripts/windows_tests.py'
       - 'uv.lock'
@@ -87,5 +88,6 @@ jobs:
           npm run typecheck
           npm test
           cargo fmt --manifest-path src-tauri/Cargo.toml --check
+          cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
           cargo test --manifest-path src-tauri/Cargo.toml --locked -- --include-ignored
           npm run tauri -- build --debug --bundles app --no-sign -- --locked

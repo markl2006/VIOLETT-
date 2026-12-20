@@ -11,10 +11,11 @@ export function RemoteDetails({ remote, close }: { remote: Remote; close: () => 
         items={[
           ['Run ID', <code>{run.id}</code>],
           ['Agent-verified commit', <code>{run.commit}</code>],
+          ['Approved model digest', <code>{text(remote.events[0]?.data.digest) || '—'}</code>],
           ['Started (UTC)', run.utc],
           ['Status', run.status],
           ['Events saved', remote.events.length],
-          ['Suite', suites[run.settings.suite]],
+          ['Suite', suites[run.settings.suite] + (standardized(run.settings.suite) ? ' smoke' : '')],
         ]}
       />
       {run.settings.suite !== 'compatibility' && <RecordView data={run.settings} />}
@@ -70,7 +71,7 @@ export function RemoteResults({
       <div className="subtitle">
         <span>
           <Monitor />
-          Windows · {suites[suite]}
+          Windows · {suites[suite]}{standardized(suite) ? ' smoke' : ''}
         </span>
         <span>
           <CalendarDays />
@@ -138,7 +139,7 @@ export function RemoteResults({
               ['GPU', text(gpu.name) || null],
               ['Driver', text(gpu.driver) || null],
               ['Context requested', fmt(number(model.context))],
-              ['Diagnostic qualification', report.ok === true ? 'Passed' : 'Unqualified'],
+              ['Diagnostic qualification', run.status === 'succeeded' && report.ok === true ? 'Passed' : 'Unqualified'],
               ['Initial residency', text(object(checks.before).residency) || null],
             ]}
           />

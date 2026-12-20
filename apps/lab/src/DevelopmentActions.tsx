@@ -6,7 +6,21 @@ import { running } from './agent'
 import { TestReport, ReportProgress, type useTestReport } from './TestReport'
 import './development-actions.css'
 
-type Outcome = { status: 'success' | 'failure' | 'cancelled' | 'restarting'; message: string }
+type Attempt = {
+  id: string
+  previous_mac: string
+  previous_windows: string
+  target: string
+  model: string
+  digest: string
+  phase: 'preparing' | 'windows' | 'mac' | 'verified'
+}
+type Outcome = {
+  status: 'success' | 'failure' | 'cancelled' | 'restarting' | 'partial' | 'unverified'
+  message: string
+  attempt?: Attempt | null
+  windows?: string | null
+}
 type Startup = { managed: boolean; commit: string; outcome: Outcome | null }
 
 function failure(error: unknown): Outcome {
@@ -21,6 +35,7 @@ export function useDevelopmentUpdate(ready: boolean) {
   const [mac, setMac] = useState<Startup | null>(null)
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const [step, setStep] = useState('')
+  const [check, setCheck] = useState(0)
   const locked = useRef(false)
 
   useEffect(() => {
@@ -43,7 +58,7 @@ export function useDevelopmentUpdate(ready: boolean) {
         }
       })
     return () => { closed = true }
-  }, [ready])
+  }, [ready, check])
 
   async function update() {
     if (locked.current) return
@@ -68,7 +83,55 @@ export function useDevelopmentUpdate(ready: boolean) {
     setStep('')
   }
 
-  return { mac, step, outcome, update, dismiss: () => setOutcome(null) }
+  return { mac, step, outcome, update, recheck: () => setCheck((n) => n + 1), dismiss: () => setOutcome(null) }
+}
+
+function DeploymentResult({ mac, pc, outcome, recheck, dismiss, disabled }: {
+  mac: Startup | null
+  pc: Agent['health']
+  outcome: Outcome | null
+  recheck: () => void
+  dismiss: () => void
+  disabled: boolean
+}) {
+  const record = outcome?.attempt
+  const changed = mac?.managed && pc && (mac.commit !== pc.commit ||
+    (record && outcome.status === 'success' && (pc.digest !== record.digest || pc.model !== record.model)))
+  const stale = changed && (!outcome || outcome.status === 'success')
+  const result = stale
+    ? { status: 'mismatch', message: 'The running revisions or approved model differ. Check both hosts before updating again.' }
+    : outcome
+  if (!result) return null
+  const { status, message } = result
+  const problem = ['mismatch', 'failure', 'partial', 'unverified'].includes(status)
+  return (
+    <div className={'dev-feedback ' + (problem ? 'bad' : status === 'success' ? 'good' : '')}
+      role={problem ? 'alert' : 'status'}>
+      {problem && <CircleAlert size={16} />}
+      {status === 'success' && <CheckCircle2 size={16} />}
+      <div className="dev-evidence">
+        <b>{status.toUpperCase()}</b> · {message}
+        {(record || changed) && (
+          <details open={problem}>
+            <summary>{record ? 'Deployment ' + record.id + ' · ' + record.phase : 'Running versions'}</summary>
+            {record && <>
+              <code>Target for both · {record.target}</code>
+              <code>Previous Mac · {record.previous_mac}</code>
+              <code>Previous Windows · {record.previous_windows}</code>
+            </>}
+            <code>Running Mac · {mac?.commit || 'unverified'}</code>
+            {record && <code>Windows at verification · {outcome?.windows || 'unverified'}</code>}
+            <code>Windows health · {pc?.commit ?? 'offline'}</code>
+            {record && <code>Approved model · {record.model} · {record.digest}</code>}
+          </details>
+        )}
+        {problem && record && record.phase !== 'verified' && (
+          <button className="link" onClick={recheck} disabled={disabled}>Recheck deployment</button>
+        )}
+      </div>
+      {outcome && <button className="icon" onClick={dismiss} aria-label="Dismiss update result"><X size={15} /></button>}
+    </div>
+  )
 }
 
 export function DevelopmentActions({ agent, batch, update, open, disabled }: {
@@ -103,14 +166,9 @@ export function DevelopmentActions({ agent, batch, update, open, disabled }: {
         </div>
         {step ? (
           <div className="dev-feedback" role="status">{step}</div>
-        ) : outcome && (
-          <div className={'dev-feedback ' + (outcome.status === 'failure' ? 'bad' : outcome.status === 'success' ? 'good' : '')}
-            role={outcome.status === 'failure' ? 'alert' : 'status'}>
-            {outcome.status === 'failure' && <CircleAlert size={16} />}
-            {outcome.status === 'success' && <CheckCircle2 size={16} />}
-            <span><b>{outcome.status.toUpperCase()}</b> · {outcome.message}</span>
-            <button className="icon" onClick={update.dismiss} aria-label="Dismiss update result"><X size={15} /></button>
-          </div>
+        ) : (
+          <DeploymentResult mac={mac} pc={pc} outcome={outcome} recheck={update.recheck}
+            dismiss={update.dismiss} disabled={disabled || blocked} />
         )}
       </div>
       {!step && <ReportProgress batch={batch} open={open} />}

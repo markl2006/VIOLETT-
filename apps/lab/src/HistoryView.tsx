@@ -6,9 +6,10 @@ import { standardized, suites } from './agent'
 import { ReportSummary } from './ReportSummary'
 
 export function suiteName(item: Entry) {
+  if (standardized(item.suite)) return suites[item.suite] + ' smoke'
   return item.suite === 'heldout'
     ? 'Held-out'
-    : item.suite === 'diagnostic' || item.suite === 'compatibility' || standardized(item.suite)
+    : item.suite === 'diagnostic' || item.suite === 'compatibility'
       ? suites[item.suite]
       : 'Baseline'
 }

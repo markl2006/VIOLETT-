@@ -1,5 +1,17 @@
 # VIOLETT Lab architecture
 
+## Module map
+
+| Area | Responsibility |
+| --- | --- |
+| [Dashboard](../../apps/lab/src/DevelopmentActions.tsx) and [report queue](../../apps/lab/src/TestReport.tsx) | Display revisions, collect the owner's actions, order six test stages and reopen results. |
+| [Rust coordinator](../../apps/lab/src-tauri/src/development.rs) and [journal](../../apps/lab/src-tauri/src/development/journal.rs) | Select main, request native approval, track one attempt across restarts and check both hosts. |
+| [Mac helper](../../scripts/lab_mac_helper.py) and [Windows manager](../../services/lab-agent/manager.py) | Stage approved source, start local development processes and recover failed replacements. Each script is standalone so it can survive a checkout change. |
+| [Agent](../../services/lab-agent/lab_agent/) and [worker](../../services/lab-agent/worker.py) | Authenticate requests, serialize Windows jobs, enforce model and diagnostic prerequisites and preserve events. |
+| [Benchmarks](../../benchmarks/) and [PRIME](../../src/violett/prime/) | Define evaluation protocols and the cognitive engine. Development updates never deploy a production service. |
+| [Archive](../../apps/lab/src-tauri/src/archive/) and [summary](../../apps/lab/src/ReportSummary.tsx) | Validate and index results on the Mac, keep annotations separate and compare eligible evidence. |
+| [Tests](../../tests/) and [workflows](../../.github/workflows/) | Run offline fixtures, native contracts and platform checks. The desktop also has colocated TypeScript and Rust tests. |
+
 ## Development dashboard
 
 **Update Everything** checks GitHub `main`, shows both installed revisions
@@ -12,14 +24,41 @@ The helper switches bundles, waits for the new PID and compiled revision,
 and restores the previous bundle if startup fails. Lab checks Windows again
 after relaunch before displaying success.
 
-Each device recovers independently. Windows may already be on the new commit
-if the Mac fails. Check both revisions, fix the reported problem and repeat
-the confirmation. A matching Windows checkout is verified in place.
-The stable helper and manager stay outside the replaced builds.
+The [component contract](../../lab-development.json) pins the protocol, Lab,
+Agent and both controllers at version 1. Only compatible source can be
+staged. Controller maintenance runs separately, Windows first, from a fresh
+reviewed checkout. Use [manager maintenance](development-windows.md#manager-maintenance)
+and [helper maintenance](development-macos.md#helper-maintenance) for a
+version transition or a pre-versioned PR #21 installation. Keep both
+controllers idle until the compatible pair is installed.
 
 **[Run Tests & Report](test-report.md)** uses the existing serial worker and
 archive receipts. Each stage remains independently inspectable. A separate
 local table groups archived runs without rewriting benchmark evidence.
+
+## Deployment recovery
+
+The hosts switch independently. Before staging, Lab records an attempt ID,
+both previous revisions, the common target SHA and the model tag and digest
+under `~/VIOLETT-Lab-Dev/deployment-<id>.json`. The `latest-attempt` file
+selects the record to check on launch. The last phase identifies the step
+that began, even when its response was lost. Windows records the same ID
+with its own active checkout in `LabDevelopment\state.json`. Leave these
+files in place. The PC and Mac keep separate local rollback copies.
+
+| Dashboard finding | What to do |
+| --- | --- |
+| **UNVERIFIED** | Restore private connectivity and start the existing manager. Use **Recheck deployment** to read status again, without submitting a build. |
+| **PARTIAL** | Only one host is at the target. Keep the healthy host running. If Mac startup failed, inspect the restored app or [recover the interrupted restart](development-macos.md#ordinary-update-recovery). If Windows failed, [restart its manager](development-windows.md#update-behavior-and-recovery). |
+| **MISMATCH** | Compare the running commits and approved model in Tests with the recorded deployment. Verify the correct paired PC and development app. Do not change the model approval to silence a mismatch. |
+| **FAILURE** | Read the reason. Resolve tool, disk, pairing or version issues. If maintenance was interrupted, complete the device's maintenance recovery before retrying. |
+| **SUCCESS** | The running Mac SHA, Windows manager acknowledgment, Agent SHA and original approved model matched at verification. This does not qualify inference hardware. |
+
+After resolving a failed or partial attempt, use **Update Everything** to
+review the current main SHA and approve a new attempt. A host already at
+the target is checked in place. If main moved, review the new SHA before
+proceeding. Lab never automatically replays a lost update request or rolls
+back a healthy Windows installation because the Mac is unavailable.
 
 ## Desktop and agent
 
@@ -115,8 +154,9 @@ archive on restart, even when the agent is offline.
   model identity, placement and GPU samples. Task snapshots are observations, never
   peak process memory. Historical files expose only recorded review text.
 - [Offline fixtures](../../tests/test_diagnostics.py) exercise the real benchmark
-  with injected HTTP, GPU and memory readers on Python 3.11 and httpx. The desktop
-  runs without Python. The [Windows test launcher](../../scripts/windows_tests.py)
+  with injected HTTP, GPU and memory readers on Python 3.11 and httpx. The manual
+  desktop runs without Python. The managed app uses Command Line Tools Python
+  for its helper. The [Windows test launcher](../../scripts/windows_tests.py)
   produces a different summary format.
 - PRIME's [storage](../../src/violett/prime/storage.py), [test sessions](../../src/violett/prime/access.py)
   and [telemetry](../../src/violett/prime/telemetry.py) belong to its account boundary.
@@ -150,8 +190,8 @@ versions fail closed. A PR or uploaded file cannot register a new adapter.
 Any future candidate runner needs a separate sandbox and approval design.
 Running a test confers no authority to merge, deploy or install a model.
 
-For Phase D, extend the envelope with a methodology record and a source record.
-The **Intelligence Landscape** design groups measurements by explicit model version,
+Phase D adds methodology and source records. The **Intelligence Landscape**
+design groups measurements by explicit model version,
 digest, engine revision, licensed dataset and split, prompt hash, scorer version,
 task family, information access, permitted tools, inference budget, contamination
 assessment and sampling conditions. A local reproduction must retain its run ID.
@@ -166,4 +206,4 @@ outcomes to latency, tokens, measured device time and cost. Record advertised,
 requested, loaded and qualified context separately. Store dated API input, output
 and cache rates separately from local electricity, depreciation, utilization and
 ownership assumptions. Derived estimates need units, inputs and uncertainty.
-Neither the new adapters nor an external leaderboard ship in Phase B.
+The current public presets cover smoke samples only.
