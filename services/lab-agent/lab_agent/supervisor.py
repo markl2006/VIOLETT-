@@ -24,7 +24,12 @@ from .contracts import (
 from .windows import Job
 
 ROOT = Path(__file__).resolve().parents[3]
-LIMIT_SECONDS = {"diagnostic": 900, "compatibility": 1800, "qualification": 14400}
+LIMIT_SECONDS = {
+    "diagnostic": 900,
+    "compatibility": 1800,
+    "qualification": 14400,
+    "phase_1_adapter": 3600,  # 20 calls at up to 120 seconds plus device checks
+}
 
 
 def verify_checkout(config: Config) -> None:

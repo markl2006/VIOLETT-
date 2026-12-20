@@ -75,7 +75,14 @@ class Handler(BaseHTTPRequestHandler):
         else:
             require(int(length) == 0)
             if self.path == "/v1/health":
-                return dict(agent.health())
+                health = agent.health()
+                # Older Macs deserialize both fields with a closed suite enum.
+                if self.headers.get("X-Violett-Phase-1-Adapter") != "1":
+                    health["suites"].remove("phase_1_adapter")
+                    latest = health["latest"]
+                    if latest and latest["settings"]["suite"] == "phase_1_adapter":
+                        health["latest"] = None
+                return dict(health)
             if match := re.fullmatch(r"/v1/runs/([0-9a-f]{32})/result", self.path):
                 return agent.result(match[1])
             if match := re.fullmatch(

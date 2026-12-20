@@ -7,9 +7,9 @@ from datetime import UTC, datetime
 from typing import Any, Literal, TypedDict
 
 Row = dict[str, Any]
-Suite = Literal["compatibility", "diagnostic", "qualification"]
+Suite = Literal["compatibility", "diagnostic", "qualification", "phase_1_adapter"]
 Status = Literal["running", "cancelling", "succeeded", "failed", "cancelled", "interrupted"]
-SUITES = ("compatibility", "diagnostic", "qualification")
+SUITES = ("compatibility", "diagnostic", "qualification", "phase_1_adapter")
 MODELS = ("qwen3.5:9b", "qwen3.5:9b-q4_K_M")
 CONTEXT = 8192
 EVENT_LIMIT = 64 * 1024

@@ -261,7 +261,7 @@ class Agent:
                 return existing
             latest = self._latest()
             require(not latest or latest["status"] not in ACTIVE, "busy", 409)
-            if settings.suite == "qualification":
+            if settings.suite in ("qualification", "phase_1_adapter"):
                 require(self._qualified(), "diagnostic_required", 409)
             run = new_run(name, settings, self.config)
             with self.db:
@@ -297,7 +297,7 @@ class Agent:
             check_artifact(data, settings.configuration == "heldout")
             with self.lock, self.db:
                 self._append(self._run(name), kind, data)
-                if settings.suite == "qualification":
+                if settings.suite in ("qualification", "phase_1_adapter"):
                     if kind == "task_completed" and data.get("scored") is True:
                         trials.append(tuple(data.get(k) for k in fields))
                     elif kind in ("generation_completed", "environment_validated") or (
@@ -324,6 +324,14 @@ class Agent:
                 require(result["scope"] == "live", "invalid_runtime")
                 if settings.suite == "diagnostic":
                     good = result["ok"] is True
+                elif settings.suite == "phase_1_adapter":
+                    from .phase_1_adapter import validate
+
+                    require(
+                        {"model_identity", "environment_validated"} <= evidence, "invalid_trace"
+                    )
+                    validate(result, settings, trials)
+                    good = True
                 else:
                     good = result["complete"] is True
                     if good:

@@ -84,6 +84,10 @@ def main() -> None:
     def emit(kind: str, data: dict) -> None:
         send({"kind": kind, "data": data})
 
+    send({"report": dispatch(config, settings, emit)})
+
+
+def dispatch(config, settings, emit) -> dict:
     if settings.suite == "compatibility":
         report = compatibility(emit)
     else:
@@ -98,6 +102,10 @@ def main() -> None:
                 report = asyncio.run(
                     diagnose(provider, config.digest, live=True, tool_diagnostics=True)
                 )
+            elif settings.suite == "phase_1_adapter":
+                from lab_agent.phase_1_adapter import run
+
+                report = asyncio.run(run(provider, config.digest))
             else:
                 report = asyncio.run(
                     qualify(
@@ -109,7 +117,7 @@ def main() -> None:
                         repeats=settings.repeats,
                     )
                 )
-    send({"report": report})
+    return report
 
 
 if __name__ == "__main__":
