@@ -1,0 +1,31 @@
+.phase-f .tabs { flex-wrap: wrap; row-gap: 0; }
+.phase-f .research-panel { overflow-wrap: anywhere; }
+.phase-f .research-table :is(th,td) { min-width: 90px; white-space: normal; overflow-wrap: normal; }
+.phase-f .research-table th:first-child { min-width: 135px; }
+.phase-f .research-table small { display: block; }
+.phase-f .select, .phase-f select { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+.phase-f .actions { max-width: 100%; }
+.f-bars { display: grid; gap: 8px; padding-block: 8px; border-top: 1px solid var(--line); }
+.f-rate { display: grid; align-items: center; grid-template-columns: minmax(135px, 1fr) minmax(50px, 2.5fr) minmax(115px, 1fr) 65px; gap: 12px; }
+.f-rate strong { text-align: right; }
+.f-track, .f-delta { display: block; height: 6px; background: var(--edge); border-radius: 8px; }
+.f-track i, .f-delta i { display: block; height: 100%; border-radius: inherit; background: var(--violet); }
+.f-cost i { background: var(--green); }
+.research-table .f-track, .f-delta { margin-top: 5px; }
+.f-delta { position: relative; }
+.f-delta i { position: absolute; }
+.f-delta:after { content: ''; position: absolute; top: -2px; height: 10px; background: var(--body); width: 1px; left: 50%; }
+.f-peers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 14px; }
+.f-evidence { padding: 14px; background: var(--bg); border-radius: 8px; font-size: 12px; min-width: 0; }
+.f-evidence summary { color: var(--violet); margin-top: 9px; }
+.f-evidence ol { margin: 6px 0; padding-left: 18px; }
+.f-evidence dd { text-align: right; }
+.experiment-filters { margin-bottom: 15px; color: var(--muted); }
+.experiment-filters .field { min-width: 0; }
+.experiment-filters select { text-overflow: ellipsis; max-width: 100%; }
+.experiment-filters .form-grid { margin-block: 12px; grid-template-columns: repeat(auto-fit, minmax(170px,1fr)); }
+.trial-progress { width: min(100%, 675px); }
+.trial-progress strong { color: var(--text); }
+@media (max-width: 1050px) {
+  .f-rate { grid-template-columns: 1fr 2fr minmax(85px, 1fr) 54px; gap: 8px; }
+}

@@ -1,13 +1,14 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { ArrowUpRight, ChevronRight, Download, FileJson, FileUp, Pencil, Search, Trash2 } from 'lucide-react'
 import { emptyMetadata, type Entry, type Metadata } from './library'
 import { date, ExecutionStatus, Facts, Modal, Select, Status } from './shared'
 import { pilot, standardized, suites } from './agent'
+import { useExperimentFilters } from './phaseF/HistoryFilters'
 import { ReportSummary } from './ReportSummary'
 import { isLiveQualification, LatestEvaluation } from './LatestEvaluation'
 
 export function suiteName(item: Entry) {
-  if (pilot(item.suite)) return suites[item.suite]
+  if (item.suite === 'phase_f' || pilot(item.suite)) return suites[item.suite]
   if (standardized(item.suite)) return suites[item.suite] + ' smoke'
   return item.suite === 'heldout'
     ? 'Held-out'
@@ -23,6 +24,7 @@ export function provenance(item: Entry) {
   if (item.suite === 'compatibility') return 'Software compatibility · Offline checks'
   if (item.scope === 'injected') return 'Offline simulation · Injected responses'
   if (!item.remoteId) return 'Imported · ' + (item.scope === 'live' ? 'Recorded inference' : 'Offline')
+  if (item.suite === 'phase_f') return 'Phase F · Live development pilot'
   if (pilot(item.suite)) return 'Phase E · ' + (item.scope === 'live' ? 'Live inference' : 'Offline')
   if (standardized(item.suite)) return 'Live inference · Small smoke sample'
   return item.scope === 'live' ? 'Live inference' : 'Offline'
@@ -139,32 +141,30 @@ export function HistoryView({
   const [summary, selectSummary] = useState<string>()
   const groups = new Map<string, Entry>()
   for (const e of entries) if (e.batch) groups.set(e.batch, e)
-  const filtered = useMemo(
-    () =>
-      entries.filter(
-        (e) =>
-          (!category || category === e.metadata?.category) &&
-          (!suite || suite === suiteName(e)) &&
-          (!status || state(e) === status) &&
-          [
-            e.id,
-            e.remoteId,
-            e.model,
-            e.digest,
-            e.commit,
-            e.utc,
-            date(e.utc),
-            e.scope,
-            provenance(e),
-            suiteName(e),
-            state(e),
-            ...Object.values(e.metadata ?? {}),
-          ]
-            .join(' ')
-            .toLowerCase()
-            .includes(query.trim().toLowerCase()),
-      ),
-    [entries, category, suite, status, query],
+  const experiments = useExperimentFilters(entries)
+  const filtered = entries.filter(
+    (e) =>
+      experiments.matches(e) &&
+      (!category || category === e.metadata?.category) &&
+      (!suite || suite === suiteName(e)) &&
+      (!status || state(e) === status) &&
+      [
+        e.id,
+        e.remoteId,
+        e.model,
+        e.digest,
+        e.commit,
+        e.utc,
+        date(e.utc),
+        e.scope,
+        provenance(e),
+        suiteName(e),
+        state(e),
+        ...Object.values(e.metadata ?? {}),
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
   )
   function filter(label: string, value: string, onChange: (s: string) => void, values: string[]) {
     return (
@@ -262,6 +262,7 @@ export function HistoryView({
           {!results && filter('statuses', status, setStatus, entries.map(state))}
         </div>
       )}
+      {entries.length > 0 && experiments.controls}
       <div className="panel">
         {!entries.length ? (
           <div className="empty">
@@ -283,6 +284,7 @@ export function HistoryView({
                 setSuite('')
                 setStatus('')
                 setQuery('')
+                experiments.reset()
               }}
             >
               Clear filters
@@ -316,7 +318,7 @@ export function HistoryView({
                       {!results &&
                         ' · ' +
                           item.attempts +
-                          (pilot(item.suite)
+                          (pilot(item.suite) || item.suite === 'phase_f'
                             ? ' trials'
                             : item.suite === 'compatibility'
                               ? ' tests'

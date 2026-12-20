@@ -62,6 +62,17 @@ the target is checked in place. If main moved, review the new SHA before
 proceeding. Lab never automatically replays a lost update request or rolls
 back a healthy Windows installation because the Mac is unavailable.
 
+## Phase F development experiments
+
+The [Phase F controls](../../apps/lab/src/phaseF/) send a finite preset to
+the paired Agent. The [controller](../../services/lab-agent/lab_agent/phase_f.py)
+validates the ordered trial journal and reconstructs the summary. The
+[desktop reader](../../apps/lab/src-tauri/src/report/phase_f.rs) verifies
+the frozen task metadata, order, measurements and descriptive estimates.
+These pilots run separately from the six-stage report. See the
+[protocol and update procedure](phase-f.md) and the
+[PRIME and GENESIS boundaries](../development/PHASE_F_COGNITION.md).
+
 ## Desktop and agent
 
 The standalone macOS Tauri 2 app packages a React and TypeScript interface. The Rust

@@ -47,7 +47,7 @@ impl Archive {
              JOIN reports r ON r.id=x.local_id
              JOIN reports initial ON initial.id=first.local_id
              WHERE x.local_id=?1 AND initial.suite='compatibility'
-               AND x.repeats=1
+               AND x.repeats=1 AND r.suite<>'phase_f'
                AND json_extract(r.artifact,'$.run.settings.seed')=313
                AND json_extract(r.artifact,'$.run.settings.model')=json_extract(initial.artifact,'$.run.settings.model')
                AND (?1=?2 OR EXISTS (SELECT 1 FROM report_batches WHERE id=?2 AND batch=?2))
@@ -233,6 +233,7 @@ impl Archive {
             | Suite::Ifeval
             | Suite::MmluPro
             | Suite::AssistantPilot
+            | Suite::PhaseF
             | Suite::AssistantMatched
                 if !report.is_null() =>
             {

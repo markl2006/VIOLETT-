@@ -142,6 +142,19 @@ def main() -> None:
                 report = asyncio.run(
                     diagnose(provider, config.digest, live=True, tool_diagnostics=True)
                 )
+            elif settings.suite == "phase_f":
+                from benchmarks.phase_f.evaluate import evaluate as phase_f
+
+                report = asyncio.run(
+                    phase_f(
+                        provider,
+                        config.digest,
+                        commit=config.commit,
+                        live=True,
+                        configuration=settings.configuration,
+                        repeats=settings.repeats,
+                    )
+                )
             elif settings.suite in RESEARCH:
                 from benchmarks.phase_e.evaluate import evaluate as research
 

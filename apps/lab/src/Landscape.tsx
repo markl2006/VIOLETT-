@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { ArrowUpRight, BookOpen, CircleHelp, FlaskConical, Play, ShieldCheck } from 'lucide-react'
+import { PhaseFResults } from './phaseF/Results'
+import { phaseFReport } from './phaseF/model'
 import { ResearchResults } from './ResearchResults'
 import { researchReport } from './research'
 import { pilot, running, standardized, suites, type Agent, type Benchmark } from './agent'
@@ -171,17 +173,18 @@ function Explorer({ suite }: { suite: Benchmark }) {
   )
 }
 
-function PilotArchive({ entries, selected, tests, compare, open }: Props) {
-  const runs = entries.filter((e) => pilot(e.suite) && e.complete && e.remoteId)
+function PilotArchive({ entries, selected, tests, compare, open, phaseF }: Props & { phaseF: boolean }) {
+  const runs = entries.filter((e) => (phaseF ? e.suite === 'phase_f' : pilot(e.suite)) && e.complete && e.remoteId)
   const [requested, select] = useState(selected?.id ?? '')
   const entry = runs.find((e) => e.id === requested) ?? runs[0]
   const source = useSource(entry?.id ?? '')
   const study = researchReport(source.source?.remote)
+  const development = phaseFReport(source.source?.remote)
   return (
     <>
       <section className="panel research-panel">
         <div className="bar">
-          <h2>Tier 2 · Assistant research</h2>
+          <h2>{phaseF ? 'Development experiments' : 'Tier 2 · Assistant research'}</h2>
           <div className="actions">
             <button className="secondary" onClick={compare}>
               Compare runs
@@ -192,15 +195,16 @@ function PilotArchive({ entries, selected, tests, compare, open }: Props) {
           </div>
         </div>
         <p>
-          In Tests, choose Assistant pilot after the Windows diagnostic. Practical and equal-budget runs share
-          a synthetic workload. Both are exploratory and separate from Phase D smoke checks.
+          {phaseF
+            ? 'In Tests, run a diagnostic and choose Intelligence · Phase F. Start with Quick Check. All presets use isolated development tasks.'
+            : 'In Tests, choose Assistant pilot after the Windows diagnostic. Practical and equal-budget runs share a synthetic workload. Both are exploratory and separate from Phase D smoke checks.'}
         </p>
         {entry ? (
           <div className="bar">
             <Select label="Assistant experiment" value={entry.id} onChange={select}>
               {runs.map((e) => (
                 <option key={e.id} value={e.id}>
-                  {pilot(e.suite) && suites[e.suite]} · {date(e.utc)} · {e.id.slice(0, 8)}
+                  {phaseF ? e.metadata?.name || e.commit?.slice(0, 10) : pilot(e.suite) && suites[e.suite]} · {date(e.utc)} · {e.id.slice(0, 8)}
                 </option>
               ))}
             </Select>
@@ -214,7 +218,9 @@ function PilotArchive({ entries, selected, tests, compare, open }: Props) {
       </section>
       {source.error && <p role="alert">{source.error}</p>}
       {entry && !source.source && !source.error && <p role="status">Opening pilot…</p>}
-      {source.source && (!study || study.suite !== entry?.suite) ? (
+      {development && development.suite === entry?.suite ? (
+        <PhaseFResults key={entry.id} report={development} />
+      ) : source.source && (!study || study.suite !== entry?.suite) ? (
         <div className="notice">This archive has no matching completed pilot.</div>
       ) : (
         study && <ResearchResults key={entry.id} report={study} />
@@ -225,7 +231,8 @@ function PilotArchive({ entries, selected, tests, compare, open }: Props) {
 
 export function Landscape(props: Props) {
   const { entries, selected, agent, monitor, open, tests, compare, focusSuite } = props
-  const [research, showResearch] = useState(pilot(focusSuite ?? selected?.suite))
+  const initialSuite = focusSuite ?? selected?.suite
+  const [research, showResearch] = useState(initialSuite === 'phase_f' ? 'phase_f' : pilot(initialSuite) ? 'assistant' : '')
   const valid = entries.filter((e) => standardized(e.suite) && e.complete && e.remoteId && e.scope === 'live')
   const initial = valid.find((e) => e.id === selected?.id) ?? valid[0]
   const [suite, choose] = useState<Benchmark>(standardized(initial?.suite) ? initial.suite : 'ifeval')
@@ -254,7 +261,7 @@ export function Landscape(props: Props) {
     source.error || (source.source && !report ? 'This archive has no validated completed smoke report.' : '')
   const control = <Launch agent={agent} suite={suite} monitor={monitor} tests={tests} />
   function changeSuite(value: string) {
-    showResearch(value === 'assistant')
+    showResearch(value === 'assistant' || value === 'phase_f' ? value : '')
     if (standardized(value)) {
       choose(value)
       select(sample ? 'fixture' : '')
@@ -262,13 +269,14 @@ export function Landscape(props: Props) {
     }
   }
   const picker = (
-    <Select label="Benchmark" value={research ? 'assistant' : suite} onChange={changeSuite}>
+    <Select label="Benchmark" value={research || suite} onChange={changeSuite}>
       {benchmarks.map((s) => (
         <option key={s} value={s}>
           {suites[s]}
         </option>
       ))}
       <option value="assistant">Assistant pilots · Phase E</option>
+      <option value="phase_f">{suites.phase_f}</option>
       <optgroup label="Unavailable · see Benchmarks">
         {catalog.planned.map((p) => (
           <option key={p.name} disabled>
@@ -283,12 +291,12 @@ export function Landscape(props: Props) {
       <div className="page landscape">
         <div className="bar">
           <div>
-            <h1>Assistant pilots</h1>
-            <p>Phase E · Verified completion</p>
+            <h1>{research === 'phase_f' ? 'Intelligence Landscape' : 'Assistant pilots'}</h1>
+            <p>{research === 'phase_f' ? 'Phase F · Development evidence' : 'Phase E · Verified completion'}</p>
           </div>
           {picker}
         </div>
-        <PilotArchive {...props} />
+        <PilotArchive key={research} {...props} phaseF={research === 'phase_f'} />
       </div>
     )
   return (

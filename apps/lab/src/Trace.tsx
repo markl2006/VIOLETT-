@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowDownToLine, Clock, Radio } from 'lucide-react'
 import { type Observation, type Run, pilot, running, standardized } from './agent'
+import { armName as developmentArm } from './phaseF/profile'
 import { armLabels, taskLabels } from './report'
 import { duration, Facts, fmt, Select } from './shared'
 
@@ -48,6 +49,9 @@ function display(key: string, value: unknown): ReactNode {
 }
 
 const metricNames: Record<string, string> = {
+  missing: 'Missing evidence',
+  gpu_pct: 'GPU use',
+  vram_mib: 'VRAM in use',
   input_bound_bytes: 'Input byte bound',
   background_bytes: 'Background size',
   tool_result_bytes: 'Tool result size',
@@ -123,6 +127,11 @@ function EventBody({ event: { kind, data: d } }: { event: Observation }) {
     kind === 'run_completed' && d.execution_status ? 'execution_status' : 'status',
     'failure_source',
     'failure_category',
+    'family',
+    'difficulty',
+    'missing',
+    'gpu_pct',
+    'vram_mib',
     'error',
     'policy',
     'repairs',
@@ -285,7 +294,7 @@ export function Timeline({ events, follow = false }: { events: Observation[]; fo
 }
 
 type Group = { name: string; subtitle: string; events: Observation[] }
-function grouped(events: Observation[]) {
+function grouped(events: Observation[], phaseF: boolean) {
   const groups = new Map<string, Group>()
   for (const event of events) {
     const d = event.data
@@ -293,7 +302,7 @@ function grouped(events: Observation[]) {
     if (!groups.has(key))
       groups.set(key, {
         name: key === 'samples' ? 'System samples' : key === 'run' ? 'Run events' : taskName(text(d.task)),
-        subtitle: text(d.task) ? armName(text(d.arm)) + ' · Trial ' + number(d.repeat) : 'Workstation',
+        subtitle: text(d.task) ? (phaseF ? developmentArm : armName)(text(d.arm)) + ' · Trial ' + number(d.repeat) : 'Workstation',
         events: [],
       })
     groups.get(key)!.events.push(event)
@@ -314,7 +323,8 @@ export function TraceInspector({
   connected?: boolean
   execution?: string
 }) {
-  const groups = useMemo(() => grouped(events), [events])
+  const phaseF = run.settings.suite === 'phase_f'
+  const groups = useMemo(() => grouped(events, phaseF), [events, phaseF])
   const [choice, choose] = useState(initial ?? '')
   const [filter, select] = useState('')
   const latest = events.findLast((e) => text(e.data.task))
@@ -343,7 +353,8 @@ export function TraceInspector({
     }) ?? []
   const finished = events.filter((e) => e.kind === 'task_completed' && e.data.scored === true).length
   const settings = run.settings
-  const count = pilot(settings.suite)
+  const count = phaseF ? number(events.findLast((e) => e.data.scored === true)?.data.total) ?? '—'
+    : pilot(settings.suite)
     ? 902
     : settings.suite === 'diagnostic'
       ? 6
@@ -358,12 +369,14 @@ export function TraceInspector({
           <small>
             {settings.suite === 'compatibility'
               ? fmt(number(progress?.tests ?? progress?.completed)) + ' tests'
-              : finished + ' / ' + count + (pilot(settings.suite) ? ' trials' : ' tasks')}
+              : finished + ' / ' + count + (pilot(settings.suite) || phaseF ? ' trials' : ' tasks')}
           </small>
         </div>
         <div className="attempts">
           {[...groups].map(([k, g]) => {
             const result = g.events.findLast((e) => e.kind === 'task_completed' || e.kind === 'error')
+            const unknown = phaseF && ['inference_failure', 'missing_telemetry', 'infrastructure_interruption']
+              .includes(text(result?.data.error))
             return (
               <button
                 key={k}
@@ -380,11 +393,11 @@ export function TraceInspector({
                   <small>{g.subtitle}</small>
                 </span>
                 <small>
-                  {result?.data.correct === true ||
-                  (pilot(settings.suite) && result?.data.status === 'succeeded')
+                  {unknown ? 'Unknown' : result?.data.correct === true ||
+                  ((phaseF || pilot(settings.suite)) && result?.data.status === 'succeeded')
                     ? 'Pass'
                     : result?.data.correct === false ||
-                        (pilot(settings.suite) && result?.data.status === 'failed')
+                        ((phaseF || pilot(settings.suite)) && result?.data.status === 'failed')
                       ? 'Miss'
                       : g.events.length + ' events'}
                 </small>

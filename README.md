@@ -49,6 +49,13 @@ Read the [scientific protocol](docs/specifications/PHASE_E_SCIENTIFIC_EVALUATION
 and [RTX 5080 runbook](docs/lab/phase-e.md) before reserving the workstation.
 Each mode has 902 trials. The two-button report remains unchanged.
 
+**Phase F** adds an opt-in [cognitive policy](docs/development/PHASE_F_COGNITION.md),
+140 development scenarios, eight controlled ablations and five Lab presets.
+Read the [measurement protocol](docs/specifications/PHASE_F_EVALUATION.md),
+[validation report](docs/development/PHASE_F_REPORT.md) and
+[paired update and Quick Check guide](docs/lab/phase-f.md). The default
+production controller and the six-stage report remain unchanged.
+
 Open **Compare** to inspect two archived qualifications or the injected examples.
 **Development** reads public GitHub metadata on demand and can prepare a local
 proposal for a specific SHA. Candidate execution is disabled. See the

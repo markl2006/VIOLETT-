@@ -1,10 +1,12 @@
 import { ArrowRight, CalendarDays, Download, FileJson, GitCommitHorizontal, Monitor } from 'lucide-react'
 import { lazy, Suspense } from 'react'
+import { phaseFReport } from './phaseF/model'
 import { researchReport } from './research'
 import { pilot, standardized, suites, type Remote } from './agent'
 import { date, duration, Facts, fmt, Modal, RecordView } from './shared'
 import { number, object, taskKey, taskName, text } from './Trace'
 
+const PhaseFResults = lazy(async () => ({ default: (await import('./phaseF/Results')).PhaseFResults }))
 const ResearchResults = lazy(async () => ({ default: (await import('./ResearchResults')).ResearchResults }))
 
 export function RemoteDetails({ remote, close }: { remote: Remote; close: () => void }) {
@@ -53,6 +55,7 @@ export function RemoteResults({
 }) {
   const { run, events, report } = remote
   const suite = run.settings.suite
+  const phaseF = phaseFReport(remote)
   const study = researchReport(remote)
   const checks = object(report?.checks)
   const model = object(checks.model)
@@ -65,7 +68,7 @@ export function RemoteResults({
         <div className="title">
           <h1>{name || suites[suite]}</h1>
           <span className={'chip ' + (run.status === 'succeeded' ? 'good' : 'warn')}>
-            {(standardized(suite) || pilot(suite)) && run.status === 'succeeded' ? 'Completed' : run.status}
+            {(standardized(suite) || pilot(suite) || suite === 'phase_f') && run.status === 'succeeded' ? 'Completed' : run.status}
           </span>
         </div>
         <button className="secondary" onClick={exportReport}>
@@ -92,6 +95,19 @@ export function RemoteResults({
         </button>
       </div>
       {run.error && <div className="notice">Run stopped · {run.error.replaceAll('_', ' ')}</div>}
+      {suite === 'phase_f' && (
+        <>
+          <div className="bar">
+            <button className="link" onClick={() => inspect('run')}>Inspect {events.length} events</button>
+            {phaseF && <button className="secondary" onClick={explore}>Open in Intelligence Landscape <ArrowRight size={14} /></button>}
+          </div>
+          {phaseF ? (
+            <Suspense fallback={<p role="status">Opening experiment…</p>}>
+              <PhaseFResults key={run.id} report={phaseF} inspect={inspect} />
+            </Suspense>
+          ) : report && <div className="notice">The Phase F report does not match this run. Scores withheld.</div>}
+        </>
+      )}
       {study && (
         <>
           <div className="bar">
@@ -168,7 +184,7 @@ export function RemoteResults({
           </small>
         </section>
       )}
-      {!pilot(suite) && <section className="panel comparison">
+      {!pilot(suite) && suite !== 'phase_f' && <section className="panel comparison">
         <div className="bar">
           <h2>{tasks.length ? 'Task results' : 'Execution timeline'}</h2>
           <button className="link" onClick={() => inspect('run')}>

@@ -342,6 +342,29 @@ class KnowledgeMemory:
 
         await self._run(user, remove, change=True)
 
+    async def review(self, user: UserContext, *, include_inactive: bool = False) -> tuple[Record, ...]:
+        """Host-only lifecycle inspection. Pending records remain absent from retrieval."""
+        def read(db: sqlite3.Connection, now: float) -> tuple[Record, ...]:
+            rows = [_decode(row) for row in db.execute("SELECT * FROM items ORDER BY id")]
+            return tuple(r for r in rows
+                         if (not user.project or r.note.project == user.project)
+                         and (include_inactive or r.valid_until is None or r.valid_until > now))
+
+        return await self._run(user, read)
+
+    async def retire(self, user: UserContext, note_id: str) -> None:
+        """Host-authorized non-destructive retirement; never resurrect a predecessor."""
+        def close(db: sqlite3.Connection, now: float) -> None:
+            record = _get(db, note_id, user)
+            if record.approved is None:
+                raise ValueError("Approved record required")
+            boundary = max(now, record.valid_from)
+            if record.valid_until is not None and record.valid_until <= boundary:
+                raise ValueError("Already retired")
+            db.execute("UPDATE items SET valid_until=? WHERE id=?", (boundary, note_id))
+
+        await self._run(user, close, change=True)
+
     async def consolidate(self, user: UserContext, store: WorkStore, task_id: str) -> str:
         """Propose an episode from a persisted, verified workflow. Never copy model prose."""
         job = await asyncio.to_thread(store.get, user, task_id)

@@ -346,6 +346,7 @@ class PrimeBrain:
                         self.deps.actions,
                         self.deps.personality,
                         self.deps.procedures,
+                        controller=self.deps.controller,
                     )
                 finally:
                     self._observe(job, "retrieval", retrieval)
@@ -490,7 +491,7 @@ class PrimeBrain:
                 try:
                     check_answer(job, self.deps.actions, answer, tools=current.tools)
                     if job.cognition:
-                        CognitiveController.verify(job, answer)
+                        (self.deps.controller or CognitiveController()).verify(job, answer)
                 finally:
                     self._observe(job, "verification", verification)
             except ActionError as exc:
