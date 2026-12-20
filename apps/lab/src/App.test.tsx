@@ -3,6 +3,7 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { App } from './App'
+import { modeKey } from './Navigation'
 import { example, type Entry } from './library'
 import historicalReport from '../fixtures/qualification.json'
 
@@ -28,11 +29,13 @@ const entry: Entry = {
 const invoke = vi.fn()
 
 beforeEach(() => {
+  localStorage.setItem(modeKey, 'advanced')
   invoke.mockReset().mockResolvedValue([])
   mockIPC((cmd, args) => (cmd === 'agent_health' ? null : invoke(cmd, args)))
 })
 
 afterEach(() => {
+  localStorage.removeItem(modeKey)
   cleanup()
   clearMocks()
 })
@@ -148,7 +151,8 @@ it('reopens archived results on startup and from history, and confirms removal',
   await ready()
   expect(invoke).toHaveBeenCalledWith('load_report', { id })
   expect(screen.getByTitle('View run details').textContent).toContain(id.slice(0, 8))
-  click(/Example report/)
+  click('History')
+  click('Open example report')
   click('History')
   invoke.mockResolvedValueOnce({ id, report })
   click(/49 tasks/)
@@ -162,6 +166,7 @@ it('reopens archived results on startup and from history, and confirms removal',
   click('Remove report')
   expect(await screen.findByText('No reports imported')).toBeTruthy()
   expect(invoke).toHaveBeenCalledWith('remove_report', { id })
+  click('Dashboard')
   expect(screen.getByTitle('View run details').textContent).toBe('Example report')
 })
 

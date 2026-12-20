@@ -1,9 +1,23 @@
 .development-actions { max-width: 1480px; margin: 0 auto; padding: 22px var(--pad) 0; }
-.dev-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 15px 17px; background: linear-gradient(110deg,#221e32,#19191f 68%); }
-.dev-versions { display: grid; gap: 5px; margin-right: auto; }
-.dev-versions small { display: flex; flex-wrap: wrap; gap: 12px; font-variant-numeric: tabular-nums; }
-.dev-toolbar .actions { flex-wrap: wrap; gap: 9px; }
-.dev-toolbar .actions button { height: 36px; }
+.dev-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 20px; }
+.dev-versions { display: grid; gap: 6px; margin-right: auto; }
+.dev-versions > div, .dev-versions h2, .dev-versions > small { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dev-versions > small { gap: 16px; font: 12px/1.5 ui-monospace, "SF Mono", monospace; color: var(--body); }
+.dev-versions h2 { gap: 8px; }
+.dev-versions h2 svg { color: var(--violet); }
+.dev-versions .main-status { min-height: 20px; }
+.main-status small:empty { display: none; }
+.dev-toolbar .actions { flex-wrap: wrap; gap: 10px; }
+.dev-toolbar .actions button { height: 38px; padding-inline: 15px; font-size: 13px; }
+.repository-details { padding: 16px 20px; }
+.repository-details p { margin: 9px 0 14px; }
+.repository-details dl { display: grid; grid-template-columns: auto 1fr; gap: 7px 22px; }
+.repository-details dt { color: var(--muted); }
+.report-progress > .link { margin-top: 8px; }
+@media (max-width: 1120px) {
+  .dev-toolbar .actions button { padding-inline: 11px; font-size: 12.5px; }
+  .dev-toolbar .actions { gap: 7px; }
+}
 .dev-feedback { flex-basis: 100%; display: flex; align-items: center; gap: 9px; border-top: 1px solid var(--edge); padding-top: 12px; font-size: 12px; overflow-wrap: anywhere; user-select: text; }
 .dev-feedback svg { flex: none; }
 .dev-feedback button { margin-left: auto; }

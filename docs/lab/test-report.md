@@ -8,7 +8,7 @@ inference on the PC. It works with both the manual Agent and the
 
 Lab refreshes the authenticated connection, records the Windows commit and
 model identity, and runs the following stages in order. Keep Lab open for
-the whole report. You can change views and watch **Live inspector**.
+the whole report. You can switch [modes](interface.md) and watch **Advanced → Live inspector**.
 
 | Stage | Evidence |
 | --- | --- |
@@ -20,8 +20,9 @@ the whole report. You can change views and watch **Live inspector**.
 ## Read the report
 
 Lab saves each result and event timeline to the existing local archive before
-starting the next stage. Open **History → Test reports** and select the group
-by timestamp and commit. **Open run** shows the underlying experiment.
+starting the next stage. Choose **View report** when Simple finishes, or use
+**Results → Test reports** or **Advanced → History → Test reports** and select
+the group by timestamp and commit. **Open run** shows the underlying experiment.
 Annotations and individual exports still work. Deleting a run removes that
 stage from the group.
 

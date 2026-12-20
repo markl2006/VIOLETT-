@@ -1,0 +1,82 @@
+.workstation {
+  padding: 16px 20px 12px;
+  color: var(--body);
+  container-type: inline-size;
+}
+.station-heading,
+.station-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.station-heading h2,
+.station-heading [role='status'] {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.station-heading h2 {
+  margin-right: auto;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.station-heading svg {
+  color: var(--violet);
+  flex: none;
+}
+.station-heading time,
+.workstation dt {
+  color: var(--muted);
+}
+.workstation dl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px 28px;
+  margin: 18px 0;
+}
+.workstation dl > div {
+  display: block;
+  padding: 0;
+}
+.workstation dt,
+.workstation dd small,
+.workstation dd span {
+  font-size: 13px;
+  font-weight: 400;
+}
+.workstation dd {
+  margin-top: 5px;
+  text-align: left;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.workstation dd span {
+  color: var(--muted);
+}
+.workstation meter {
+  height: 4px;
+  margin-top: 9px;
+}
+.station-info {
+  margin-top: 12px;
+  padding-top: 9px;
+  border-top: 1px solid var(--edge);
+}
+.station-info b {
+  color: var(--text);
+  font-weight: 500;
+}
+.station-info .link {
+  margin-left: auto;
+  min-height: 26px;
+  font-size: 13px;
+}
+@container (max-width: 610px) {
+  .workstation dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

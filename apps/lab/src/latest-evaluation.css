@@ -1,0 +1,150 @@
+.latest-evaluation {
+  container-type: inline-size;
+  min-width: 0;
+  padding: 16px 20px;
+}
+.evaluation-top,
+.evaluation-top h2,
+.evaluation-bottom summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.evaluation-top {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.evaluation-top h2 svg {
+  color: var(--violet);
+}
+.evaluation-top small {
+  display: block;
+  margin-top: 3px;
+}
+.evaluation-top .actions {
+  gap: 18px;
+}
+.evaluation-top button {
+  min-height: 28px;
+}
+.latest-evaluation > p {
+  margin-top: 12px;
+}
+.latest-evaluation > [role='alert'] {
+  color: var(--orange);
+}
+
+.evaluation-table {
+  margin-top: 10px;
+  overflow-x: auto;
+}
+.evaluation-table :is(th, td) {
+  padding: 8px;
+  text-align: right;
+  color: var(--text);
+  font-size: 13px;
+}
+.evaluation-table thead th {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 450;
+  border-top: 0;
+  background: none;
+}
+.evaluation-table th:first-child {
+  text-align: left;
+  padding-left: 0;
+  width: 20%;
+}
+.evaluation-table :is(th, td):nth-child(2) {
+  text-align: left;
+  width: 29%;
+}
+.evaluation-table :is(th, td):last-child {
+  padding-right: 0;
+}
+.evaluation-table td.warn {
+  color: var(--orange);
+}
+.evaluation-grade {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.evaluation-grade > span:first-child {
+  min-width: 4.6ch;
+}
+.evaluation-track {
+  flex: 1;
+  min-width: 52px;
+  height: 5px;
+  border-radius: 4px;
+  background: var(--edge);
+}
+.evaluation-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--muted);
+}
+.evaluation-grade.full .evaluation-track > span {
+  background: var(--violet);
+}
+
+.evaluation-bottom {
+  position: relative;
+  margin-top: 3px;
+  border-top: 1px solid var(--line);
+  padding-top: 11px;
+}
+.evaluation-bottom > p {
+  color: var(--body);
+  line-height: 1.4;
+}
+.evaluation-bottom > p.warn {
+  color: var(--orange);
+}
+.evaluation-bottom > small {
+  display: block;
+  margin-top: 3px;
+}
+.evaluation-bottom > :is(p, small) {
+  margin-right: 162px;
+}
+.evaluation-bottom summary {
+  position: absolute;
+  top: 13px;
+  right: 0;
+  gap: 5px;
+  min-height: 28px;
+  font-size: 12px;
+  list-style: none;
+}
+.evaluation-bottom summary::-webkit-details-marker {
+  display: none;
+}
+.evaluation-bottom summary:hover {
+  color: var(--text);
+}
+.evaluation-bottom details[open] summary svg {
+  transform: rotate(180deg);
+}
+.evaluation-bottom details p {
+  font-size: 12px;
+  margin-top: 9px;
+}
+.evaluation-bottom details > code {
+  display: block;
+  color: var(--body);
+  margin-top: 4px;
+}
+@container (max-width: 620px) {
+  .evaluation-bottom summary {
+    position: static;
+    width: fit-content;
+    margin-top: 4px;
+  }
+  .evaluation-bottom > :is(p, small) {
+    margin-right: 0;
+  }
+}

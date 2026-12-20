@@ -3,6 +3,7 @@ import { mockIPC, clearMocks } from '@tauri-apps/api/mocks'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { App } from './App'
+import { modeKey } from './Navigation'
 import { Development } from './Development'
 import { preparePlan } from './CandidatePlan'
 import { example } from './library'
@@ -24,6 +25,7 @@ const details = {
 }
 
 afterEach(() => {
+  localStorage.removeItem(modeKey)
   clearMocks()
   cleanup()
 })
@@ -39,6 +41,7 @@ it('opens disconnected, loads only on demand and pins inert PR text and CI to th
     if (cmd === 'agent_health') return null
     return read(cmd, args)
   })
+  localStorage.setItem(modeKey, 'advanced')
   render(<App />)
   click('Development')
   expect(screen.getByText('GitHub disconnected')).toBeTruthy()

@@ -9,6 +9,8 @@ import { example, library, type Entry, type Selection } from './library'
 import { HistoryView } from './HistoryView'
 import { ReportProgress, TestReport, useTestReport } from './TestReport'
 import { ReportSummary, summarizeRun } from './ReportSummary'
+import { App } from './App'
+import { modeKey } from './Navigation'
 
 const commit = 'c'.repeat(40)
 const { digest, tag: model } = examples.ifeval.checks.model
@@ -26,6 +28,7 @@ const run: Run = {
 afterEach(() => {
   cleanup()
   clearMocks()
+  localStorage.removeItem(modeKey)
 })
 
 function Harness() {
@@ -132,6 +135,40 @@ async function start(scenario: Scenario) {
   fireEvent.click(button)
   return data
 }
+
+it('retains the active Windows job and cancellation across mode and view changes', async () => {
+  const { calls, starts } = mockAgent('stalled')
+  const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement
+  render(<App />)
+  await waitFor(() => expect(button('Run Tests & Report').disabled).toBe(false))
+  fireEvent.click(button('Run Tests & Report'))
+  await waitFor(() => expect(calls.mock.calls.some(([cmd]) => cmd === 'sync_run')).toBe(true))
+  fireEvent.click(button('Results'))
+  fireEvent.click(button('Advanced'))
+  expect(button('Run Tests & Report').disabled).toBe(true)
+  expect(button('Update Everything').disabled).toBe(true)
+  fireEvent.click(button('History'))
+  fireEvent.click(button('Simple'))
+  fireEvent.click(screen.getByRole('button', { name: /Dashboard/ }))
+  fireEvent.click(button('Stop report'))
+  await screen.findByText(/Queue stopped/)
+  expect(calls).toHaveBeenCalledWith('cancel_run', { id: '1'.repeat(32) })
+  expect(starts()).toHaveLength(1)
+})
+
+it('keeps the completed six-stage breakdown in Results and outside the Simple dashboard', async () => {
+  const { starts } = mockAgent('complete')
+  render(<App />)
+  const run = screen.getByRole('button', { name: 'Run Tests & Report' })
+  await waitFor(() => expect(run.hasAttribute('disabled')).toBe(false))
+  fireEvent.click(run)
+  await screen.findByText('Test report saved')
+  expect(screen.queryByText(/6 \/ 6 stages saved/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'View report' }))
+  await screen.findByText(/6 \/ 6 stages saved/)
+  await screen.findByText(/400 tests/)
+  expect(starts()).toHaveLength(6)
+})
 
 it('archives each acknowledged stage before submitting the next and reopens the group offline', async () => {
   const { archive, starts, calls } = await start('complete')

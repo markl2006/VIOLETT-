@@ -3,6 +3,7 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { App } from './App'
+import { modeKey } from './Navigation'
 import { type Health, type Run, type Observation } from './agent'
 import { emptyMetadata, example, type Entry } from './library'
 import { summarize } from './Efficiency'
@@ -95,6 +96,7 @@ const remote = {
 }
 const invoke = vi.fn()
 beforeEach(() => {
+  localStorage.setItem(modeKey, 'advanced')
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true
   }
@@ -105,6 +107,7 @@ beforeEach(() => {
   mockIPC(invoke)
 })
 afterEach(() => {
+  localStorage.removeItem(modeKey)
   cleanup()
   clearMocks()
 })

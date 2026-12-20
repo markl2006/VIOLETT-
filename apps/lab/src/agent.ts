@@ -88,6 +88,7 @@ function matchesRequest(run: Run, settings: Settings, target: ReportTarget) {
 
 export function useAgent(ready: boolean, archived: (id: string) => Promise<void>, updating = false) {
   const [health, setHealth] = useState<Health | null>(null)
+  const [observedAt, setObservedAt] = useState<number | null>(null)
   const [progress, setProgress] = useState<Progress | null>(null)
   const [warning, setWarning] = useState('')
   const [error, setError] = useState('')
@@ -123,13 +124,17 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
           setChecked(true)
           if (!status) {
             setHealth(null)
+            setObservedAt(null)
             setWarning('')
             update(null)
             return // Pairing restarts the poller.
           }
           setHealth(status)
+          // Receipt on this Mac. The agent does not timestamp its individual sensors.
+          const received = Date.now()
+          setObservedAt(received)
           setWarning('')
-          nextHealth = Date.now() + 4000
+          nextHealth = received + 4000
           const latest = status.latest
           if (latest && !status.synced && latest.id !== cursor.current?.run.id) {
             update({ run: latest, events: [], archived: null })
@@ -217,6 +222,7 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
   }
   return {
     health,
+    observedAt,
     checked,
     progress,
     busy,
@@ -240,6 +246,7 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
       act(async () => {
         await invoke('forget_agent')
         setHealth(null)
+        setObservedAt(null)
         setWarning('')
         update(null)
       }),

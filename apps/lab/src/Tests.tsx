@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Activity, ArrowRight, Cpu, Link2, Monitor, Play, RefreshCw, ShieldCheck, Square } from 'lucide-react'
 import {
   discover,
@@ -14,6 +14,8 @@ import {
 import { date, ExecutionStatus, fmt, Modal, Select } from './shared'
 import type { Entry } from './library'
 import { eventName } from './Trace'
+import { stages } from './ReportSummary'
+import { ObservationTime, useFreshHealth } from './Workstation'
 
 function Pair({ agent }: { agent: Agent }) {
   const [devices, setDevices] = useState<Device[]>([])
@@ -364,6 +366,30 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
   )
 }
 
+function LiveSample({ agent }: { agent: Agent }) {
+  const live = useFreshHealth(agent)
+  const gpu = live?.gpu
+  return (
+    <small>
+      {gpu
+        ? 'Device sample · GPU ' +
+          (gpu.utilization_pct == null ? 'unavailable' : gpu.utilization_pct + '%') +
+          ' · VRAM ' +
+          fmt(gpu.total_mib - gpu.free_mib) +
+          ' MiB'
+        : agent.health && !live
+          ? 'Stale readings'
+          : 'Device sample unavailable'}
+      {agent.observedAt !== null && (
+        <>
+          {' '}
+          · <ObservationTime at={agent.observedAt} live={!!live} />
+        </>
+      )}
+    </small>
+  )
+}
+
 export function RunBar({
   agent,
   monitor,
@@ -395,13 +421,7 @@ export function RunBar({
           {date(run.utc)} · {last ? eventName(last) : run.id.slice(0, 10)}
           {!syncing && status !== 'completed' && run.error && ' · ' + run.error}
         </small>
-        {active && agent.health?.gpu && !monitor && (
-          <small>
-            Device sample · GPU{' '}
-            {agent.health.gpu.utilization_pct == null ? '—' : agent.health.gpu.utilization_pct + '%'} · VRAM{' '}
-            {fmt(agent.health.gpu.total_mib - agent.health.gpu.free_mib)} MiB
-          </small>
-        )}
+        {active && !monitor && <LiveSample agent={agent} />}
       </div>
       <div className="actions">
         {active && (
@@ -463,22 +483,32 @@ export function Tests({
   monitor,
   open,
   archived,
+  focusSuite,
 }: {
   agent: Agent
   monitor: () => void
   open: (id: string) => void
   archived?: Entry
+  focusSuite?: string
 }) {
   const [confirm, setConfirm] = useState(false)
+  const page = useRef<HTMLDivElement>(null)
   const h = agent.health
+  const live = useFreshHealth(agent)
+  const target = stages.find((stage) => stage.key === focusSuite && !standardized(stage.suite))
+  const available = target && h?.suites.includes(target.suite)
   const unpaired = !h && agent.checked && !agent.warning
   const pending = agent.warning ? 'Reconnecting' : 'Checking pairing…'
   return (
-    <div className="page tests-page">
+    <div className="page tests-page" ref={page}>
       <div className="bar">
         <h1>Windows workstation</h1>
         {(h || agent.warning) && (
-          <button className="link" disabled={agent.busy || agent.reporting || agent.updating} onClick={() => setConfirm(true)}>
+          <button
+            className="link"
+            disabled={agent.busy || agent.reporting || agent.updating}
+            onClick={() => setConfirm(true)}
+          >
             Forget device
           </button>
         )}
@@ -488,17 +518,51 @@ export function Tests({
           <Monitor />
           {h?.device ?? 'Windows agent'}
         </span>
-        <span className={h ? 'good' : 'muted'}>
+        <span className={live ? 'good' : h ? 'warn' : 'muted'}>
           <i className="dot" />
-          {h ? 'Connected via Tailscale' : unpaired ? 'Not paired' : pending}
+          {live ? 'Connected via Tailscale' : h ? 'Stale readings' : unpaired ? 'Not paired' : pending}
         </span>
+        <ObservationTime at={agent.observedAt} live={!!live} />
         {h && <span>Protocol v{h.v}</span>}
       </div>
       <ConnectionNotice agent={agent} />
+      {target && (
+        <div className="notice neutral">
+          <strong>{target.label}</strong>
+          <span>
+            {!h
+              ? 'Connect the Windows agent to check availability.'
+              : !available
+                ? 'This agent does not offer this test.'
+                : target.suite === 'qualification'
+                  ? 'Choose Cognitive qualification, then set Configuration to ' +
+                    (target.key === 'heldout' ? 'Held-out.' : 'Baseline.')
+                  : 'Choose ' + suites[target.suite] + ' under Test suite.'}
+          </span>
+          {available && (
+            <button
+              type="button"
+              className="link"
+              onClick={() => page.current?.querySelector<HTMLSelectElement>('.configure select')?.focus()}
+            >
+              Find controls
+            </button>
+          )}
+        </div>
+      )}
       <RunBar agent={agent} monitor={monitor} open={open} archived={archived} />
       {h ? (
         <>
-          <Hardware health={h} />
+          {live ? (
+            <Hardware health={live} />
+          ) : (
+            <div className="notice">
+              Waiting for fresh workstation readings.
+              <button className="secondary" disabled={agent.busy} onClick={agent.reconnect}>
+                Retry now
+              </button>
+            </div>
+          )}
           <Configure health={h} agent={agent} monitor={monitor} />
         </>
       ) : (

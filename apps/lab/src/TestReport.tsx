@@ -180,7 +180,7 @@ export function TestReport({ batch, disabled }: { batch: Batch; disabled: boolea
   )
 }
 
-export function ReportProgress({ batch, open }: { batch: Batch; open: (id: string) => void }) {
+export function ReportProgress({ batch, open, viewGroup }: { batch: Batch; open: (id: string) => void; viewGroup?: (key: string) => void }) {
   const { session, notice, active, agent, entries } = batch
   if (!session && !notice && !active) return null
   const group = session?.group
@@ -201,13 +201,13 @@ export function ReportProgress({ batch, open }: { batch: Batch; open: (id: strin
           <button className="icon" aria-label="Dismiss test report" onClick={batch.dismiss}><X size={16} /></button>
         )}
       </div>
-      {session && <p>{session.target.model} · <code>{session.target.commit}</code> · <code>{session.target.digest}</code></p>}
+      {session && !viewGroup && <p>{session.target.model} · <code>{session.target.commit}</code> · <code>{session.target.digest}</code></p>}
       {active && <p>{agent.warning || 'Keep Lab open for the remaining stages. Follow the active job in Live inspector.'}</p>}
       {notice && <p className="warn">{notice} {agent.error}</p>}
       {session?.issues.map((issue) => <p key={issue} className="bad">{issue}</p>)}
-      {group && !active && (
-        <ReportSummary group={group} entries={entries} open={(id) => { batch.dismiss(); open(id) }} />
-      )}
+      {group && !active && (viewGroup
+        ? <button className="link" onClick={() => viewGroup(group)}>View report</button>
+        : <ReportSummary group={group} entries={entries} open={(id) => { batch.dismiss(); open(id) }} />)}
     </section>
   )
 }

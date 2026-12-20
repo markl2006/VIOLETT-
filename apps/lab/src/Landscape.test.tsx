@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import examples from '../fixtures/smoke-injected.json'
 import { App } from './App'
+import { modeKey } from './Navigation'
 import type { Benchmark, Health, Observation, Run } from './agent'
 import type { Report } from './landscape/analysis'
 import { emptyMetadata, type Entry } from './library'
@@ -67,6 +68,7 @@ function archive(suite: Benchmark, hex: string, day: number) {
 
 const invoke = vi.fn()
 beforeEach(() => {
+  localStorage.setItem(modeKey, 'advanced')
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true
   }
@@ -77,6 +79,7 @@ beforeEach(() => {
   mockIPC(invoke)
 })
 afterEach(() => {
+  localStorage.removeItem(modeKey)
   cleanup()
   clearMocks()
 })
@@ -202,7 +205,7 @@ it('launches the approved preset from Benchmarks, drains the restricted trace an
   click('View results')
   await screen.findByText('Matched smoke run')
   click('History')
-  click(/MMLU-Pro smoke · live · 8 tasks/)
+  click(/MMLU-Pro smoke.*Live inference · Small smoke sample · 8 tasks/)
   expect(await screen.findByRole('heading', { name: title })).toBeTruthy()
   expect(document.querySelector('img[onerror]')).toBeNull()
   click('Open in Intelligence Landscape')
