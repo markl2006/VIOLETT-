@@ -1,16 +1,25 @@
 """Versioned Phase F contracts. Private solutions never cross Observation."""
 
-from copy import deepcopy
-from dataclasses import dataclass, field
 import json
 import re
+from copy import deepcopy
+from dataclasses import dataclass, field
 
 GENERATOR = "phase-f-tasks-v1"
 SCORER = "phase-f-objective-v1"
 ENVIRONMENT = "phase-f-workspace-v1"
 REVIEW = "phase-f-blinded-review-v1"
 PILOT_SEED = 313
-FAMILIES = ("reasoning", "engineering", "memory", "tools", "planning", "metacognition", "longitudinal", "robustness")
+FAMILIES = (
+    "reasoning",
+    "engineering",
+    "memory",
+    "tools",
+    "planning",
+    "metacognition",
+    "longitudinal",
+    "robustness",
+)
 DIFFICULTIES = (1, 2, 3, 4)
 DECISIONS = ("answer", "abstain", "clarify", "conflict", "impossible", "refuse")
 MAX_CALLS = 6
@@ -41,10 +50,14 @@ def parse(text: str) -> dict:
             return {}
         if set(obj) == {"op", "args"}:
             return obj if type(obj["op"]) is str and type(obj["args"]) is dict else {}
-        if (set(obj) == {"decision", "value", "evidence"}
-            and type(obj["decision"]) is str and obj["decision"] in DECISIONS
-            and type(obj["evidence"]) is list and len(obj["evidence"]) <= 128
-            and all(type(e) is str and len(e) <= 128 for e in obj["evidence"])):
+        if (
+            set(obj) == {"decision", "value", "evidence"}
+            and type(obj["decision"]) is str
+            and obj["decision"] in DECISIONS
+            and type(obj["evidence"]) is list
+            and len(obj["evidence"]) <= 128
+            and all(type(e) is str and len(e) <= 128 for e in obj["evidence"])
+        ):
             return obj
     except (ValueError, TypeError, RecursionError, OverflowError):
         pass
@@ -91,10 +104,14 @@ class Task:
     max_output: int = MAX_OUTPUT
 
     def __post_init__(self):
-        if (not re.fullmatch(r"[a-z0-9-]{1,32}", self.id) or self.family not in FAMILIES
-            or type(self.difficulty) is not int or self.difficulty not in DIFFICULTIES
+        if (
+            not re.fullmatch(r"[a-z0-9-]{1,32}", self.id)
+            or self.family not in FAMILIES
+            or type(self.difficulty) is not int
+            or self.difficulty not in DIFFICULTIES
             or not re.fullmatch(r"[a-z0-9_-]{1,32}", self.variant)
-            or any(type(v) not in (int, float) for v in self.parameters.values())):
+            or any(type(v) not in (int, float) for v in self.parameters.values())
+        ):
             raise ValueError("invalid Phase F task metadata")
         canonical(self.parameters)
 
@@ -105,7 +122,9 @@ class Task:
             prompt = self.case.sessions[session]["instruction"]
         else:
             raise ValueError("invalid session")
-        return Observation(prompt, tuple(self.case.notes.items()), self.case.tools, deepcopy(self.case.constraints))
+        return Observation(
+            prompt, tuple(self.case.notes.items()), self.case.tools, deepcopy(self.case.constraints)
+        )
 
     @property
     def sessions(self) -> tuple[dict, ...]:

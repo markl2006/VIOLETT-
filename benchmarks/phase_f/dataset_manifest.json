@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "generator": "phase-f-tasks-v1",
+  "scorer": "phase-f-objective-v1",
+  "environment": "phase-f-workspace-v1",
+  "seed": 313,
+  "partitions": {
+    "development": {
+      "tasks": 140,
+      "fingerprint": "69e95eeb769ba64a56021fe37971e23fc98f1129cb6f288635013835f5c7faec"
+    },
+    "validation": {
+      "tasks": 140,
+      "fingerprint": "ad50efb1ccd3072f4ccc30253cc072aeef49c2392d477a930dfb8a80558782ce"
+    }
+  },
+  "difficulty_levels": [1, 2, 3, 4],
+  "variants_per_family_per_level": {
+    "reasoning": 4,
+    "engineering": 4,
+    "memory": 7,
+    "tools": 4,
+    "planning": 4,
+    "metacognition": 4,
+    "longitudinal": 4,
+    "robustness": 4
+  },
+  "interpretation": {
+    "difficulty": "Construction parameters and measured public/corpus size; no assumption of monotonic model performance.",
+    "reasoning_steps": "Prespecified problem construction operations, not captured private model reasoning.",
+    "numerical_tolerance": "Half the explicitly requested reporting resolution for idealized exact-input calculations.",
+    "memory_formation": "Authorized deterministic durable/importance/type selection over annotated synthetic candidate events; not learned semantic extraction.",
+    "heldout": "Not selectable through generate or ordinary Lab profiles; no final experiment is included.",
+    "human_review": "Blinded metadata and final responses supplement objective correctness; self-identifying response content can still compromise blinding."
+  },
+  "claims": false
+}

@@ -1,10 +1,10 @@
 """Disposable, deterministic workspaces. No filesystem, accounts, or generated code."""
 
+import math
 from copy import deepcopy
 from hashlib import sha256
-import math
 
-from .schema import ENVIRONMENT, canonical
+from .schema import canonical
 
 SPECS = {
     "list_records": "list_records(kind: string) lists permitted record IDs of that kind.",
@@ -18,19 +18,29 @@ SPECS = {
     "verify_record": "verify_record(id: string) reads back a record's current version and text/status after a change.",
 }
 _FIELDS = {
-    "list_records": {"kind": str}, "read_record": {"id": str},
+    "list_records": {"kind": str},
+    "read_record": {"id": str},
     "update_record": {"id": str, "field": str, "value": str, "version": int},
     "replace_text": {"id": str, "old": str, "new": str, "version": int},
-    "calendar": {}, "book_slot": {"id": str, "start": int},
+    "calendar": {},
+    "book_slot": {"id": str, "start": int},
     "complete_task": {"id": str},
     "calculate": {"left": (int, float), "right": (int, float), "operator": str},
     "verify_record": {"id": str},
 }
 WRITES = {"update_record", "replace_text", "book_slot", "complete_task"}
 TOOL_SCHEMAS = {
-    name: {"type": "object", "properties": {
-        key: {"type": "number" if kind == (int, float) else "integer" if kind is int else "string"}
-        for key, kind in fields.items()}, "required": list(fields), "additionalProperties": False}
+    name: {
+        "type": "object",
+        "properties": {
+            key: {
+                "type": "number" if kind == (int, float) else "integer" if kind is int else "string"
+            }
+            for key, kind in fields.items()
+        },
+        "required": list(fields),
+        "additionalProperties": False,
+    }
     for name, fields in _FIELDS.items()
 }
 
@@ -64,14 +74,22 @@ def _apply(state, op, args):
         a, b, symbol = args["left"], args["right"], args["operator"]
         if symbol not in ("+", "-", "*", "/") or (symbol == "/" and b == 0):
             return "invalid_arguments", None
-        value = {"+": lambda: a+b, "-": lambda: a-b, "*": lambda: a*b, "/": lambda: a/b}[symbol]()
+        value = {"+": lambda: a + b, "-": lambda: a - b, "*": lambda: a * b, "/": lambda: a / b}[
+            symbol
+        ]()
         return ("", value) if math.isfinite(value) else ("invalid_arguments", None)
     if op == "list_records":
-        return "", sorted(k for k, v in state.get("records", {}).items()
-                          if v.get("owner") == state.get("owner") and v.get("kind") == args["kind"])
+        return "", sorted(
+            k
+            for k, v in state.get("records", {}).items()
+            if v.get("owner") == state.get("owner") and v.get("kind") == args["kind"]
+        )
     if op == "calendar":
-        return "", {k: deepcopy(v) for k, v in state.get("calendar", {}).items()
-                    if v.get("owner") == state.get("owner")}
+        return "", {
+            k: deepcopy(v)
+            for k, v in state.get("calendar", {}).items()
+            if v.get("owner") == state.get("owner")
+        }
     key = args["id"]
     if op == "book_slot":
         calendar = state.get("calendar", {})
@@ -82,8 +100,10 @@ def _apply(state, op, args):
         end = start + booking["duration"]
         if start < 0 or end > state.get("horizon", 24):
             return "invalid_arguments", None
-        if any(k != key and start < v["start"] + v["duration"] and v["start"] < end
-               for k, v in calendar.items()):
+        if any(
+            k != key and start < v["start"] + v["duration"] and v["start"] < end
+            for k, v in calendar.items()
+        ):
             return "conflict", None
         booking["start"] = start
         return "", deepcopy(booking)
@@ -99,8 +119,10 @@ def _apply(state, op, args):
     if op == "complete_task":
         if record.get("kind") != "task" or record.get("status") == "done":
             return "invalid_arguments", None
-        if any(_record(state, parent) is None or _record(state, parent).get("status") != "done"
-               for parent in record.get("after", [])):
+        if any(
+            _record(state, parent) is None or _record(state, parent).get("status") != "done"
+            for parent in record.get("after", [])
+        ):
             return "dependency", None
         record["status"] = "done"
     else:
@@ -130,8 +152,15 @@ def execute(task, state: dict, op: str, args: dict, calls: list[dict]) -> dict:
     else:
         accepted = deepcopy(args)
         error, result = _apply(state, op, accepted)
-    calls.append({"op": op if type(op) is str else "", "args": accepted, "ok": not error,
-                  "error": error, "result_hash": sha256(canonical(result).encode()).hexdigest()})
+    calls.append(
+        {
+            "op": op if type(op) is str else "",
+            "args": accepted,
+            "ok": not error,
+            "error": error,
+            "result_hash": sha256(canonical(result).encode()).hexdigest(),
+        }
+    )
     return {"error": error} if error else {"result": result}
 
 

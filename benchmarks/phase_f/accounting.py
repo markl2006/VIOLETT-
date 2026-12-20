@@ -13,14 +13,31 @@ from ..local_models import Meter
 
 TIMINGS = ("duration_ns", "eval_ns", "prompt_eval_ns", "load_ns")
 USAGE = ("input_tokens", "output_tokens")
-WIRE = dict(zip(USAGE + TIMINGS, (
-    "prompt_eval_count", "eval_count", "total_duration", "eval_duration",
-    "prompt_eval_duration", "load_duration",
-), strict=True))
+WIRE = dict(
+    zip(
+        USAGE + TIMINGS,
+        (
+            "prompt_eval_count",
+            "eval_count",
+            "total_duration",
+            "eval_duration",
+            "prompt_eval_duration",
+            "load_duration",
+        ),
+        strict=True,
+    )
+)
 LIMITS = {"output_limit", "generation_limit", "context_limit", "step_limit", "deadline_exceeded"}
 ERRORS = LIMITS | {
-    "invalid_tool_call", "provider_protocol", "provider_failed", "incomplete_response",
-    "provider_timeout", "provider_disconnected", "cancelled", "missing_usage", "inference_failure",
+    "invalid_tool_call",
+    "provider_protocol",
+    "provider_failed",
+    "incomplete_response",
+    "provider_timeout",
+    "provider_disconnected",
+    "cancelled",
+    "missing_usage",
+    "inference_failure",
 }
 
 
@@ -60,7 +77,9 @@ class Ledger(Meter):
     def budget(self) -> Budget:
         if not self.allowance():
             raise ModelError("generation_limit")
-        return Budget(context_tokens=8192-self.max_output, output_tokens=self.allowance(), seconds=120)
+        return Budget(
+            context_tokens=8192 - self.max_output, output_tokens=self.allowance(), seconds=120
+        )
 
     async def stream(self, prompt, budget):
         if prompt.tools or prompt.definitions or prompt.requested:
@@ -68,10 +87,18 @@ class Ledger(Meter):
         size = input_size(prompt)
         cap = min(self.allowance(size), budget.output_tokens)
         if cap <= 0:
-            raise ModelError("context_limit" if size > budget.context_tokens else "generation_limit")
+            raise ModelError(
+                "context_limit" if size > budget.context_tokens else "generation_limit"
+            )
         attempt = dict.fromkeys(WIRE)
-        attempt.update(input_bound=size, output_cap=cap, output_bytes=0, completed=False,
-                       error=None, elapsed_ns=0)
+        attempt.update(
+            input_bound=size,
+            output_cap=cap,
+            output_bytes=0,
+            completed=False,
+            error=None,
+            elapsed_ns=0,
+        )
         self.calls.append(attempt)
         self.inputs.append(size)
         start = perf_counter_ns()
@@ -87,7 +114,9 @@ class Ledger(Meter):
         finish = None
         native = False
         try:
-            async with aclosing(provider.stream(prompt, replace(budget, output_tokens=cap))) as stream:
+            async with aclosing(
+                provider.stream(prompt, replace(budget, output_tokens=cap))
+            ) as stream:
                 async for part in stream:
                     if finish is not None:
                         raise ModelError("provider_protocol")
@@ -109,8 +138,11 @@ class Ledger(Meter):
                     else:
                         raise ModelError("provider_protocol")
             if finish is None or finish.reason != "stop":
-                raise ModelError("output_limit" if finish and finish.reason == "length"
-                                 else "incomplete_response")
+                raise ModelError(
+                    "output_limit"
+                    if finish and finish.reason == "length"
+                    else "incomplete_response"
+                )
             if consumption([attempt]) is None:
                 raise ModelError("missing_usage")
             if attempt["output_tokens"] > cap:

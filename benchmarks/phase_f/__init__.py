@@ -1,1 +1,1 @@
-"""Versioned development experiments. No account, model or holdout access on import."""
+"""Phase F evaluation; Phase E definitions and evidence remain untouched."""
