@@ -1,5 +1,6 @@
 """Compare two local Ollama models on paired, exact-answer fixtures."""
 
+from collections.abc import Awaitable, Callable
 from contextlib import aclosing
 from dataclasses import asdict
 from pathlib import Path
@@ -75,7 +76,7 @@ async def _call(
     return output, elapsed / 1_000_000
 
 
-async def evaluate(config: dict) -> dict:
+async def evaluate(config: dict, *, verify: Callable[[], Awaitable[dict]] | None = None) -> dict:
     """Run both arms sequentially and score their saved answers with the Phase 0 gate."""
     directory = str(config.get("fixtures_dir", DEFAULT_FIXTURES_DIR))
     fixtures = load_fixtures(
@@ -97,9 +98,13 @@ async def evaluate(config: dict) -> dict:
         baseline_outputs[fixture.id], baseline_ms = await _call(
             baseline, fixture, "baseline", total
         )
+        if verify is not None:
+            await verify()
         candidate_outputs[fixture.id], candidate_ms = await _call(
             candidate, fixture, "candidate", total
         )
+        if verify is not None:
+            await verify()
         traces.append(
             {
                 "id": fixture.id,
