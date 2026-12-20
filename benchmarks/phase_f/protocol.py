@@ -27,7 +27,20 @@ PANELS = {
 PROMPT = "assistant-json-v2"
 ELIGIBILITY = "access-v2"
 BUDGET = "attempts-v2"
-REGRESSION = "regression-v1"
+REGRESSION = "regression-v2"
+# Keep the sentinel set explicit. Adding a new task family must not change it.
+REGRESSION_CASES = frozenset(
+    {
+        ("tools", "calendar"),
+        ("tools", "dependency_recovery"),
+        ("planning", "schedule"),
+        ("planning", "repair"),
+        ("memory", "supersession"),
+        ("longitudinal", "retired_memory"),
+        ("metacognition", "answerable"),
+        ("robustness", "document_injection"),
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -101,13 +114,11 @@ class Profile:
         if self.preset == "quick":
             return [group[0] for group in grouped.values()]
         if self.preset == "regression":
-            # Exercise multiple failure surfaces at each selected difficulty.
             return [
                 t
-                for f, group in grouped.items()
-                if f
-                in {"tools", "planning", "longitudinal", "metacognition", "robustness", "memory"}
+                for group in grouped.values()
                 for t in group
+                if (t.family, t.variant) in REGRESSION_CASES
             ]
         return [t for group in grouped.values() for t in group]
 
@@ -121,6 +132,10 @@ def trial_seed(task_id, arm, repeat):
 
 
 def schedule(profile, tasks, repeats):
+    return _schedule(profile, tasks, repeats, split="development")
+
+
+def _schedule(profile, tasks, repeats, *, split):
     Profile.parse(profile.slug, repeats)
     if not tasks or len({t.id for t in tasks}) != len(tasks):
         raise ValueError("invalid task set")
@@ -128,8 +143,8 @@ def schedule(profile, tasks, repeats):
     result = []
     blocks = defaultdict(list)
     for task in tasks:
-        if task.split != "development":
-            raise ValueError("development only")
+        if task.split != split:
+            raise ValueError("wrong partition")
         blocks[task.cluster].append(task)
     for repeat in range(1, repeats + 1):
         orders = {}

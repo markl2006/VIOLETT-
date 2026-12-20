@@ -19,7 +19,7 @@ from ..qualification import _memory, _physical_memory
 from .adapters import INSTRUCTIONS
 from .diagnosis import incomplete, progress
 from .protocol import DEFAULT, Profile, manifest, schedule, trial_seed
-from .runner import trial
+from .runner import _trial
 from .schema import CONTEXT, PILOT_SEED
 from .statistics import summarize
 
@@ -56,6 +56,18 @@ async def evaluate(
     sample=None,
     memory=None,
 ):
+    return await _conduct(
+        provider,
+        digest,
+        live=live,
+        repeats=repeats,
+        sample=sample,
+        memory=memory,
+        prepared=prepare(configuration, repeats, commit),
+    )
+
+
+async def _conduct(provider, digest, *, live, repeats, sample, memory, prepared):
     injected = provider.transport is not None or sample is not None or memory is not None
     if injected and (provider.transport is None or sample is None or memory is None):
         raise ModelError("complete_fixture_required")
@@ -68,7 +80,7 @@ async def evaluate(
         or provider.model not in ("qwen3.5:9b", "qwen3.5:9b-q4_K_M")
     ):
         raise ModelError("invalid_configuration")
-    profile, method, plan = prepare(configuration, repeats, commit)
+    profile, method, plan = prepared
     checks = {}
     rows = []
     read_ram = memory or _physical_memory
@@ -114,7 +126,7 @@ async def evaluate(
                     provider, transport=_Sampling(transport, trial_seed(task.id, arm, repeat))
                 )
                 with lab_trace.capture(lambda *_: None):
-                    row = await trial(sampled, task, arm, repeat, profile)
+                    row = await _trial(sampled, task, arm, repeat, profile, split=method["split"])
                 gpu = (await snapshot())["gpu"]
                 row.update(
                     gpu_pct=gpu["utilization_pct"], vram_mib=gpu["total_mib"] - gpu["free_mib"]

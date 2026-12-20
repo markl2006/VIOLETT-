@@ -130,6 +130,39 @@ class Evidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             summarize(rows + [rows[1]])
 
+    def test_aa_requires_equivalence_and_precision_not_merely_a_zero_crossing(self):
+        def control(size, displaced=False):
+            rows = []
+            for i in range(size):
+                for arm in ("A", "A2"):
+                    passed = i % 2 == 0
+                    if arm == "A2" and (i < 2 or displaced and i % 4 == 0):
+                        passed = not passed
+                    rows.append(
+                        {
+                            "task": str(i),
+                            "cluster": str(i),
+                            "family": "reasoning",
+                            "difficulty": 2,
+                            "arm": arm,
+                            "repeat": 1,
+                            "success": passed,
+                            "integrity": True,
+                            "elapsed_ns": 1,
+                            "failure": None if passed else "incorrect_reasoning",
+                            "missing": False,
+                            "calls": [{"input_tokens": 1, "output_tokens": 1}],
+                        }
+                    )
+            return summarize(rows)
+
+        wide = control(32)
+        self.assertLess(wide["aa"]["low"], 0)
+        self.assertGreater(wide["aa"]["high"], 0)
+        self.assertFalse(wide["aa_ok"])
+        self.assertTrue(control(120)["aa_ok"])
+        self.assertFalse(control(120, displaced=True)["aa_ok"])
+
 
 class ScorerBoundary(unittest.TestCase):
     def test_refuse_fabricated_receipts_and_duplicate_keys(self):

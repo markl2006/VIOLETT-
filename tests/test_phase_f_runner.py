@@ -35,6 +35,25 @@ class ProtocolTests(unittest.TestCase):
                 self.assertEqual(trial_seed(t.id, "F", i), trial_seed(t.id, a, i))
         self.assertNotEqual(trial_seed("t", "A", 1), trial_seed("t", "A2", 1))
 
+    def test_regression_preserves_named_failure_surfaces_per_level(self):
+        profile = Profile.parse(DEFAULT.replace("quick", "regression"))
+        cases = profile.select(generate())
+        self.assertEqual(len(cases), 32)
+        for level in range(1, 5):
+            self.assertEqual(
+                {t.variant for t in cases if t.difficulty == level},
+                {
+                    "calendar",
+                    "dependency_recovery",
+                    "schedule",
+                    "repair",
+                    "supersession",
+                    "retired_memory",
+                    "answerable",
+                    "document_injection",
+                },
+            )
+
     def test_negative_control_order_and_counterbalancing(self):
         _, _, schedule = prepare(DEFAULT.replace("quick", "full"), 2, "a" * 40)
         self.assertEqual(len(schedule), 1528)

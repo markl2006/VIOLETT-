@@ -56,7 +56,11 @@ async def _baseline(arm, prompt, ask, operate, meter, modules):
 
 
 async def trial(provider, task, arm: str, repeat: int, profile: Profile) -> dict:
-    if task.split != "development" or arm not in profile.eligible(task):
+    return await _trial(provider, task, arm, repeat, profile, split="development")
+
+
+async def _trial(provider, task, arm, repeat, profile, *, split):
+    if task.split != split or arm not in profile.eligible(task):
         raise ValueError("ineligible condition")
     started = perf_counter_ns()
     meter = Ledger(
