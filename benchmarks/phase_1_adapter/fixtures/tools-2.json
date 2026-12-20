@@ -1,0 +1,6 @@
+{
+  "id": "tools-2",
+  "family": "tools",
+  "task": "A weather tool returned {\"temperature\":18,\"humidity\":62}. What temperature did it report? Reply with only the number.",
+  "expected": "18"
+}

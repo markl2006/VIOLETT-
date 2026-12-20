@@ -1,0 +1,6 @@
+{
+  "id": "memory-2",
+  "family": "memory",
+  "task": "The red locker has code 531. The blue locker has code 827. What is the red locker's code? Reply with only the number.",
+  "expected": "531"
+}

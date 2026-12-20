@@ -1,0 +1,6 @@
+{
+  "id": "planning-2",
+  "family": "planning",
+  "task": "A bus leaves in 25 minutes. The walk to the stop takes 10 minutes. How many minutes can you wait before starting the walk? Reply with only the number.",
+  "expected": "15"
+}

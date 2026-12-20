@@ -1,0 +1,6 @@
+{
+  "id": "reasoning-1",
+  "family": "reasoning",
+  "task": "There are 3 boxes with 4 pens each. You give away 2 pens. How many remain? Reply with only the number.",
+  "expected": "10"
+}

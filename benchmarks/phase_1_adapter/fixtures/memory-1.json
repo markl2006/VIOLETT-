@@ -1,0 +1,6 @@
+{
+  "id": "memory-1",
+  "family": "memory",
+  "task": "The meeting was first booked in Maple, then moved to Cedar. What is the current room? Reply with only the room name.",
+  "expected": "Cedar"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "tools-1",
+  "family": "tools",
+  "task": "Choose a tool to find the sum of two prices. The available tools are calendar, calculator and timer. Reply with only the lowercase tool name.",
+  "expected": "calculator"
+}

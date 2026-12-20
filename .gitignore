@@ -101,3 +101,4 @@ memory/facts.json
 memory/Profile.md
 experiments/voice/samples/
 docs/violett/prime_host_5h/evidence/
+.venv/
