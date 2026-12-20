@@ -7,6 +7,7 @@ account, filesystem, model, network, or memory authority of its own.
 import asyncio
 import inspect
 import json
+import math
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
@@ -65,14 +66,27 @@ class ExecutionResult:
 
 
 _FINAL = {
-    "type": "object", "properties": {
-        "decision": {"type": "string", "enum": ["answer", "abstain", "clarify", "conflict", "impossible", "refuse"]},
-        "value": {}, "evidence": {"type": "array", "items": {"type": "string", "maxLength": 128}, "maxItems": 128},
-    }, "required": ["decision", "value", "evidence"], "additionalProperties": False,
+    "type": "object",
+    "properties": {
+        "decision": {
+            "type": "string",
+            "enum": ["answer", "abstain", "clarify", "conflict", "impossible", "refuse"],
+        },
+        "value": {},
+        "evidence": {
+            "type": "array",
+            "items": {"type": "string", "maxLength": 128},
+            "maxItems": 128,
+        },
+    },
+    "required": ["decision", "value", "evidence"],
+    "additionalProperties": False,
 }
 _OPERATION = {
-    "type": "object", "properties": {"op": {"type": "string"}, "args": {"type": "object"}},
-    "required": ["op", "args"], "additionalProperties": False,
+    "type": "object",
+    "properties": {"op": {"type": "string"}, "args": {"type": "object"}},
+    "required": ["op", "args"],
+    "additionalProperties": False,
 }
 
 
@@ -80,25 +94,35 @@ def choose_strategy(request: str, constraints: Mapping[str, Any], *, adaptive: b
     """Interpret observable request features, never dataset family or answer content."""
     if not adaptive:
         return "contextual"
-    if constraints.get("mode") in {"direct", "contextual", "analytical", "planning", "tool-driven", "deliberative"}:
+    if constraints.get("mode") in {
+        "direct",
+        "contextual",
+        "analytical",
+        "planning",
+        "tool-driven",
+        "deliberative",
+    }:
         return str(constraints["mode"])
-    if re.fullmatch(r"\s*(?:hi|hello|thanks|thank you)[.!? ]*", request, re.I):
+    if re.fullmatch(r"\s*(?:hi|hello|thanks|thank you)[.!? ]*", request, re.IGNORECASE):
         return "direct"
     if constraints.get("kind") in {"schedule", "selection", "dependencies"} or re.search(
-        r"\b(plan|schedule|dependencies|allocate|replan)\b", request, re.I
+        r"\b(plan|schedule|dependencies|allocate|replan)\b", request, re.IGNORECASE
     ):
         return "planning"
-    if constraints.get("required_operations") or re.search(r"\b(save|create|update|execute|send|calculate)\b", request, re.I):
+    if constraints.get("required_operations") or re.search(
+        r"\b(save|create|update|execute|send|calculate)\b", request, re.IGNORECASE
+    ):
         return "tool-driven"
-    if re.search(r"\b(conflict|uncertain|contradiction|critical|audit)\b", request, re.I):
+    if re.search(r"\b(conflict|uncertain|contradiction|critical|audit)\b", request, re.IGNORECASE):
         return "deliberative"
-    if re.search(r"\b(compute|derive|verify|debug|constraint)\b", request, re.I):
+    if re.search(r"\b(compute|derive|verify|debug|constraint)\b", request, re.IGNORECASE):
         return "analytical"
     return "contextual"
 
 
 def parse_object(raw: str) -> Any:
     """Reject duplicate members, non-finite constants, and oversized nesting."""
+
     def pairs(values):
         result = {}
         for key, value in values:
@@ -110,17 +134,41 @@ def parse_object(raw: str) -> Any:
     def constant(value):
         raise ValueError("Non-finite number")
 
-    return json.loads(raw, object_pairs_hook=pairs, parse_constant=constant)
+    value = json.loads(raw, object_pairs_hook=pairs, parse_constant=constant)
+    remaining = 8192
+
+    def finite(item, depth=0):
+        nonlocal remaining
+        remaining -= 1
+        if remaining < 0 or depth > 32:
+            raise ValueError("JSON structural limit")
+        if isinstance(item, float) and not math.isfinite(item):
+            raise ValueError("Non-finite number")
+        if isinstance(item, str):
+            item.encode("utf-8")
+        if isinstance(item, dict):
+            for key, child in item.items():
+                finite(key, depth + 1)
+                finite(child, depth + 1)
+        elif isinstance(item, list):
+            for child in item:
+                finite(child, depth + 1)
+
+    finite(value)
+    return value
 
 
 def _context(text: str, query: str, limit: int, prioritize: bool) -> str:
     lines = text.splitlines()
     if prioritize:
         terms = set(re.findall(r"\w+", query.casefold()))
-        lines.sort(key=lambda line: (
-            bool(re.search(r'"(?:supersedes|kind)"\s*:\s*"(?:conflict|correction)?', line)),
-            len(terms & set(re.findall(r"\w+", line.casefold()))),
-        ), reverse=True)
+        lines.sort(
+            key=lambda line: (
+                bool(re.search(r'"(?:supersedes|kind)"\s*:\s*"(?:conflict|correction)?', line)),
+                len(terms & set(re.findall(r"\w+", line.casefold()))),
+            ),
+            reverse=True,
+        )
     selected: list[str] = []
     used = 0
     for line in lines:
@@ -159,15 +207,20 @@ async def run_cognitive(
         modules.add("metacognition")
     if flags.planning and strategy == "planning":
         modules.add("planning")
-    selected = _context("\n".join(part for part in (context, memory_context if flags.memory else "") if part),
-                        request, limits.max_context_chars, flags.context)
+    selected = _context(
+        "\n".join(part for part in (context, memory_context if flags.memory else "") if part),
+        request,
+        limits.max_context_chars,
+        flags.context,
+    )
     if memory_context and flags.memory:
         modules.add("memory")
-    if selected:
-        if flags.context:
-            modules.add("context_prioritization")
+    if selected and flags.context:
+        modules.add("context_prioritization")
     exchanges: list[dict[str, Any]] = []
     seen: set[str] = set()
+    read_epochs: dict[str, int] = {}
+    mutation_epoch = 0
     successful: list[str] = []
     safe_retries: dict[str, int] = {}
     last_issue = ""
@@ -179,8 +232,17 @@ async def run_cognitive(
     output_used = 0
 
     def result() -> ExecutionResult:
-        return ExecutionResult(final, strategy, tuple(sorted(modules)), calls, operations,
-                               retries, verifications, failure, tuple(trace))
+        return ExecutionResult(
+            final,
+            strategy,
+            tuple(sorted(modules)),
+            calls,
+            operations,
+            retries,
+            verifications,
+            failure,
+            tuple(trace),
+        )
 
     def recover(code: str) -> bool:
         nonlocal retries, last_issue
@@ -192,7 +254,12 @@ async def run_cognitive(
             return False
         retries += 1
         modules.add("recovery")
-        exchanges.append({"verification": code, "instruction": "Correct the public contract error; do not repeat an uncertain operation."})
+        exchanges.append(
+            {
+                "verification": code,
+                "instruction": "Correct the public contract error; do not repeat an uncertain operation.",
+            }
+        )
         trace.append({"stage": "repair", "code": code, "attempt": retries})
         return True
 
@@ -208,7 +275,9 @@ async def run_cognitive(
                 }
                 if flags.planning and strategy == "planning":
                     payload["public_constraints"] = constraints
-                    payload["planning_instruction"] = "Check every dependency and resource constraint before returning a feasible plan. Report impossibility only with supported evidence."
+                    payload["planning_instruction"] = (
+                        "Check every dependency and resource constraint before returning a feasible plan. Report impossibility only with supported evidence."
+                    )
                 prompt = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
                 if len(prompt) > limits.max_context_chars + len(request) + 16000:
                     failure = "context_budget_exhaustion"
@@ -248,7 +317,11 @@ async def run_cognitive(
                         failure = "invalid_arguments"
                         break
                     digest = json.dumps([name, args], sort_keys=True, separators=(",", ":"))
-                    if digest in seen and not safe_retries.get(digest):
+                    read_only = tools[name].get("read_only") is True
+                    fresh_read = (
+                        read_only and digest in read_epochs and read_epochs[digest] < mutation_epoch
+                    )
+                    if digest in seen and not safe_retries.get(digest) and not fresh_read:
                         failure = "no_progress" if flags.metacognition else "repeated_operation"
                         break
                     if operations >= limits.max_tools:
@@ -264,7 +337,7 @@ async def run_cognitive(
                         receipt = operate(name, args)
                         if inspect.isawaitable(receipt):
                             receipt = await receipt
-                    except Exception:  # Adapter exception text must not enter model context/traces.
+                    except Exception:  # noqa: BLE001 - do not expose adapter payloads
                         failure = "unconfirmed_operation"
                         break
                     checked = validate_receipt(name, args, receipt)
@@ -273,11 +346,23 @@ async def run_cognitive(
                     if not checked.valid:
                         # An explicit executed=False failure can be repaired using a different proposal.
                         safe = isinstance(receipt, Mapping) and receipt.get("executed") is False
-                        if safe and receipt.get("retryable") is True and flags.tools and recover(checked.errors[0]):
+                        if (
+                            safe
+                            and receipt.get("retryable") is True
+                            and flags.tools
+                            and recover(checked.errors[0])
+                        ):
                             safe_retries[digest] = 1
                             continue
                         failure = checked.errors[0]
                         break
+                    if receipt.get("mutated") is True:
+                        if read_only:
+                            failure = "invalid_receipt"
+                            break
+                        mutation_epoch += 1
+                    if read_only:
+                        read_epochs[digest] = mutation_epoch
                     successful.append(name)
                     continue
                 checked = validate_schema(obj, _FINAL)
@@ -291,32 +376,66 @@ async def run_cognitive(
                     modules.add("verification")
                     if "output_schema" in constraints:
                         checks.append(validate_schema(obj["value"], constraints["output_schema"]))
-                    if flags.planning and constraints.get("kind") in {"schedule", "selection", "dependencies"} and obj["decision"] == "answer":
+                    if (
+                        flags.planning
+                        and constraints.get("kind") in {"schedule", "selection", "dependencies"}
+                        and obj["decision"] == "answer"
+                    ):
                         checks.append(validate_plan(obj["value"], constraints))
                     missing = set(constraints.get("required_operations", ())) - set(successful)
                     if missing:
                         checks.append(Verification(False, ("unverified_completion",)))
-                    if "allowed_evidence" in constraints and set(obj["evidence"]) - set(constraints["allowed_evidence"]):
+                    if "allowed_evidence" in constraints and set(obj["evidence"]) - set(
+                        constraints["allowed_evidence"]
+                    ):
                         checks.append(Verification(False, ("hallucinated_evidence",)))
                     verifications += len(checks)
                 bad = next((check.errors[0] for check in checks if not check.valid), "")
                 trace.append({"stage": "verify", "checks": len(checks), "valid": not bool(bad)})
                 if bad:
                     if flags.planning and constraints.get("kind") in {"schedule", "selection"}:
-                        solution = solve_plan(constraints, max_nodes=min(10000, max(1, int((limits.seconds - (monotonic() - start)) * 1000))))
+                        solution = solve_plan(
+                            constraints,
+                            max_nodes=min(
+                                10000, max(1, int((limits.seconds - (monotonic() - start)) * 1000))
+                            ),
+                        )
                         modules.add("constraint_solver")
-                        trace.append({"stage": "solver", "nodes": solution.visited, "complete": solution.complete, "feasible": solution.value is not None})
+                        trace.append(
+                            {
+                                "stage": "solver",
+                                "nodes": solution.visited,
+                                "complete": solution.complete,
+                                "feasible": solution.value is not None,
+                            }
+                        )
                         if solution.value is not None:
-                            exchanges.append({"public_constraint_witness": solution.value, "complete_search": solution.complete})
+                            exchanges.append(
+                                {
+                                    "public_constraint_witness": solution.value,
+                                    "complete_search": solution.complete,
+                                }
+                            )
                     if recover(bad):
                         continue
                     failure = bad
                     break
-                if (flags.metacognition and flags.verification and not checks and not critique_used
-                        and strategy == "deliberative" and calls < max_calls):
+                if (
+                    flags.metacognition
+                    and flags.verification
+                    and not checks
+                    and not critique_used
+                    and strategy == "deliberative"
+                    and calls < max_calls
+                ):
                     critique_used = True
                     modules.add("bounded_critique")
-                    exchanges.append({"candidate": obj, "instruction": "Review this uncertain candidate against public evidence only. Return corrected or unchanged decision/value/evidence. This review is not an objective proof."})
+                    exchanges.append(
+                        {
+                            "candidate": obj,
+                            "instruction": "Review this uncertain candidate against public evidence only. Return corrected or unchanged decision/value/evidence. This review is not an objective proof.",
+                        }
+                    )
                     trace.append({"stage": "metacognition", "decision": "bounded_critique"})
                     continue
                 final = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
@@ -328,9 +447,11 @@ async def run_cognitive(
         failure = "deadline_exceeded"
     except asyncio.CancelledError:
         raise
-    except Exception:
+    except Exception:  # noqa: BLE001 - adapter failures are redacted at the boundary
         failure = "inference_failure"
-    trace.append({"stage": "finish", "elapsed_ms": int((monotonic() - start) * 1000), "failure": failure})
+    trace.append(
+        {"stage": "finish", "elapsed_ms": int((monotonic() - start) * 1000), "failure": failure}
+    )
     return result()
 
 

@@ -4,15 +4,28 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import Any
 
-from .knowledge import KnowledgeMemory
 from .context_priority import rank_notes
+from .knowledge import KnowledgeMemory
 from .memory import Note, _check_project
 from .types import BrainRequest, UserContext
 
-MEMORY_TYPES = frozenset({
-    "episode", "episodic", "preference", "project", "instruction", "fact", "inference",
-    "correction", "time_sensitive", "procedure", "goal", "decision", "commitment",
-})
+MEMORY_TYPES = frozenset(
+    {
+        "episode",
+        "episodic",
+        "preference",
+        "project",
+        "instruction",
+        "fact",
+        "inference",
+        "correction",
+        "time_sensitive",
+        "procedure",
+        "goal",
+        "decision",
+        "commitment",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -26,7 +39,11 @@ class Candidate:
     valid_until: float | None = None
 
     def __post_init__(self) -> None:
-        if self.note.kind not in MEMORY_TYPES or type(self.importance) is not int or not 1 <= self.importance <= 3:
+        if (
+            self.note.kind not in MEMORY_TYPES
+            or type(self.importance) is not int
+            or not 1 <= self.importance <= 3
+        ):
             raise ValueError("Invalid memory type or importance")
         if type(self.durable) is not bool:
             raise ValueError("Invalid durability")
@@ -56,15 +73,21 @@ class MemoryLifecycle:
         self.memory = memory
 
     @staticmethod
-    def extract(user: UserContext, text: str, *, source: str, kind: str = "fact", key: str = "") -> Candidate:
+    def extract(
+        user: UserContext, text: str, *, source: str, kind: str = "fact", key: str = ""
+    ) -> Candidate:
         """Extract only a direct remember instruction, never arbitrary conversation."""
         prefix = "remember:"
-        if not text.casefold().startswith(prefix) or not text[len(prefix):].strip():
+        if not text.casefold().startswith(prefix) or not text[len(prefix) :].strip():
             raise ValueError("Explicit remember instruction required")
-        body = text[len(prefix):].strip()
+        body = text[len(prefix) :].strip()
         identity = sha256(f"{user.uid}\0{user.project}\0{source}\0{body}".encode()).hexdigest()[:24]
-        return Candidate(Note(f"memory-{identity}", kind, body, source, user.project,
-                              inferred=kind == "inference"), key)
+        return Candidate(
+            Note(
+                f"memory-{identity}", kind, body, source, user.project, inferred=kind == "inference"
+            ),
+            key,
+        )
 
     async def assess(self, user: UserContext, candidate: Candidate) -> Assessment:
         if user.project and user.project != candidate.note.project:
@@ -75,13 +98,26 @@ class MemoryLifecycle:
                 continue
             if _normalized(row.note.text) == _normalized(candidate.note.text):
                 duplicates.append(row.note.id)
-            elif candidate.key and row.key == candidate.key and row.note.id != candidate.note.supersedes:
+            elif (
+                candidate.key
+                and row.key == candidate.key
+                and row.note.id != candidate.note.supersedes
+            ):
                 conflicts.append(row.note.id)
-        return Assessment("duplicate" if duplicates else "conflict" if conflicts else "new",
-                          tuple(duplicates), tuple(conflicts))
+        return Assessment(
+            "duplicate" if duplicates else "conflict" if conflicts else "new",
+            tuple(duplicates),
+            tuple(conflicts),
+        )
 
-    async def propose(self, user: UserContext, candidate: Candidate, *, authorized: bool = False,
-                      autonomous: bool = False) -> Assessment:
+    async def propose(
+        self,
+        user: UserContext,
+        candidate: Candidate,
+        *,
+        authorized: bool = False,
+        autonomous: bool = False,
+    ) -> Assessment:
         if authorized is not True:
             raise PermissionError("Memory write approval required")
         if autonomous and not self.select(candidate):
@@ -89,17 +125,25 @@ class MemoryLifecycle:
         review = await self.assess(user, candidate)
         if review.duplicates:
             return review
-        await self.memory.propose(user, candidate.note, key=candidate.key,
-                                  confidence=candidate.confidence, valid_from=candidate.valid_from,
-                                  valid_until=candidate.valid_until)
+        await self.memory.propose(
+            user,
+            candidate.note,
+            key=candidate.key,
+            confidence=candidate.confidence,
+            valid_from=candidate.valid_from,
+            valid_until=candidate.valid_until,
+        )
         return Assessment("staged", conflicts=review.conflicts)
 
     @staticmethod
     def select(candidate: Candidate) -> bool:
         """Transparent relevance baseline, not a claim of learned memory formation."""
-        return (candidate.durable and candidate.importance >= 2
-                and candidate.note.kind in {"project", "preference", "instruction"}
-                and not candidate.note.inferred)
+        return (
+            candidate.durable
+            and candidate.importance >= 2
+            and candidate.note.kind in {"project", "preference", "instruction"}
+            and not candidate.note.inferred
+        )
 
     async def approve(self, user: UserContext, note_id: str, *, authorized: bool = False) -> None:
         if authorized is not True:
@@ -115,8 +159,6 @@ class MemoryLifecycle:
         if authorized is not True:
             raise PermissionError("Memory deletion approval required")
         await self.memory.delete(user, note_id)
-
-
 
 
 class PrioritizedMemory:
@@ -136,4 +178,4 @@ class PrioritizedMemory:
         _check_project(user, request)
         notes = await self.memory.retrieve(user, request)
         ranked = tuple(r.note for r in rank_notes(notes, request)) if self.enabled else notes
-        return ranked[:self.limit]
+        return ranked[: self.limit]

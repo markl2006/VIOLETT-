@@ -7,8 +7,8 @@ from typing import Any
 
 from .actions import ActionError
 from .cognition import CognitiveController, Stage
-from .execution import CognitiveFeatures, choose_strategy, parse_object
 from .context_priority import rank_notes
+from .execution import CognitiveFeatures, choose_strategy, parse_object
 from .planning import Plan, Route
 from .routing import ModelError
 from .types import BrainRequest, Budget, Mode
@@ -39,8 +39,17 @@ class PhaseFCognitivePolicy(CognitiveController):
             pass
         state = super().select(replace(request, text=text), route)
         state.policy = self.policy_id
-        strategy = self.strategy or choose_strategy(text, self.contracts, adaptive=self.features.adaptive)
-        if strategy not in {"direct", "contextual", "analytical", "planning", "tool-driven", "deliberative"}:
+        strategy = self.strategy or choose_strategy(
+            text, self.contracts, adaptive=self.features.adaptive
+        )
+        if strategy not in {
+            "direct",
+            "contextual",
+            "analytical",
+            "planning",
+            "tool-driven",
+            "deliberative",
+        }:
             raise ValueError("Invalid host strategy")
         state.decisions.append("strategy:" + strategy)
         if request.mode is Mode.AUTO and route.route is Route.ANSWER:
@@ -51,8 +60,15 @@ class PhaseFCognitivePolicy(CognitiveController):
             else:
                 state.mode = Mode.THOUGHTFUL
             state.selection = "phase_f_" + strategy
-        if self.features.planning and self.contracts.get("kind") in {"schedule", "selection", "dependencies"}:
-            state.stages = (Stage("constraints", "Check the public dependency, time and resource constraints."), *state.stages)
+        if self.features.planning and self.contracts.get("kind") in {
+            "schedule",
+            "selection",
+            "dependencies",
+        }:
+            state.stages = (
+                Stage("constraints", "Check the public dependency, time and resource constraints."),
+                *state.stages,
+            )
         return state
 
     def limit(self, state, plan: Plan, budget: Budget) -> Budget:
@@ -79,7 +95,10 @@ class PhaseFCognitivePolicy(CognitiveController):
         if len(errors) >= 2 and errors[-1] == errors[-2]:
             job.cognition.decisions.append("stop_no_progress")
             raise ModelError("no_progress")
-        if job.metrics.output_tokens >= job.budget.output_tokens or job.elapsed >= job.budget.seconds:
+        if (
+            job.metrics.output_tokens >= job.budget.output_tokens
+            or job.elapsed >= job.budget.seconds
+        ):
             job.cognition.decisions.append("stop_compute")
             raise ModelError("budget_exhaustion")
         if errors:
@@ -112,17 +131,36 @@ class PhaseFCognitivePolicy(CognitiveController):
         if not self.features.recovery:
             return False
         if code in {
-            "schema_type", "schema_required", "schema_extra", "schema_range", "schema_enum",
-            "invalid_structured_output", "dependency_violation", "resource_overlap", "resource_limit",
-            "resource_blocked", "missing_jobs", "time_constraint", "invalid_duration", "invalid_job",
-            "budget_limit", "incompatible_selection", "missing_required", "invalid_selection",
+            "schema_type",
+            "schema_required",
+            "schema_extra",
+            "schema_range",
+            "schema_enum",
+            "invalid_structured_output",
+            "dependency_violation",
+            "resource_overlap",
+            "resource_limit",
+            "resource_blocked",
+            "missing_jobs",
+            "time_constraint",
+            "invalid_duration",
+            "invalid_job",
+            "budget_limit",
+            "incompatible_selection",
+            "missing_required",
+            "invalid_selection",
         }:
             state = job.cognition
-            if (state and state.repairs < job.budget.max_retries
-                    and job.metrics.output_tokens < job.budget.output_tokens
-                    and job.elapsed < job.budget.seconds
-                    and not any(s.call.name not in {"read_note", "search_notes", "calculate", "add"}
-                                for s in job.dialogue.steps)):
+            if (
+                state
+                and state.repairs < job.budget.max_retries
+                and job.metrics.output_tokens < job.budget.output_tokens
+                and job.elapsed < job.budget.seconds
+                and not any(
+                    s.call.name not in {"read_note", "search_notes", "calculate", "add"}
+                    for s in job.dialogue.steps
+                )
+            ):
                 state.note(code)
                 state.repairs += 1
                 return True
@@ -130,9 +168,17 @@ class PhaseFCognitivePolicy(CognitiveController):
         return super().repair(job, code)
 
 
-def production_controller(*, phase_f: bool = False, features: CognitiveFeatures | None = None,
-                          contracts: Mapping[str, Any] | None = None) -> CognitiveController:
+def production_controller(
+    *,
+    phase_f: bool = False,
+    features: CognitiveFeatures | None = None,
+    contracts: Mapping[str, Any] | None = None,
+) -> CognitiveController:
     """Explicit host selection. Existing production behavior remains the default."""
     if type(phase_f) is not bool:
         raise ValueError("Expected boolean Phase F opt-in")
-    return PhaseFCognitivePolicy(features=features or CognitiveFeatures(), contracts=contracts or {}) if phase_f else CognitiveController()
+    return (
+        PhaseFCognitivePolicy(features=features or CognitiveFeatures(), contracts=contracts or {})
+        if phase_f
+        else CognitiveController()
+    )

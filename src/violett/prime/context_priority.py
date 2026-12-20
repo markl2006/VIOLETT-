@@ -34,4 +34,3 @@ def rank_notes(notes: tuple[Note, ...], request: BrainRequest) -> tuple[RankedNo
         ranked.append((score, -index, RankedNote(note, factors, score)))
     ranked.sort(key=lambda item: (item[0], item[1]), reverse=True)
     return tuple(item[2] for item in ranked)
-

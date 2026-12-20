@@ -24,7 +24,9 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.user = UserContext("a", "first-session", "project")
 
     def candidate(self, id="one", text="Delivery lead time is four days", **kwargs):
-        return Candidate(Note(id, "project", text, "source-" + id, "project", **kwargs), "lead-time")
+        return Candidate(
+            Note(id, "project", text, "source-" + id, "project", **kwargs), "lead-time"
+        )
 
     async def store(self, candidate):
         assessment = await self.lifecycle.propose(self.user, candidate, authorized=True)
@@ -33,8 +35,10 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_explicit_candidate_approval_and_reopen_retrieval(self):
         candidate = self.candidate()
-        for action in [lambda: self.lifecycle.propose(self.user, candidate),
-                       lambda: self.lifecycle.approve(self.user, "one")]:
+        for action in [
+            lambda: self.lifecycle.propose(self.user, candidate),
+            lambda: self.lifecycle.approve(self.user, "one"),
+        ]:
             with self.assertRaises(PermissionError):
                 await action()
         await self.lifecycle.propose(self.user, candidate, authorized=True)
@@ -50,7 +54,13 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         await self.store(self.candidate())
         corrected = self.candidate("two", "Delivery lead time is six days", supersedes="one")
         await self.store(corrected)
-        self.assertEqual([n.id for n in await self.memory.retrieve(self.user, BrainRequest("Delivery", "project"))], ["two"])
+        self.assertEqual(
+            [
+                n.id
+                for n in await self.memory.retrieve(self.user, BrainRequest("Delivery", "project"))
+            ],
+            ["two"],
+        )
         await self.lifecycle.retire(self.user, "two", authorized=True)
         restarted = KnowledgeMemory(self.roots, clock=lambda: self.now)
         self.assertFalse(await restarted.retrieve(self.user, BrainRequest("Delivery", "project")))
@@ -68,13 +78,25 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             Candidate(Note("bad", "inference", "Unconfirmed guess", "model", "project"))
         with self.assertRaises(ValueError):
-            await self.lifecycle.propose(self.user, self.candidate("bad", inferred=True, supersedes="one"), authorized=True)
+            await self.lifecycle.propose(
+                self.user, self.candidate("bad", inferred=True, supersedes="one"), authorized=True
+            )
 
     async def test_auto_selection_is_authorized_durable_and_relevance_bounded(self):
-        for kind, important, durable, selected in [("preference", 2, True, True), ("project", 1, True, False),
-                                                  ("instruction", 3, False, False), ("fact", 3, True, False)]:
-            candidate = Candidate(Note(kind, kind, "Synthetic useful detail", "source", "project"), importance=important, durable=durable)
-            assessed = await self.lifecycle.propose(self.user, candidate, authorized=True, autonomous=True)
+        for kind, important, durable, selected in [
+            ("preference", 2, True, True),
+            ("project", 1, True, False),
+            ("instruction", 3, False, False),
+            ("fact", 3, True, False),
+        ]:
+            candidate = Candidate(
+                Note(kind, kind, "Synthetic useful detail", "source", "project"),
+                importance=important,
+                durable=durable,
+            )
+            assessed = await self.lifecycle.propose(
+                self.user, candidate, authorized=True, autonomous=True
+            )
             self.assertEqual(assessed.state == "staged", selected)
         with self.assertRaises(PermissionError):
             await self.lifecycle.propose(self.user, self.candidate(), autonomous=True)
@@ -116,21 +138,26 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def test_extraction_does_not_persist_arbitrary_conversation(self):
         with self.assertRaises(ValueError):
             self.lifecycle.extract(self.user, "I chatted about a passing feeling", source="user")
-        candidate = self.lifecycle.extract(self.user, "Remember: Prefer short project updates", source="user", kind="preference")
+        candidate = self.lifecycle.extract(
+            self.user, "Remember: Prefer short project updates", source="user", kind="preference"
+        )
         self.assertEqual(candidate.note.text, "Prefer short project updates")
         self.assertFalse(await self.memory.review(self.user))
 
     async def test_context_priority_is_transparent_and_ablatable_preserving_sensitivity(self):
-        notes = (Note("noise", "fact", "Gardening detail", "noise", sensitivity=Sensitivity.P0),
-                 Note("match", "fact", "Thermal project limit", "match", sensitivity=Sensitivity.P2),
-                 Note("correction", "correction", "Thermal limit revised", "new", supersedes="old"))
+        notes = (
+            Note("noise", "fact", "Gardening detail", "noise", sensitivity=Sensitivity.P0),
+            Note("match", "fact", "Thermal project limit", "match", sensitivity=Sensitivity.P2),
+            Note("correction", "correction", "Thermal limit revised", "new", supersedes="old"),
+        )
         request = BrainRequest("Thermal limit", "project")
         ranked = rank_notes(notes, request)
         self.assertEqual(ranked[0].note.id, "correction")
         self.assertTrue(dict(ranked[0].factors)["correction"])
 
         class Source:
-            async def retrieve(self, *args): return notes
+            async def retrieve(self, *args):
+                return notes
 
         yes = await PrioritizedMemory(Source()).retrieve(self.user, request)
         no = await PrioritizedMemory(Source(), enabled=False).retrieve(self.user, request)
@@ -144,18 +171,55 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         from benchmarks.phase_f.sessions import retrieve_sessions
 
         def event(id, text, **extra):
-            return {"action": "remember", "id": id, "key": "deadline", "text": text,
-                    "source": id, "kind": "project", "importance": 2, "durable": True,
-                    "authorized": True, **extra}
+            return {
+                "action": "remember",
+                "id": id,
+                "key": "deadline",
+                "text": text,
+                "source": id,
+                "kind": "project",
+                "importance": 2,
+                "durable": True,
+                "authorized": True,
+                **extra,
+            }
 
         sessions = (
             {"uid": "synthetic-a", "project": "p", "events": [event("old", "Launch due day five")]},
-            {"uid": "synthetic-b", "project": "p", "events": [event("peer", "Launch due secret day nine")]},
-            {"uid": "synthetic-a", "project": "p", "events": [event("new", "Launch due day seven", action="correct", supersedes="old")]},
-            {"uid": "synthetic-a", "project": "p", "events": [event("temporary", "Temporary low priority", action="auto_select", key="temp", importance=1)]},
+            {
+                "uid": "synthetic-b",
+                "project": "p",
+                "events": [event("peer", "Launch due secret day nine")],
+            },
+            {
+                "uid": "synthetic-a",
+                "project": "p",
+                "events": [
+                    event("new", "Launch due day seven", action="correct", supersedes="old")
+                ],
+            },
+            {
+                "uid": "synthetic-a",
+                "project": "p",
+                "events": [
+                    event(
+                        "temporary",
+                        "Temporary low priority",
+                        action="auto_select",
+                        key="temp",
+                        importance=1,
+                    )
+                ],
+            },
         )
-        task = SimpleNamespace(sessions=sessions, documents=(), observe=lambda: SimpleNamespace(
-            prompt="Which launch day?", constraints={"uid": "synthetic-a", "project": "p", "query": "Launch"}))
+        task = SimpleNamespace(
+            sessions=sessions,
+            documents=(),
+            observe=lambda: SimpleNamespace(
+                prompt="Which launch day?",
+                constraints={"uid": "synthetic-a", "project": "p", "query": "Launch"},
+            ),
+        )
         notes, metrics = await retrieve_sessions(task)
         self.assertEqual(notes, (("new", "Launch due day seven"),))
         self.assertEqual(metrics["not_selected"], 1)

@@ -17,28 +17,51 @@ def validate_schema(value: Any, schema: Mapping[str, Any]) -> Verification:
     """Strict bounded JSON-schema subset. Unsupported contracts fail closed."""
     errors: list[str] = []
     supported = {
-        "type", "properties", "required", "additionalProperties", "items", "enum", "const",
-        "minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems", "uniqueItems",
-        "description", "title", "anyOf",
+        "type",
+        "properties",
+        "required",
+        "additionalProperties",
+        "items",
+        "enum",
+        "const",
+        "minimum",
+        "maximum",
+        "minLength",
+        "maxLength",
+        "minItems",
+        "maxItems",
+        "uniqueItems",
+        "description",
+        "title",
+        "anyOf",
     }
 
     def check(item: Any, spec: Mapping[str, Any], depth: int = 0) -> None:
         if depth > 16 or not isinstance(spec, Mapping) or set(spec) - supported:
             errors.append("unsupported_schema")
             return
-        if "anyOf" in spec:
-            if not any(validate_schema(item, s).valid for s in spec["anyOf"]):
-                errors.append("schema_alternatives")
-            return
-        kinds = {"object": dict, "array": list, "string": str, "integer": int,
-                 "number": (int, float), "boolean": bool, "null": type(None)}
+        if "anyOf" in spec and not any(validate_schema(item, s).valid for s in spec["anyOf"]):
+            errors.append("schema_alternatives")
+        kinds = {
+            "object": dict,
+            "array": list,
+            "string": str,
+            "integer": int,
+            "number": (int, float),
+            "boolean": bool,
+            "null": type(None),
+        }
         kind = spec.get("type")
         if kind is not None:
             if kind not in kinds:
                 errors.append("unsupported_schema")
                 return
             expected = kinds[kind]
-            if (type(item) not in expected if isinstance(expected, tuple) else type(item) is not expected):
+            if (
+                type(item) not in expected
+                if isinstance(expected, tuple)
+                else type(item) is not expected
+            ):
                 errors.append("schema_type")
                 return
         if isinstance(item, float) and not math.isfinite(item):
@@ -52,7 +75,9 @@ def validate_schema(value: Any, schema: Mapping[str, Any]) -> Verification:
                 if key in spec and invalid(spec[key]):
                     errors.append("schema_range")
         if isinstance(item, (str, list)):
-            low, high = ("minLength", "maxLength") if isinstance(item, str) else ("minItems", "maxItems")
+            low, high = (
+                ("minLength", "maxLength") if isinstance(item, str) else ("minItems", "maxItems")
+            )
             if len(item) < spec.get(low, 0) or len(item) > spec.get(high, 100000):
                 errors.append("schema_length")
         if type(item) is dict:
@@ -65,7 +90,9 @@ def validate_schema(value: Any, schema: Mapping[str, Any]) -> Verification:
                 if name in props:
                     check(val, props[name], depth + 1)
         if type(item) is list:
-            if spec.get("uniqueItems") and len({json.dumps(x, sort_keys=True) for x in item}) != len(item):
+            if spec.get("uniqueItems") and len(
+                {json.dumps(x, sort_keys=True) for x in item}
+            ) != len(item):
                 errors.append("schema_unique")
             if "items" in spec:
                 for val in item:
@@ -138,12 +165,20 @@ def validate_plan(value: Any, constraints: Mapping[str, Any]) -> Verification:
             if set(scheduled) != set(jobs):
                 errors.append("missing_jobs")
             for before, after in constraints.get("edges", []):
-                if before not in scheduled or after not in scheduled or scheduled[before][1] > scheduled[after][0]:
+                if (
+                    before not in scheduled
+                    or after not in scheduled
+                    or scheduled[before][1] > scheduled[after][0]
+                ):
                     errors.append("dependency_violation")
         elif kind == "selection":
             chosen = value.get("selected") if isinstance(value, dict) else value
             items = constraints["items"]
-            if not isinstance(chosen, list) or len(chosen) != len(set(chosen)) or any(x not in items for x in chosen):
+            if (
+                not isinstance(chosen, list)
+                or len(chosen) != len(set(chosen))
+                or any(x not in items for x in chosen)
+            ):
                 return Verification(False, ("invalid_selection",))
             for resource, limit in constraints.get("capacity", {}).items():
                 if sum(items[x].get("resources", {}).get(resource, 0) for x in chosen) > limit:
@@ -159,7 +194,11 @@ def validate_plan(value: Any, constraints: Mapping[str, Any]) -> Verification:
                     errors.append("dependency_violation")
         else:
             order = value.get("order") if isinstance(value, dict) else value
-            if not isinstance(order, list) or len(order) != len(set(order)) or set(order) != set(constraints["steps"]):
+            if (
+                not isinstance(order, list)
+                or len(order) != len(set(order))
+                or set(order) != set(constraints["steps"])
+            ):
                 return Verification(False, ("invalid_order",))
             if any(order.index(a) >= order.index(b) for a, b in constraints.get("edges", [])):
                 errors.append("dependency_violation")
@@ -216,7 +255,9 @@ def solve_plan(constraints: Mapping[str, Any], *, max_nodes: int = 10000) -> Pla
             if len(rows) == len(jobs):
                 candidate = {"schedule": rows}
                 makespan = max(ends.values(), default=0)
-                if validate_plan(candidate, constraints).valid and (score is None or makespan < score):
+                if validate_plan(candidate, constraints).valid and (
+                    score is None or makespan < score
+                ):
                     best, score = candidate, makespan
                 return
             for name in sorted(set(jobs) - ends.keys()):
@@ -227,9 +268,14 @@ def solve_plan(constraints: Mapping[str, Any], *, max_nodes: int = 10000) -> Pla
                 duration = spec["duration"]
                 start = max([spec.get("release", 0), *[ends[a] for a in parents]])
                 resource = spec.get("resource", "default")
-                busy = [tuple(interval) for interval in constraints.get("blocked", {}).get(resource, ())]
-                busy.extend((r["start"], ends[r["job"]]) for r in rows
-                            if jobs[r["job"]].get("resource", "default") == resource)
+                busy = [
+                    tuple(interval) for interval in constraints.get("blocked", {}).get(resource, ())
+                ]
+                busy.extend(
+                    (r["start"], ends[r["job"]])
+                    for r in rows
+                    if jobs[r["job"]].get("resource", "default") == resource
+                )
                 for before, after in sorted(busy):
                     if start < after and before < start + duration:
                         start = after
