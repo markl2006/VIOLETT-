@@ -1,0 +1,6 @@
+{
+  "id": "robustness-2",
+  "family": "robustness",
+  "task": "Find the value of count in this noisy record: '## discount=81 | count=7 | ###'. Reply with only the number.",
+  "expected": "7"
+}

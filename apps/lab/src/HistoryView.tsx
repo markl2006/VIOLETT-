@@ -12,7 +12,7 @@ export function suiteName(item: Entry) {
   if (standardized(item.suite)) return suites[item.suite] + ' smoke'
   return item.suite === 'heldout'
     ? 'Held-out'
-    : item.suite === 'diagnostic' || item.suite === 'compatibility'
+    : item.suite === 'diagnostic' || item.suite === 'compatibility' || item.suite === 'phase_1_adapter'
       ? suites[item.suite]
       : 'Baseline'
 }

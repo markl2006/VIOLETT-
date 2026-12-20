@@ -342,7 +342,7 @@ class Agent:
             if settings.suite in PILOTS:
                 self.next_research_sample = 0.0
             if (
-                settings.suite == "qualification"
+                settings.suite in ("qualification", "phase_1_adapter")
                 or settings.suite in LANDSCAPE
                 or settings.suite in PILOTS
             ):
@@ -377,6 +377,7 @@ class Agent:
     def _execute(self, name: str, settings: Settings) -> None:
         landscape = settings.suite in LANDSCAPE
         research = settings.suite in PILOTS
+        adapter = settings.suite == "phase_1_adapter"
         restricted = landscape or research or settings.configuration == "heldout"
         evidence = set()
         research_probes: dict[str, Row] = {}
@@ -390,7 +391,7 @@ class Agent:
 
         def emit(kind: str, data: Row) -> None:
             require(kind in EVENT_KINDS and type(data) is dict, "invalid_event")
-            check_artifact(data, restricted)
+            check_artifact(data, restricted or adapter)
             if research:
                 from .research import validate_event
 
@@ -424,7 +425,7 @@ class Agent:
                 )
             with self.lock, self.db:
                 self._append(self._run(name), kind, data)
-                if settings.suite == "qualification" or landscape or research:
+                if settings.suite == "qualification" or landscape or research or adapter:
                     if kind == "task_completed" and data.get("scored") is True:
                         trials.append(tuple(data.get(k) for k in fields))
                     elif landscape and kind == "evaluation" and data.get("scored") is True:
@@ -469,6 +470,14 @@ class Agent:
                     from .landscape import completed_outcomes
 
                     outcomes = completed_outcomes(result, settings, self.config.commit)
+                    good = True
+                elif adapter:
+                    from .phase_1_adapter import validate as validate_adapter
+
+                    require(
+                        {"model_identity", "environment_validated"} <= evidence, "invalid_trace"
+                    )
+                    validate_adapter(result, settings, trials)
                     good = True
                 else:
                     good = result["complete"] is True

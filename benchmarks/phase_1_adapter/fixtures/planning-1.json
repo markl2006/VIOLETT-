@@ -1,0 +1,6 @@
+{
+  "id": "planning-1",
+  "family": "planning",
+  "task": "You must pack before shipping and inspect before packing. Which action comes first? Reply with one word from inspect, pack, ship.",
+  "expected": "inspect"
+}

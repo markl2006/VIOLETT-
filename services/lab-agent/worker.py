@@ -111,7 +111,7 @@ def main() -> None:
     # If the agent dies or cancels before startup, there is no job to join.
     job, approved, options = json.loads(sys.stdin.buffer.readline(4096))
     sys.path[:0] = [str(HERE), str(ROOT / "src"), str(ROOT)]
-    from lab_agent.contracts import LANDSCAPE, RESEARCH, Config, Settings, encode
+    from lab_agent.contracts import Config, Settings, encode
     from lab_agent.windows import join_job
 
     join_job(job)
@@ -126,6 +126,10 @@ def main() -> None:
     def emit(kind: str, data: dict) -> None:
         send({"kind": kind, "data": data})
 
+    send({"report": dispatch(config, settings, emit)})
+
+
+def dispatch(config, settings, emit) -> dict:
     if settings.suite == "compatibility":
         report = compatibility(emit)
         with redirect_stdout(None):  # stdout belongs to the private framed transport.
@@ -134,6 +138,7 @@ def main() -> None:
         from benchmarks.diagnostics import diagnose
         from benchmarks.lab_trace import capture
         from benchmarks.qualification import qualify
+        from lab_agent.contracts import LANDSCAPE, RESEARCH
         from violett.prime.ollama import OllamaProvider
 
         provider = OllamaProvider("http://127.0.0.1:11434", config.model, context=settings.context)
@@ -142,6 +147,10 @@ def main() -> None:
                 report = asyncio.run(
                     diagnose(provider, config.digest, live=True, tool_diagnostics=True)
                 )
+            elif settings.suite == "phase_1_adapter":
+                from lab_agent.phase_1_adapter import run
+
+                report = asyncio.run(run(provider, config.digest))
             elif settings.suite == "phase_f":
                 from benchmarks.phase_f.evaluate import evaluate as phase_f
 
@@ -192,7 +201,7 @@ def main() -> None:
                         repeats=settings.repeats,
                     )
                 )
-    send({"report": report})
+    return report
 
 
 if __name__ == "__main__":

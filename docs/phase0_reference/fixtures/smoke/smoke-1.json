@@ -1,0 +1,6 @@
+{
+  "id": "smoke-1",
+  "family": "reasoning",
+  "task": "What is 2 + 2? Reply with only the number.",
+  "expected": "4"
+}

@@ -31,6 +31,7 @@ LIMIT_SECONDS = {
     "compatibility": 1800,
     "qualification": 14400,
     "phase_f": 56 * 3600,  # 1600 × 120 s plus preflight, resource checks and analysis
+    "phase_1_adapter": 3600,  # 20 calls at up to 120 seconds plus device checks
     **dict.fromkeys(RESEARCH, 48 * 3600),  # 902 × 180 s plus inventory and summary
     **dict.fromkeys(LANDSCAPE, 5400),  # 24 × 180 s maximum plus warmup and resource checks
 }

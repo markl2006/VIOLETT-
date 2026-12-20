@@ -224,6 +224,50 @@ it('runs a diagnostic, drains event pages, reopens the result, and persists inde
   expect(invoke).toHaveBeenCalledWith('export_report', { id })
 })
 
+it('only lists the adapter when the paired agent advertises it', async () => {
+  invoke.mockImplementation(async (cmd) => (cmd === 'agent_health' ? health : []))
+  render(<App />)
+  await screen.findByText('Connected')
+  click('Tests')
+  expect(screen.queryByRole('option', { name: 'Phase 1 adapter' })).toBeNull()
+})
+
+it('shows the approved adapter inputs and submits the existing start_run settings', async () => {
+  const adapter = { ...settings, suite: 'phase_1_adapter' }
+  const active = { ...run, settings: adapter }
+  invoke.mockImplementation(async (cmd) => {
+    if (cmd === 'agent_health') return { ...health, suites: [...health.suites, adapter.suite] }
+    if (cmd === 'start_run') return active
+    if (cmd === 'sync_run') return { run: active, events: [], archived: null }
+    return []
+  })
+  render(<App />)
+  await screen.findByText('Connected')
+  click('Tests')
+  change('Test suite', 'qualification')
+  change('Configuration', 'heldout')
+  change('Repetitions', '3')
+  change('Schedule seed', '72')
+  change('Test suite', adapter.suite)
+  expect(screen.getByRole('option', { name: 'Phase 1 adapter' })).toBeTruthy()
+  for (const [label, name, value] of [
+    ['Baseline model', 'baseline_model', 'qwen3.5:9b'],
+    ['Candidate model', 'candidate_model', 'qwen3.5:9b'],
+    ['Fixtures directory', 'fixtures_dir', 'benchmarks/phase_1_adapter/fixtures'],
+  ]) {
+    const field = screen.getByLabelText<HTMLInputElement>(label)
+    expect(field.name).toBe(name)
+    expect(field.value).toBe(value)
+    expect(field.readOnly).toBe(true)
+  }
+  expect(screen.queryByLabelText('Schedule seed')).toBeNull()
+  click('Run Phase 1 adapter')
+  await screen.findByText('Cancel')
+  expect(invoke.mock.calls.filter(([cmd]) => cmd === 'start_run')).toEqual([
+    ['start_run', { settings: adapter }],
+  ])
+})
+
 it('validates qualification settings and cancels only the running ID', async () => {
   let latest: Run | null = null
   invoke.mockImplementation(async (cmd, args) => {

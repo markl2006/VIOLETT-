@@ -1,0 +1,6 @@
+{
+  "id": "reasoning-2",
+  "family": "reasoning",
+  "task": "Mia is taller than Leo. Leo is taller than Zoe. Who is shortest? Reply with only the name.",
+  "expected": "Zoe"
+}

@@ -16,9 +16,10 @@ Suite = Literal[
     "assistant_pilot",
     "assistant_matched",
     "phase_f",
+    "phase_1_adapter",
 ]
 Status = Literal["running", "cancelling", "succeeded", "failed", "cancelled", "interrupted"]
-SUITES = ("compatibility", "diagnostic", "qualification")
+SUITES = ("compatibility", "diagnostic", "qualification", "phase_1_adapter")
 LANDSCAPE = ("ifeval", "mmlu_pro")
 RESEARCH = {"assistant_pilot": "practical", "assistant_matched": "equal_budget"}
 PILOTS = (*RESEARCH, "phase_f")

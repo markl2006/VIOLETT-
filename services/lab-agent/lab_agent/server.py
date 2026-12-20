@@ -53,6 +53,7 @@ class Handler(BaseHTTPRequestHandler):
             "X-Violett-Report",
             "X-Violett-Research",
             "X-Violett-Phase-F",
+            "X-Violett-Phase-1-Adapter",
         ):
             require(len(self.headers.get_all(name, [])) <= 1)
         require(
@@ -97,6 +98,12 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 if self.headers.get("X-Violett-Report") == "1":
                     status["report_v"] = 1
+                # Older Macs deserialize both fields with a closed suite enum.
+                if self.headers.get("X-Violett-Phase-1-Adapter") != "1":
+                    status["suites"].remove("phase_1_adapter")
+                    latest = status["latest"]
+                    if latest and latest["settings"]["suite"] == "phase_1_adapter":
+                        status["latest"] = None
                 return status
             if match := re.fullmatch(r"/v1/runs/([0-9a-f]{32})/result", self.path):
                 return agent.result(match[1])

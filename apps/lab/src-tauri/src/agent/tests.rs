@@ -471,6 +471,7 @@ fn private_agent_contract() {
     for (suite, conf, repeats) in [
         (Suite::Compatibility, "baseline", 1),
         (Suite::Diagnostic, "baseline", 1),
+        (Suite::Phase1Adapter, "baseline", 1),
         (Suite::Qualification, "baseline", 1),
         (Suite::Qualification, "heldout", 1),
         (Suite::Ifeval, "baseline", 1),
@@ -480,7 +481,7 @@ fn private_agent_contract() {
     ] {
         let mut config = settings(suite);
         config.configuration = conf.into();
-        if suite.landscape() {
+        if suite.landscape() || suite == Suite::Phase1Adapter {
             config.repeats = repeats;
             assert!(link.health().unwrap().allows(&config));
         }
@@ -575,6 +576,28 @@ fn private_agent_contract() {
                     .status,
                 "succeeded"
             );
+        } else if suite == Suite::Phase1Adapter {
+            let report = &loaded["remote"]["report"];
+            assert_eq!(report["suite"], "phase_1_adapter");
+            assert_eq!(
+                report["config"],
+                json!({
+                    "baseline_model": config.model,
+                    "candidate_model": config.model,
+                    "fixtures_dir": "benchmarks/phase_1_adapter/fixtures"
+                })
+            );
+            assert_eq!(report["traces"].as_array().unwrap().len(), 10);
+            assert_eq!(report["result"]["delta"], 0.0);
+            assert_eq!(report["result"]["passed"], false);
+
+            let mut remote: crate::protocol::Remote =
+                serde_json::from_value(loaded["remote"].clone()).unwrap();
+            remote.validate().unwrap();
+            remote.report["traces"][0]["candidate_latency_ms"] = json!(-1);
+            assert!(remote.validate().is_err());
+        }
+        if suite.landscape() || suite == Suite::Phase1Adapter {
             // No header: a Phase B client must not receive a new enum or field.
             let legacy: Health = link
                 .client

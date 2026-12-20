@@ -353,13 +353,16 @@ export function TraceInspector({
     }) ?? []
   const finished = events.filter((e) => e.kind === 'task_completed' && e.data.scored === true).length
   const settings = run.settings
-  const count = phaseF ? number(events.findLast((e) => e.data.scored === true)?.data.total) ?? '—'
+  const adapter = settings.suite === 'phase_1_adapter'
+  const paired = phaseF || adapter
+  const count = paired
+    ? (number(events.findLast((e) => e.data.scored === true)?.data.total) ?? '—')
     : pilot(settings.suite)
-    ? 902
-    : settings.suite === 'diagnostic'
-      ? 6
-      : (standardized(settings.suite) ? 8 : settings.configuration === 'baseline' ? 49 : 63) *
-        settings.repeats
+      ? 902
+      : settings.suite === 'diagnostic'
+        ? 6
+        : (standardized(settings.suite) ? 8 : settings.configuration === 'baseline' ? 49 : 63) *
+          settings.repeats
   const progress = events.findLast((e) => e.kind === 'compatibility_progress')?.data
   return (
     <div className="split trace">
@@ -375,7 +378,7 @@ export function TraceInspector({
         <div className="attempts">
           {[...groups].map(([k, g]) => {
             const result = g.events.findLast((e) => e.kind === 'task_completed' || e.kind === 'error')
-            const unknown = phaseF && ['inference_failure', 'missing_telemetry', 'infrastructure_interruption']
+            const unknown = paired && ['inference_failure', 'missing_telemetry', 'infrastructure_interruption']
               .includes(text(result?.data.error))
             return (
               <button
@@ -394,10 +397,10 @@ export function TraceInspector({
                 </span>
                 <small>
                   {unknown ? 'Unknown' : result?.data.correct === true ||
-                  ((phaseF || pilot(settings.suite)) && result?.data.status === 'succeeded')
+                  ((paired || pilot(settings.suite)) && result?.data.status === 'succeeded')
                     ? 'Pass'
                     : result?.data.correct === false ||
-                        ((phaseF || pilot(settings.suite)) && result?.data.status === 'failed')
+                        ((paired || pilot(settings.suite)) && result?.data.status === 'failed')
                       ? 'Miss'
                       : g.events.length + ' events'}
                 </small>
