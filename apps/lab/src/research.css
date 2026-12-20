@@ -1,0 +1,22 @@
+.research-panel {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 18px 20px;
+  margin: 16px 0;
+}
+.research-panel .bar, .research-panel .actions { flex-wrap: wrap; }
+.research-panel summary { line-height: 1.6; }
+.research-panel details p, .research-panel dl { margin: 10px 0; }
+.research-panel .notice { margin: 0; }
+.research-panel dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.research-table { overflow: auto; margin: 0 -20px; }
+.research-table :is(td,th):last-child { padding-right: 20px; }
+.research-table td { min-width: 68px; }
+.research-numbers { display: grid; grid-template-columns: repeat(auto-fit,minmax(155px,1fr)); gap: 12px; }
+.research-numbers div { color: var(--muted); font-size: 12px; }
+.research-numbers b { display: block; margin-top: 4px; color: var(--text); font-size: 18px; }
+.research-numbers div:first-child b { color: var(--violet); }
+.research-meter { margin: 5px auto 0; width: 50px; height: 4px; border-radius: 4px; background: var(--edge); }
+.research-meter i { display: block; height: 100%; background: var(--violet); border-radius: 4px; }

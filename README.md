@@ -44,6 +44,11 @@ reviewed citations. Select **Explore fixture** for offline inspection. These
 scripted trials cannot qualify the Windows host. See the [Phase D checklist](docs/specifications/PHASE_D_INTELLIGENCE_LANDSCAPE.md)
 and [installation and acceptance report](docs/development/PHASE_D_COMPLETION_REPORT.md).
 
+**Phase E** adds two opt-in assistant pilots in **Advanced → Tests**.
+Read the [scientific protocol](docs/specifications/PHASE_E_SCIENTIFIC_EVALUATION.md)
+and [RTX 5080 runbook](docs/lab/phase-e.md) before reserving the workstation.
+Each mode has 902 trials. The two-button report remains unchanged.
+
 Open **Compare** to inspect two archived qualifications or the injected examples.
 **Development** reads public GitHub metadata on demand and can prepare a local
 proposal for a specific SHA. Candidate execution is disabled. See the

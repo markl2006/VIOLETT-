@@ -37,6 +37,9 @@ The original [hardware acceptance checks](#real-mac-and-rtx-5080-acceptance)
 remain useful for detailed inspection. A hosted runner cannot attest to
 the physical pair or its benchmark performance.
 
+The optional [Phase E pilot runbook](phase-e.md) covers the separate paired
+assistant workloads and their injected archive checks.
+
 ## Automated checks
 
 Use a reviewed checkout and the [Mac build prerequisites](setup-macos.md#build-from-source),

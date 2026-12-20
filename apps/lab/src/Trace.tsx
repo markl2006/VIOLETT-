@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowDownToLine, Clock, Radio } from 'lucide-react'
-import { type Observation, type Run, running, standardized } from './agent'
+import { type Observation, type Run, pilot, running, standardized } from './agent'
 import { armLabels, taskLabels } from './report'
 import { duration, Facts, fmt, Select } from './shared'
 
@@ -343,8 +343,9 @@ export function TraceInspector({
     }) ?? []
   const finished = events.filter((e) => e.kind === 'task_completed' && e.data.scored === true).length
   const settings = run.settings
-  const count =
-    settings.suite === 'diagnostic'
+  const count = pilot(settings.suite)
+    ? 902
+    : settings.suite === 'diagnostic'
       ? 6
       : (standardized(settings.suite) ? 8 : settings.configuration === 'baseline' ? 49 : 63) *
         settings.repeats
@@ -357,7 +358,7 @@ export function TraceInspector({
           <small>
             {settings.suite === 'compatibility'
               ? fmt(number(progress?.tests ?? progress?.completed)) + ' tests'
-              : finished + ' / ' + count + ' tasks'}
+              : finished + ' / ' + count + (pilot(settings.suite) ? ' trials' : ' tasks')}
           </small>
         </div>
         <div className="attempts">
@@ -379,9 +380,11 @@ export function TraceInspector({
                   <small>{g.subtitle}</small>
                 </span>
                 <small>
-                  {result?.data.correct === true
+                  {result?.data.correct === true ||
+                  (pilot(settings.suite) && result?.data.status === 'succeeded')
                     ? 'Pass'
-                    : result?.data.correct === false
+                    : result?.data.correct === false ||
+                        (pilot(settings.suite) && result?.data.status === 'failed')
                       ? 'Miss'
                       : g.events.length + ' events'}
                 </small>

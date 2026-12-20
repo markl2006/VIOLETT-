@@ -1,7 +1,11 @@
 import { ArrowRight, CalendarDays, Download, FileJson, GitCommitHorizontal, Monitor } from 'lucide-react'
-import { standardized, suites, type Remote } from './agent'
+import { lazy, Suspense } from 'react'
+import { researchReport } from './research'
+import { pilot, standardized, suites, type Remote } from './agent'
 import { date, duration, Facts, fmt, Modal, RecordView } from './shared'
 import { number, object, taskKey, taskName, text } from './Trace'
+
+const ResearchResults = lazy(async () => ({ default: (await import('./ResearchResults')).ResearchResults }))
 
 export function RemoteDetails({ remote, close }: { remote: Remote; close: () => void }) {
   const { run, report } = remote
@@ -49,6 +53,7 @@ export function RemoteResults({
 }) {
   const { run, events, report } = remote
   const suite = run.settings.suite
+  const study = researchReport(remote)
   const checks = object(report?.checks)
   const model = object(checks.model)
   const gpu = object(checks.gpu_before)
@@ -60,7 +65,7 @@ export function RemoteResults({
         <div className="title">
           <h1>{name || suites[suite]}</h1>
           <span className={'chip ' + (run.status === 'succeeded' ? 'good' : 'warn')}>
-            {standardized(suite) && run.status === 'succeeded' ? 'Completed' : run.status}
+            {(standardized(suite) || pilot(suite)) && run.status === 'succeeded' ? 'Completed' : run.status}
           </span>
         </div>
         <button className="secondary" onClick={exportReport}>
@@ -87,6 +92,20 @@ export function RemoteResults({
         </button>
       </div>
       {run.error && <div className="notice">Run stopped · {run.error.replaceAll('_', ' ')}</div>}
+      {study && (
+        <>
+          <div className="bar">
+            <button className="link" onClick={() => inspect('run')}>Inspect {events.length} events</button>
+            <button className="secondary" onClick={explore}>
+              Open in Intelligence Landscape <ArrowRight size={14} />
+            </button>
+          </div>
+          <Suspense fallback={<p role="status">Opening pilot…</p>}>
+            <ResearchResults report={study} inspect={inspect} />
+          </Suspense>
+        </>
+      )}
+      {pilot(suite) && report && !study && <div className="notice">Pilot metadata unavailable or inconsistent. Scores withheld.</div>}
       {standardized(suite) && report && (
         <section className="panel result-info">
           <div className="bar">
@@ -149,7 +168,7 @@ export function RemoteResults({
           </small>
         </section>
       )}
-      <section className="panel comparison">
+      {!pilot(suite) && <section className="panel comparison">
         <div className="bar">
           <h2>{tasks.length ? 'Task results' : 'Execution timeline'}</h2>
           <button className="link" onClick={() => inspect('run')}>
@@ -207,7 +226,10 @@ export function RemoteResults({
             </tbody>
           </table>
         )}
-      </section>
+      </section>}
+      {pilot(suite) && !study && (
+        <button className="link" onClick={() => inspect('run')}>Inspect {events.length} events</button>
+      )}
       {!!Object.keys(tools).length && (
         <section className="panel result-info">
           <div className="bar">

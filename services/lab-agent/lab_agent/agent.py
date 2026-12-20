@@ -19,6 +19,7 @@ from .contracts import (
     EVENT_LIMIT,
     LANDSCAPE,
     REPORT_LIMIT,
+    RESEARCH,
     SUITES,
     TRACE_LIMIT,
     Config,
@@ -57,6 +58,7 @@ class Agent:
         self.worker: threading.Thread | None = None
         self.stop = threading.Event()
         self.closing = False
+        self.next_research_sample = 0.0
         self.development: Development | None = None
         self.sample = Sample(
             gpu=None, system=None, ollama=None, cpu_pct=None, error="awaiting_sample"
@@ -195,11 +197,14 @@ class Agent:
             raise Fault("unknown_run", 404)
         return json.loads(result[0])
 
-    def health(self, *, landscape: bool = False) -> Health:
+    def health(self, *, landscape: bool = False, research: bool = False) -> Health:
         with self.lock:
             latest = self._latest()
             # Legacy clients reject unknown fields and unknown suite identifiers.
-            if not landscape and latest and latest["settings"]["suite"] in LANDSCAPE:
+            if latest and (
+                (not landscape and latest["settings"]["suite"] in LANDSCAPE)
+                or (not research and latest["settings"]["suite"] in RESEARCH)
+            ):
                 latest = None
             result = Health(
                 v=1,
@@ -216,6 +221,9 @@ class Agent:
             if landscape:
                 result["suites"].extend(LANDSCAPE)
                 result["landscape"] = {"v": 1, "ready": self._qualified()}
+            if research:
+                result["suites"].extend(RESEARCH)
+                result["research"] = True
             return result
 
     def _append(self, run: Run, kind: str, data: Row) -> None:
@@ -263,6 +271,12 @@ class Agent:
             self.sample = sample
             run = self._latest()
             if run and run["status"] in ACTIVE:
+                if run["settings"]["suite"] in RESEARCH:
+                    # Health stays current. Reserve journal space for trials over 48 hours.
+                    now = time.monotonic()
+                    if now < self.next_research_sample:
+                        return
+                    self.next_research_sample = now + 20
                 try:
                     self._append(run, "system_sample", dict(sample))
                 except Fault:
@@ -315,7 +329,13 @@ class Agent:
             latest = self._latest()
             require(not latest or latest["status"] not in ACTIVE, "busy", 409)
             require(not self.development or not self.development.busy, "busy", 409)
-            if settings.suite == "qualification" or settings.suite in LANDSCAPE:
+            if settings.suite in RESEARCH:
+                self.next_research_sample = 0.0
+            if (
+                settings.suite == "qualification"
+                or settings.suite in LANDSCAPE
+                or settings.suite in RESEARCH
+            ):
                 require(self._qualified(), "diagnostic_required", 409)
             run = new_run(name, settings, self.config)
             with self.db:
@@ -346,8 +366,10 @@ class Agent:
 
     def _execute(self, name: str, settings: Settings) -> None:
         landscape = settings.suite in LANDSCAPE
-        restricted = landscape or settings.configuration == "heldout"
+        research = settings.suite in RESEARCH
+        restricted = landscape or research or settings.configuration == "heldout"
         evidence = set()
+        research_probes: dict[str, Row] = {}
         trials = []
         grades = []
         fields: tuple[str, ...] = ("arm", "task", "repeat", "status", "error", "elapsed_ns")
@@ -357,7 +379,22 @@ class Agent:
         def emit(kind: str, data: Row) -> None:
             require(kind in EVENT_KINDS and type(data) is dict, "invalid_event")
             check_artifact(data, restricted)
-            if landscape:
+            if research:
+                from .research import validate_event
+
+                validate_event(kind, data, self.config)
+                # Bind the worker report to the actual journaled preflight, including
+                # optional model fingerprints. Never buffer the scored trial payloads.
+                if kind in (
+                    "model_identity",
+                    "environment_validated",
+                    "resources",
+                    "generation_completed",
+                    "task_completed",
+                ) and not data.get("scored"):
+                    require(kind not in research_probes, "duplicate_probe")
+                    research_probes[kind] = json.loads(encode(data))
+            elif landscape:
                 if kind in ("task_started", "prompt_submitted", "response"):
                     require(
                         data.get("restricted") is True and "context" not in data,
@@ -371,7 +408,7 @@ class Agent:
                 )
             with self.lock, self.db:
                 self._append(self._run(name), kind, data)
-                if settings.suite == "qualification" or landscape:
+                if settings.suite == "qualification" or landscape or research:
                     if kind == "task_completed" and data.get("scored") is True:
                         trials.append(tuple(data.get(k) for k in fields))
                     elif landscape and kind == "evaluation" and data.get("scored") is True:
@@ -400,6 +437,11 @@ class Agent:
                 require(result["scope"] == "live", "invalid_runtime")
                 if settings.suite == "diagnostic":
                     good = result["ok"] is True
+                elif research:
+                    from .research import validate
+
+                    validate(result, settings, self.config, research_probes, trials)
+                    good = True
                 elif landscape:
                     from .landscape import completed_outcomes
 

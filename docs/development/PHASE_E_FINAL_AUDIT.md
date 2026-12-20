@@ -1,0 +1,34 @@
+# Phase E final implementation audit
+
+Review of [PR #24](https://github.com/markl2006/VIOLETT-/pull/24) against main `741a4aa1b37ceb4e70b93d2c7f137f5985728265` and the [committed protocol](../specifications/PHASE_E_SCIENTIFIC_EVALUATION.md). This records software evidence only. The original protocol, pilot fingerprints and trial order are unchanged.
+
+## Windows worker failure
+
+The [Lab run](https://github.com/markl2006/VIOLETT-/actions/runs/50580026820) and [PRIME run](https://github.com/markl2006/VIOLETT-/actions/runs/50580026779) at `bc19188` each failed on Windows with Python 3.11 and 3.15. All four logs show the worker still alive at the 20-second join in `test_both_presets_complete_without_success_and_reopen`. They do not include individual disk timings.
+
+The injected runner emits 11 preflight events and 902 trial events per preset in a burst. The file-backed Agent commits each one separately, plus start and completion. The test implicitly allowed less than 22 ms per transaction for 915 commits, including all other work. SQLite used a rollback journal and full synchronization.
+
+On macOS with Python 3.11, a SQLite trace counted commits and lifecycle timers separated runner emission, validation and exit. A local disk replay took 0.37 s, including 0.05 s of validation. Adding a controlled 25 ms delay at each commit reproduced the failure with one writer and no competing reader. At 20 s the worker was still emitting frames around commit 668, before validation. It completed normally at 27.54 s with 0.06 s in validation. This isolates a storage-sensitive test deadline. The delay simulates a slow host and does not measure GitHub's Windows disks. The reproduction required neither contention nor a stuck completion path.
+
+[The repaired test](../../tests/test_lab_agent_research.py) retains the real worker, 20-second limit, all transactions and report validation. The burst uses in-memory SQLite, then backs up the journal to disk after exit. A fresh Agent authenticates, reopens both complete reports, checks idempotence and compares every paginated event. A separate file-backed test observes committed progress through a second connection before exit, cancels, reopens and checks for exactly one terminal event and no fabricated report. Local burst time was about 0.08 s. Production persistence, synchronization and CI timeouts are unchanged.
+
+## Protocol review
+
+| Area | Verified behavior and corrections |
+| --- | --- |
+| E1 isolation and grading | The model receives the task observation, permitted notes, operation descriptions and simulated receipts. Private truth, hidden vectors, grading and cluster IDs stay outside the prompt. Scoring checks typed answers, citations and the whole resulting world where applicable. Receipt replay now distinguishes invalid arguments from valid empty arguments, checks search before required reads and rejects unsupported evidence and invalid policy reads. |
+| E2 model access | All eligible arms use the same pinned Qwen model, context, sampling settings and source information. A/A2/B exclude tasks needing tools. C/D reorder the same notes. D reviews a draft only if another request fits, with no score feedback. Core and Full use the same synthetic operations. Provider-native proposals cannot execute. |
+| A/A and population | A and A2 make separate calls with the same neutral instructions and distinct seeds. Two repeats produce 902 trials per mode. Excluding integrity family F gives 120 Full pairs each against C and D across 60 tasks and 52 clusters. Full versus Bare and A/A each have 100 pairs across 50 tasks and 42 clusters. A displaced interval blocks claims. A zero-width interval at zero now carries a warning, including when every answer is wrong. |
+| Statistical unit | Repeats are averaged by task. Each of the two five-day histories stays together for cluster bootstrap intervals and paired sign flips. The three Full contrasts share a Holm correction. Practical C/D selection uses the higher eligible rate with ties to C. Validation and pooled analysis now preserve the registered choice and check saved locked summaries. Only a complete practical study can meet the protocol thresholds. |
+| Errors and cost | Failed tasks remain zeros. Missing trials can be represented for offline accounting only. A partial journal cannot complete a study. Provider failures, missing usage or telemetry and inconsistent conditions block valid interpretation. The runner checks stream termination and usage, records attempted calls and distinguishes timeouts. Planning requires measurements and cluster variation. A recorded operation cannot also supply a successful final answer. |
+| Matched use | Six calls, 2,048 generated tokens and 180 seconds are per-trial ceilings. Equal budget adds 8,192 input plus output tokens. Measured Full/D pairs qualify within 10% of the larger total. Planned and measured counts and coverage remain visible. Modes stay separate. The matched subset depends on observed consumption and is descriptive. |
+| E3 provenance | Lab binds pilot starts to the reviewed Windows revision and model digest. The Agent checks preflight and warmup against the journal, validates ordered trial evidence and recomputes pilot statistics. Mac reopening checks method and schedule pins, event agreement, measurements, scorer flags and descriptive estimates. Comparisons with different commits or incomplete measurements withhold change estimates. |
+
+## Remaining limits and validation boundaries
+
+- Both PRIME arms start fresh temporary sessions per outer step. Family G supplies cumulative dated records. It measures use of supplied history. Autonomous memory retention, production permissions, real tool use and learning across sessions remain untested.
+- Token counts approximate compute. Device utilization and VRAM samples cannot establish energy consumption, peak allocation or equal hardware work. Synthetic templates may share structure and reduce effective diversity. A/A coverage of zero cannot establish equivalence or absence of bias.
+- Redacted archives cannot independently regrade answers. The Mac checks ranges and consistency without repeating the stochastic calculations. Recomputed summaries and unique batch fingerprints cannot prove custody, independence or absence of contamination. Keep registration and batch evidence under independent review.
+- Local checks use disposable journals, injected providers and synthetic rows. Both scripted positive presets completed 902/902 as expected. The all-failure replay tests completion with zero successes. These controls support no model-performance or component-effect claim. Native Windows CI must check the repaired revision, including Windows-only worker and manager tests. No physical pilot or held-out evaluation was run.
+
+See the [runbook](../lab/phase-e.md) for reproducible offline checks and the separate authorization boundary for live work.

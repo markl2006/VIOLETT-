@@ -7,10 +7,19 @@ from datetime import UTC, datetime
 from typing import Any, Literal, NotRequired, TypedDict
 
 Row = dict[str, Any]
-Suite = Literal["compatibility", "diagnostic", "qualification", "ifeval", "mmlu_pro"]
+Suite = Literal[
+    "compatibility",
+    "diagnostic",
+    "qualification",
+    "ifeval",
+    "mmlu_pro",
+    "assistant_pilot",
+    "assistant_matched",
+]
 Status = Literal["running", "cancelling", "succeeded", "failed", "cancelled", "interrupted"]
 SUITES = ("compatibility", "diagnostic", "qualification")
 LANDSCAPE = ("ifeval", "mmlu_pro")
+RESEARCH = {"assistant_pilot": "practical", "assistant_matched": "equal_budget"}
 MODELS = ("qwen3.5:9b", "qwen3.5:9b-q4_K_M")
 CONTEXT = 8192
 EVENT_LIMIT = 64 * 1024
@@ -154,12 +163,19 @@ class Settings:
     def parse(cls, obj: Row, config: Config) -> "Settings":
         require(type(obj) is dict and obj.keys() == cls.__annotations__.keys())
         settings = cls(**obj)
-        require(settings.suite in SUITES + LANDSCAPE and settings.model == config.model)
+        require(
+            settings.suite in SUITES + LANDSCAPE + tuple(RESEARCH)
+            and settings.model == config.model
+        )
         require(type(settings.context) is int and settings.context == CONTEXT)
         require(type(settings.repeats) is int and 1 <= settings.repeats <= 5)
         require(type(settings.seed) is int and 0 <= settings.seed <= 2**31 - 1)
         require(settings.configuration in ("baseline", "heldout"))
-        if settings.suite in LANDSCAPE:
+        if settings.suite in RESEARCH:
+            require(
+                (settings.repeats, settings.seed, settings.configuration) == (2, 313, "baseline")
+            )
+        elif settings.suite in LANDSCAPE:
             require(
                 settings.repeats <= 3
                 and settings.seed == 313
@@ -208,6 +224,7 @@ class Health(Sample):
     suites: list[str]
     latest: Run | None
     landscape: NotRequired[Row]
+    research: NotRequired[bool]
 
 
 def new_run(name: str, settings: Settings, config: Config) -> Run:

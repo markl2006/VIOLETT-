@@ -299,6 +299,7 @@ impl Link {
                 .client
                 .get(url)
                 .header("X-Violett-Landscape", "1")
+                .header("X-Violett-Research", "1")
                 .header("X-Violett-Report", "1"),
             None => self.client.get(url),
             Some(v) => self.client.post(url).json(&v),
@@ -401,6 +402,9 @@ impl Link {
         let health = self.health()?;
         if expected.is_some_and(|e| e.commit != health.commit || e.digest != health.digest) {
             return Err("The Windows revision or model changed. Start a new report.");
+        }
+        if settings.suite.research() && (expected.is_none() || health.report_v != Some(1)) {
+            return Err("The pilot requires a pinned Windows revision and approved model.");
         }
         if !health.allows(&settings) {
             return Err("Check approved settings, agent support and the matching diagnostic.");

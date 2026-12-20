@@ -9,7 +9,12 @@ export const suites = {
   compatibility: 'Windows compatibility',
   ifeval: 'IFEval',
   mmlu_pro: 'MMLU-Pro',
+  assistant_pilot: 'Assistant pilot · Practical',
+  assistant_matched: 'Assistant pilot · Equal budget',
 }
+export type Pilot = 'assistant_pilot' | 'assistant_matched'
+export const pilot = (suite?: string | null): suite is Pilot =>
+  suite === 'assistant_pilot' || suite === 'assistant_matched'
 export type Benchmark = 'ifeval' | 'mmlu_pro'
 export const standardized = (suite?: string | null): suite is Benchmark =>
   suite === 'ifeval' || suite === 'mmlu_pro'
@@ -55,6 +60,7 @@ export type Health = {
   digest: string
   contexts: number[]
   suites: Settings['suite'][]
+  research?: boolean
   landscape?: { v: 1; ready: boolean } | null
   latest: Run | null
 }
@@ -253,7 +259,12 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
     start: (settings: Settings) => {
       if (!health || !checked || reporting || updating) return Promise.resolve(false)
       return act(async () => {
-        const run = await invoke<Run>('start_run', { settings })
+        // Bind a pilot to the exact approval shown when the user clicked Run.
+        const expected = pilot(settings.suite) ? { commit: health.commit, digest: health.digest } : null
+        const run = await invoke<Run>('start_run', expected ? { settings, expected } : { settings })
+        if (expected && !matchesRequest(run, settings, expected)) {
+          throw 'The pilot receipt does not match the approved settings. Check the live run.'
+        }
         update({ run, events: [], archived: null })
       })
     },

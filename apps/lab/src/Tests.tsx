@@ -3,6 +3,7 @@ import { Activity, ArrowRight, Cpu, Link2, Monitor, Play, RefreshCw, ShieldCheck
 import {
   discover,
   message,
+  pilot,
   running,
   standardized,
   suites,
@@ -202,6 +203,7 @@ function Hardware({ health: h }: { health: Health }) {
 
 export function canStart(agent: Agent, suite: Settings['suite']) {
   const h = agent.health
+  const needsDiagnostic = standardized(suite) || pilot(suite)
   return (
     !!h &&
     agent.checked &&
@@ -209,8 +211,9 @@ export function canStart(agent: Agent, suite: Settings['suite']) {
     !agent.reporting &&
     !agent.updating &&
     h.suites.includes(suite) &&
-    (!standardized(suite) || (h.landscape?.v === 1 && h.landscape.ready === true)) &&
-    (!standardized(suite) || h.synced || !h.latest) &&
+    (!pilot(suite) || h.research === true) &&
+    (!needsDiagnostic || (h.landscape?.v === 1 && h.landscape.ready === true)) &&
+    (!needsDiagnostic || h.synced || !h.latest) &&
     !running(h.latest) &&
     (!agent.progress || !!agent.progress.archived || !!agent.progress.removed) &&
     h.contexts.includes(8192) &&
@@ -250,28 +253,38 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
   const [seed, setSeed] = useState('313')
   const [repeats, repeat] = useState('1')
   const [context, setContext] = useState('8192')
-  const options = health.suites.filter((s) => !standardized(s))
+  const options = health.suites.filter((s) => !standardized(s) && (!pilot(s) || health.research === true))
   const selected = !standardized(suite) && options.includes(suite) ? suite : options[0]
   if (!selected) return <div className="notice">No approved tests are currently available.</div>
+  const research = pilot(selected)
   const qualify = selected === 'qualification'
   const compatibility = selected === 'compatibility'
   const valid = !qualify || (/^\d+$/.test(seed) && Number(seed) <= 2147483647)
   const settings: Settings = {
     suite: selected,
     model: health.model,
-    context: health.contexts.includes(+context) ? +context : health.contexts[0],
+    context: research ? 8192 : health.contexts.includes(+context) ? +context : health.contexts[0],
     configuration: qualify ? config : 'baseline',
     seed: qualify ? Number(seed) : 313,
-    repeats: qualify ? +repeats : 1,
+    repeats: research ? 2 : qualify ? +repeats : 1,
   }
   const launchable = valid && canStart(agent, selected)
-  const description = qualify
-    ? 'Seven configurations · ' +
-      (config === 'heldout' ? 63 : 49) * Number(repeats) +
-      ' turns plus warm-up and interruption probes. Requires a passing diagnostic at this context with the same revision, model and digest.'
-    : compatibility
-      ? 'Runs the Windows offline test suite. No inference required.'
-      : 'Checks model identity and GPU placement, then tests responses, memory, verified tools and interruption.'
+  const description = research
+    ? 'Phase E · Development only · 70 synthetic tasks · 7 arms with exclusions · 2 repeats · seed 313. ' +
+      '902 trials may occupy the GPU for hours. ' +
+      (selected === 'assistant_matched'
+        ? 'Shared cap of 8,192 input plus output tokens per trial. '
+        : 'Practical configurations. ') +
+      (health.landscape?.ready
+        ? 'Results are exploratory.'
+        : 'Pass a diagnostic on this model and revision first.')
+    : qualify
+      ? 'Seven configurations · ' +
+        (config === 'heldout' ? 63 : 49) * Number(repeats) +
+        ' turns plus warm-up and interruption probes. Requires a passing diagnostic at this context with the same revision, model and digest.'
+      : compatibility
+        ? 'Runs the Windows offline test suite. No inference required.'
+        : 'Checks model identity and GPU placement, then tests responses, memory, verified tools and interruption.'
   return (
     <form
       className="panel configure"
@@ -306,7 +319,7 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
             <div className="field">
               Context window
               <Select label="Context window" value={settings.context} onChange={setContext}>
-                {health.contexts.map((n) => (
+                {(research ? [8192] : health.contexts).map((n) => (
                   <option key={n} value={n}>
                     {fmt(n)} tokens
                   </option>
@@ -359,7 +372,13 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
         <p>{description}</p>
         <button className="primary" type="submit" disabled={!launchable}>
           <Play size={15} />
-          {selected === 'diagnostic' ? 'Run Diagnostic' : qualify ? 'Run Qualification' : 'Run Compatibility'}
+          {research
+            ? 'Run pilot'
+            : selected === 'diagnostic'
+              ? 'Run Diagnostic'
+              : qualify
+                ? 'Run Qualification'
+                : 'Run Compatibility'}
         </button>
       </div>
     </form>
@@ -405,7 +424,8 @@ export function RunBar({
   const run = p?.run ?? agent.health?.latest
   if (!run || p?.removed || (!p && !archived)) return null
   const last = p?.events.at(-1)
-  const qualification = run.settings.suite === 'qualification' || standardized(run.settings.suite)
+  const qualification =
+    run.settings.suite === 'qualification' || standardized(run.settings.suite) || pilot(run.settings.suite)
   const active = running(run)
   const syncing = qualification && !active && !archived && !p?.archived
   const status = syncing ? 'syncing' : (archived?.status ?? run.status)
