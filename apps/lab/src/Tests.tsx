@@ -15,6 +15,9 @@ import {
 import { date, ExecutionStatus, fmt, Modal, Select } from './shared'
 import type { Entry } from './library'
 import { eventName } from './Trace'
+import { PhaseFControls, PhaseFDescription } from './phaseF/Controls'
+import { defaultProfile, encodeProfile, presets } from './phaseF/profile'
+import { TrialProgress } from './phaseF/Progress'
 import { stages } from './ReportSummary'
 import { ObservationTime, useFreshHealth } from './Workstation'
 
@@ -203,7 +206,7 @@ function Hardware({ health: h }: { health: Health }) {
 
 export function canStart(agent: Agent, suite: Settings['suite']) {
   const h = agent.health
-  const needsDiagnostic = standardized(suite) || pilot(suite)
+  const needsDiagnostic = standardized(suite) || pilot(suite) || suite === 'phase_f'
   return (
     !!h &&
     agent.checked &&
@@ -212,6 +215,7 @@ export function canStart(agent: Agent, suite: Settings['suite']) {
     !agent.updating &&
     h.suites.includes(suite) &&
     (!pilot(suite) || h.research === true) &&
+    (suite !== 'phase_f' || (h.phase_f === true && h.research === true && h.report_v === 1)) &&
     (!needsDiagnostic || (h.landscape?.v === 1 && h.landscape.ready === true)) &&
     (!needsDiagnostic || h.synced || !h.latest) &&
     !running(h.latest) &&
@@ -253,9 +257,14 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
   const [seed, setSeed] = useState('313')
   const [repeats, repeat] = useState('1')
   const [context, setContext] = useState('8192')
-  const options = health.suites.filter((s) => !standardized(s) && (!pilot(s) || health.research === true))
+  const [profile, changeProfile] = useState(defaultProfile)
+  const options = health.suites.filter(
+    (s) => !standardized(s) && (!pilot(s) || health.research === true) &&
+      (s !== 'phase_f' || (health.phase_f && health.research && health.report_v === 1)),
+  )
   const selected = !standardized(suite) && options.includes(suite) ? suite : options[0]
   if (!selected) return <div className="notice">No approved tests are currently available.</div>
+  const phaseF = selected === 'phase_f'
   const research = pilot(selected)
   const qualify = selected === 'qualification'
   const compatibility = selected === 'compatibility'
@@ -263,13 +272,15 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
   const settings: Settings = {
     suite: selected,
     model: health.model,
-    context: research ? 8192 : health.contexts.includes(+context) ? +context : health.contexts[0],
-    configuration: qualify ? config : 'baseline',
+    context: research || phaseF ? 8192 : health.contexts.includes(+context) ? +context : health.contexts[0],
+    configuration: phaseF ? encodeProfile(profile) : qualify ? config : 'baseline',
     seed: qualify ? Number(seed) : 313,
-    repeats: research ? 2 : qualify ? +repeats : 1,
+    repeats: phaseF ? profile.repeats : research ? 2 : qualify ? +repeats : 1,
   }
   const launchable = valid && canStart(agent, selected)
-  const description = research
+  const description = phaseF
+    ? <PhaseFDescription profile={profile} ready={!!health.landscape?.ready} />
+    : research
     ? 'Phase E · Development only · 70 synthetic tasks · 7 arms with exclusions · 2 repeats · seed 313. ' +
       '902 trials may occupy the GPU for hours. ' +
       (selected === 'assistant_matched'
@@ -319,7 +330,7 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
             <div className="field">
               Context window
               <Select label="Context window" value={settings.context} onChange={setContext}>
-                {(research ? [8192] : health.contexts).map((n) => (
+                {(research || phaseF ? [8192] : health.contexts).map((n) => (
                   <option key={n} value={n}>
                     {fmt(n)} tokens
                   </option>
@@ -328,6 +339,7 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
             </div>
           </>
         )}
+        {phaseF && <PhaseFControls profile={profile} change={changeProfile} />}
         {qualify && (
           <>
             <div className="field">
@@ -372,7 +384,7 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
         <p>{description}</p>
         <button className="primary" type="submit" disabled={!launchable}>
           <Play size={15} />
-          {research
+          {phaseF ? 'Run ' + presets[profile.preset] : research
             ? 'Run pilot'
             : selected === 'diagnostic'
               ? 'Run Diagnostic'
@@ -425,7 +437,7 @@ export function RunBar({
   if (!run || p?.removed || (!p && !archived)) return null
   const last = p?.events.at(-1)
   const qualification =
-    run.settings.suite === 'qualification' || standardized(run.settings.suite) || pilot(run.settings.suite)
+    run.settings.suite === 'qualification' || standardized(run.settings.suite) || pilot(run.settings.suite) || run.settings.suite === 'phase_f'
   const active = running(run)
   const syncing = qualification && !active && !archived && !p?.archived
   const status = syncing ? 'syncing' : (archived?.status ?? run.status)
@@ -441,7 +453,8 @@ export function RunBar({
           {date(run.utc)} · {last ? eventName(last) : run.id.slice(0, 10)}
           {!syncing && status !== 'completed' && run.error && ' · ' + run.error}
         </small>
-        {active && !monitor && <LiveSample agent={agent} />}
+        {active && run.settings.suite === 'phase_f' && p && <TrialProgress run={run} events={p.events} />}
+        {active && (!monitor || run.settings.suite === 'phase_f') && <LiveSample agent={agent} />}
       </div>
       <div className="actions">
         {active && (

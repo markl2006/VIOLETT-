@@ -24,7 +24,6 @@ import { Palette, type Destination } from './Palette'
 import { Dashboard } from './Dashboard'
 import { DevelopmentActions, RepositoryDetails, useDevelopmentUpdate } from './DevelopmentActions'
 import { useTestReport } from './TestReport'
-import { Inspector } from './Inspector'
 import { RunDetails } from './RunDetails'
 import { Modal } from './shared'
 import { example, library, type Entry, type Selection } from './library'
@@ -42,7 +41,7 @@ const ExperimentAnalysis = lazy(async () => ({ default: memo((await import('./Ex
 const Landscape = lazy(async () => ({ default: (await import('./Landscape')).Landscape }))
 // An incoming health sample does not change the selected archive.
 const Qualification = memo(Dashboard)
-const TaskDetail = memo(Inspector)
+const TaskDetail = lazy(async () => ({ default: memo((await import('./Inspector')).Inspector) }))
 const SavedTrace = memo(TraceInspector)
 
 export function App() {
@@ -502,7 +501,9 @@ export function App() {
                     </div>
                   )}
                   {report && !trace ? (
-                    <TaskDetail report={report} initial={task} onSelect={setTask} events={remote?.events} />
+                    <Suspense fallback={<div className="empty" role="status">Opening task inspector…</div>}>
+                      <TaskDetail report={report} initial={task} onSelect={setTask} events={remote?.events} />
+                    </Suspense>
                   ) : (
                     remote && (
                       <SavedTrace

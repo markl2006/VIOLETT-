@@ -10,11 +10,15 @@ import { fixtures, qualification, useSource } from './sources'
 import { pilot } from './agent'
 import { researchReport } from './research'
 import { ResearchComparison } from './ResearchResults'
+import { PhaseFComparison } from './phaseF/Comparison'
+import { phaseFReport } from './phaseF/model'
 import './compare.css'
 
 function Provenance({ source, entry }: { source: Selection; entry?: Entry }) {
   const { remote, report } = source
-  const { model, gpu_before: gpu } = report?.checks ?? {}
+  const pilotReport = phaseFReport(remote) ?? researchReport(remote)
+  const archive = report ?? pilotReport
+  const { model, gpu_before: gpu } = archive?.checks ?? {}
   return (
     <Facts
       items={[
@@ -30,9 +34,9 @@ function Provenance({ source, entry }: { source: Selection; entry?: Entry }) {
           'Suite',
           report ? (report.suite ?? 'baseline') + (report.suite ? ' · V1.1' : ' · legacy') : entry?.suite,
         ],
-        ['Seed / repeats', report && report.seed + ' / ' + report.repeats],
+        ['Seed / repeats', archive && archive.seed + ' / ' + archive.repeats],
         ['Prompt SHA-256', report && <code>{report.prompts_sha256}</code>],
-        ['Model / context', model && model.tag + ' · ' + fmt(model.context)],
+        ['Model / context', model && model.tag + ' · ' + fmt(report?.checks.model?.context ?? pilotReport?.manifest.context)],
         ['Model digest', model && <code>{model.digest}</code>],
         ['Platform / server', report && platform(report.platform) + ' · ' + (report.checks.version ?? '—')],
         ['GPU / driver', gpu && gpu.name + ' · ' + gpu.driver],
@@ -181,6 +185,15 @@ function Analysis({
 }) {
   const [arm, setArm] = useState<Arm | ''>('')
   const [showTasks, setShowTasks] = useState(false)
+  if (baseline.remote?.run.settings.suite === 'phase_f' || candidate.remote?.run.settings.suite === 'phase_f')
+    return (
+      <PhaseFComparison
+        left={phaseFReport(baseline.remote)}
+        right={phaseFReport(candidate.remote)}
+        same={baseline.id === candidate.id}
+        blockers={blockers}
+      />
+    )
   if (pilot(baseline.remote?.run.settings.suite) || pilot(candidate.remote?.run.settings.suite))
     return (
       <ResearchComparison left={researchReport(baseline.remote)} right={researchReport(candidate.remote)} />
@@ -252,7 +265,8 @@ function Analysis({
 export function Compare({ entries }: { entries: Entry[] }) {
   const reports = entries.filter(qualification)
   const pilots = entries.filter((e) => pilot(e.suite) && e.complete)
-  const defaults = reports.length >= 2 ? reports : pilots
+  const phaseF = entries.filter((e) => e.suite === 'phase_f' && e.complete)
+  const defaults = phaseF.length ? [phaseF[0], phaseF[1] ?? phaseF[0]] : reports.length >= 2 ? reports : pilots
   const [pair, setPair] = useState(() =>
     defaults.length >= 2 ? [defaults[1].id, defaults[0].id] : fixtures.map((f) => f.id),
   )
@@ -277,7 +291,7 @@ export function Compare({ entries }: { entries: Entry[] }) {
           {entries.length > 0 && (
             <optgroup label="Local history">
               {entries.map((e) => (
-                <option key={e.id} value={e.id} disabled={e.id === pair[1 - index]}>
+                <option key={e.id} value={e.id} disabled={e.suite !== 'phase_f' && e.id === pair[1 - index]}>
                   {entryName(e)} · {suiteName(e)} · {date(e.utc)} · {e.id.slice(0, 8)}
                 </option>
               ))}
@@ -322,7 +336,7 @@ export function Compare({ entries }: { entries: Entry[] }) {
       <h1>Compare experiments</h1>
       <p>
         Candidate minus baseline · Small samples are descriptive. Differences do not establish statistical
-        significance.
+        significance. {phaseF.length > 0 && 'Select the same Phase F pilot on both sides to compare its configurations.'}
       </p>
       <section className="panel pair">
         <div className="pair-controls">

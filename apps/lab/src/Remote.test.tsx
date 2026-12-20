@@ -308,7 +308,7 @@ it('keeps archived qualification traces attached to the exact task and trial', a
   render(<App />)
   await screen.findByText(/Injected · /)
   click('Full · Multistep · Passed')
-  expect(screen.getByText('Check the rate.')).toBeTruthy()
+  expect(await screen.findByText('Check the rate.')).toBeTruthy()
   click('Timeline')
   expect(screen.getByText('Tool verified · calculate')).toBeTruthy()
   click('Previous task')
@@ -388,7 +388,9 @@ it('reopens a mixed Phase B schedule with separate execution, runtime and evalua
   change('Search experiments', metadata.notes)
   expect(screen.getByText('Completed')).toBeTruthy()
   click('Tests')
-  expect(screen.getByText('Completed')).toBeTruthy()
+  // The dashboard can finish reading local history before the asynchronous
+  // health probe identifies the corresponding agent run.
+  expect(await screen.findByText('Completed')).toBeTruthy()
   expect(screen.queryByText(/benchmark_failed/)).toBeNull()
   click(/Task inspector/)
   click('Full event log')

@@ -300,6 +300,7 @@ impl Link {
                 .get(url)
                 .header("X-Violett-Landscape", "1")
                 .header("X-Violett-Research", "1")
+                .header("X-Violett-Phase-F", "1")
                 .header("X-Violett-Report", "1"),
             None => self.client.get(url),
             Some(v) => self.client.post(url).json(&v),

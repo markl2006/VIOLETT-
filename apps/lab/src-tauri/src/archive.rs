@@ -237,6 +237,7 @@ impl Archive {
                             | "mmlu_pro"
                             | "assistant_pilot"
                             | "assistant_matched"
+                            | "phase_f"
                     )
                 )
             {

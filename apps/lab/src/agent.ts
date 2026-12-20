@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import type { ProfileSlug } from './phaseF/profile'
 import type { Gpu, Snapshot } from './report'
 
 // Matches docs/lab/protocol.md plus the local archive fields returned by Tauri.
@@ -11,6 +12,7 @@ export const suites = {
   mmlu_pro: 'MMLU-Pro',
   assistant_pilot: 'Assistant pilot · Practical',
   assistant_matched: 'Assistant pilot · Equal budget',
+  phase_f: 'Intelligence · Phase F',
 }
 export type Pilot = 'assistant_pilot' | 'assistant_matched'
 export const pilot = (suite?: string | null): suite is Pilot =>
@@ -22,7 +24,7 @@ export type Settings = {
   suite: keyof typeof suites
   model: string
   context: number
-  configuration: 'baseline' | 'heldout'
+  configuration: 'baseline' | 'heldout' | ProfileSlug
   repeats: number
   seed: number
 }
@@ -61,6 +63,7 @@ export type Health = {
   contexts: number[]
   suites: Settings['suite'][]
   research?: boolean
+  phase_f?: boolean
   landscape?: { v: 1; ready: boolean } | null
   latest: Run | null
 }
@@ -260,7 +263,7 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
       if (!health || !checked || reporting || updating) return Promise.resolve(false)
       return act(async () => {
         // Bind a pilot to the exact approval shown when the user clicked Run.
-        const expected = pilot(settings.suite) ? { commit: health.commit, digest: health.digest } : null
+        const expected = pilot(settings.suite) || settings.suite === 'phase_f' ? { commit: health.commit, digest: health.digest } : null
         const run = await invoke<Run>('start_run', expected ? { settings, expected } : { settings })
         if (expected && !matchesRequest(run, settings, expected)) {
           throw 'The pilot receipt does not match the approved settings. Check the live run.'

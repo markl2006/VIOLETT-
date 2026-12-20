@@ -609,3 +609,52 @@ fn private_agent_contract() {
     }
     panic!("cancel did not settle");
 }
+
+#[test]
+fn phase_f_requires_reviewed_profiles_and_negotiation() {
+    let mut message = json!({
+        "v":1, "report_v":1, "platform":"Windows", "python":"3.11", "commit":"c".repeat(40),
+        "model":"qwen3.5:9b-q4_K_M", "digest":"d".repeat(64), "contexts":[8192],
+        "suites":["compatibility","diagnostic","qualification","ifeval","mmlu_pro",
+                  "assistant_pilot","assistant_matched","phase_f"],
+        "landscape":{"v":1,"ready":true}, "research":true, "phase_f":true
+    });
+    let parse = |v: &Value| serde_json::from_value::<Health>(v.clone()).unwrap();
+    let mut s = settings(Suite::PhaseF);
+    let health = parse(&message);
+    assert!(health.valid() && !health.allows(&s));
+    for profile in [
+        "heldout",
+        "quick:all:0:all:practical:standard:trace:final",
+        "full:all:5:all:practical:standard:trace",
+        "quick:planning:1:all:practical:standard:trace",
+        "capability:all:0:all:practical:standard:trace",
+        "ablation:all:0:strong:practical:standard:trace",
+        "regression:all:0:memory:practical:standard:trace",
+        "quick:all:0:all:practical:unbounded:summary",
+        "full:all:1:core:equal_budget:compact:raw",
+    ] {
+        s.configuration = profile.into();
+        assert!(!health.allows(&s));
+    }
+    for profile in [
+        "quick:all:0:all:practical:standard:trace",
+        "ablation:all:4:context:equal_budget:compact:summary",
+        "capability:tools:2:core:practical:standard:trace",
+    ] {
+        s.configuration = profile.into();
+        for n in 0..=3 {
+            s.repeats = n;
+            assert_eq!(health.allows(&s), (1..=2).contains(&n));
+        }
+    }
+    s.repeats = 2;
+    s.seed = 1;
+    assert!(!health.allows(&s));
+    s.seed = 313;
+    message["landscape"]["ready"] = json!(false);
+    assert!(!parse(&message).allows(&s));
+    message["landscape"]["ready"] = json!(true);
+    message["phase_f"] = json!(false);
+    assert!(!parse(&message).valid() && !parse(&message).allows(&s));
+}

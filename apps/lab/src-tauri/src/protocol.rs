@@ -32,11 +32,16 @@ pub enum Suite {
     AssistantPilot,
     #[serde(rename = "assistant_matched")]
     AssistantMatched,
+    #[serde(rename = "phase_f")]
+    PhaseF,
 }
 
 impl Suite {
     pub fn research(self) -> bool {
-        matches!(self, Self::AssistantPilot | Self::AssistantMatched)
+        matches!(
+            self,
+            Self::AssistantPilot | Self::AssistantMatched | Self::PhaseF
+        )
     }
 
     pub fn landscape(self) -> bool {
@@ -55,8 +60,61 @@ pub struct Settings {
     pub seed: u32,
 }
 
+// Only development presets from the paired Agent protocol. The six-stage
+// test report and the historical pilot contracts use their original settings.
+fn development_profile(profile: &str) -> bool {
+    if profile.len() > 96 {
+        return false;
+    }
+    let fields: Vec<_> = profile.split(':').collect();
+    let [preset, family, difficulty, panel, mode, budget, detail] = fields[..] else {
+        return false;
+    };
+    let focused = matches!(
+        family,
+        "reasoning"
+            | "engineering"
+            | "memory"
+            | "tools"
+            | "planning"
+            | "metacognition"
+            | "longitudinal"
+            | "robustness"
+    );
+    let ablation = matches!(
+        panel,
+        "memory"
+            | "metacognition"
+            | "planning"
+            | "verification"
+            | "adaptive"
+            | "context"
+            | "recovery"
+            | "tools"
+    );
+    let regular = matches!(panel, "all" | "strong" | "core");
+    let valid_set = match preset {
+        "capability" => focused && regular,
+        "ablation" => family == "all" && ablation,
+        "quick" | "full" | "regression" => family == "all" && regular,
+        _ => false,
+    };
+    valid_set
+        && matches!(difficulty, "0" | "1" | "2" | "3" | "4")
+        && matches!(mode, "practical" | "equal_budget")
+        && matches!(budget, "standard" | "compact")
+        && matches!(detail, "trace" | "summary")
+}
+
 impl Settings {
     pub fn valid(&self) -> bool {
+        if self.suite == Suite::PhaseF {
+            return approved(&self.model)
+                && self.context == 8192
+                && self.seed == 313
+                && (1..=2).contains(&self.repeats)
+                && development_profile(&self.configuration);
+        }
         approved(&self.model)
             && self.context == 8192
             && matches!(self.configuration.as_str(), "baseline" | "heldout")
@@ -85,6 +143,7 @@ impl Settings {
             Suite::MmluPro => "mmlu_pro",
             Suite::AssistantPilot => "assistant_pilot",
             Suite::AssistantMatched => "assistant_matched",
+            Suite::PhaseF => "phase_f",
         }
     }
 }
@@ -176,6 +235,8 @@ pub struct Health {
     landscape: Option<Landscape>,
     #[serde(skip_serializing_if = "Option::is_none")]
     research: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    phase_f: Option<bool>,
     pub latest: Option<Run>,
 }
 
@@ -184,6 +245,8 @@ impl Health {
         settings.valid()
             && self.model == settings.model
             && self.suites.contains(&settings.suite)
+            && (settings.suite != Suite::PhaseF
+                || (self.phase_f == Some(true) && self.report_v == Some(1)))
             && (!settings.suite.research()
                 || (self.research == Some(true)
                     && self.landscape.as_ref().is_some_and(|l| l.ready)))
@@ -196,6 +259,13 @@ impl Health {
             && self.report_v.is_none_or(|v| v == 1)
             && approved(&self.model)
             && self.landscape.as_ref().is_none_or(|l| l.v == 1)
+            && (self.suites.contains(&Suite::PhaseF) == (self.phase_f == Some(true)))
+            && (self.phase_f != Some(true)
+                || (self.research == Some(true) && self.report_v == Some(1)))
+            && self
+                .latest
+                .as_ref()
+                .is_none_or(|r| r.settings.suite != Suite::PhaseF || self.phase_f == Some(true))
             && [Suite::AssistantPilot, Suite::AssistantMatched]
                 .iter()
                 .all(|s| self.suites.contains(s) == (self.research == Some(true)))
@@ -296,7 +366,11 @@ impl Event {
             || !d.is_object()
             || !public(d, run.settings.restricted(), 0)
             || (run.settings.suite.landscape() && !report::landscape::event_allowed(self))
-            || (run.settings.suite.research() && !report::research::event_allowed(self))
+            || (run.settings.suite.research()
+                && !match run.settings.suite {
+                    Suite::PhaseF => report::phase_f::event_allowed(self),
+                    _ => report::research::event_allowed(self),
+                })
             || serde_json::to_vec(d).map_or(true, |v| v.len() > 65536)
         {
             return false;
@@ -543,7 +617,11 @@ impl Remote {
         {
             return Err(INVALID);
         }
-        if s.suite.research() {
+        if s.suite == Suite::PhaseF {
+            if !succeeded || !report::phase_f::valid(self) {
+                return Err(INVALID);
+            }
+        } else if s.suite.research() {
             if !succeeded || !report::research::valid(self) {
                 return Err(INVALID);
             }
