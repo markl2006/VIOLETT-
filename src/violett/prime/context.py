@@ -166,12 +166,17 @@ async def retrieve(
     actions: ActionGateway,
     personality: str,
     procedures: Procedures | None = None,
+    *,
+    controller=None,
 ) -> Inference:
     request = job.request
     state = job.cognition
     instant = bool(state and state.mode is Mode.INSTANT and job.plan.route is Route.ANSWER)
     notes: tuple[Note, ...] = ()
-    if not instant:
+    retrieve_memory = not controller or not hasattr(controller, "retrieve_memory") or controller.retrieve_memory()
+    if not instant and not retrieve_memory:
+        job.dialogue.memory_revision = await _revision(memory, user, request)
+    if not instant and retrieve_memory:
         snapshot = getattr(memory, "snapshot", None)
         if job.dialogue.initialized:
             await check_fresh(user, job, memory, procedures)
@@ -188,6 +193,8 @@ async def retrieve(
     for note in notes:
         previous = classifications.get(note.source, Sensitivity.P0)
         classifications[note.source] = max(previous, note.sensitivity)
+    if controller and hasattr(controller, "rank_context"):
+        notes = controller.rank_context(notes, request)
     if state and not instant:
         notes = _compress(notes, request.text, max(400, job.budget.context_tokens // 3))
         if any(memory_support(n) is Support.DISPUTED for n in notes):
