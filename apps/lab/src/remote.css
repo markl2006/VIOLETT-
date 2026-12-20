@@ -30,6 +30,7 @@
 .hardware .env-grid { gap:12px; flex-wrap:wrap; }
 .hardware .env-grid span { overflow-wrap:anywhere; }
 .configure .form-grid { grid-template-columns:1.15fr 1fr .9fr; margin-top:17px; }
+.configure .adapter-fixtures { grid-column:span 2; }
 .configure .digest { margin-top:14px; font-size:12px; }
 .configure code { color:var(--muted); }
 .configure .bar:last-child { margin-top:18px; gap:26px; border-top:1px solid var(--edge); padding-top:16px; }

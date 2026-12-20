@@ -6,6 +6,7 @@ import type { Gpu, Snapshot } from './report'
 export const suites = {
   diagnostic: 'Hardware diagnostic',
   qualification: 'Cognitive qualification',
+  phase_1_adapter: 'Phase 1 adapter',
   compatibility: 'Windows compatibility',
 }
 export type Settings = {

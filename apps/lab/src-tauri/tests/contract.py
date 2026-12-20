@@ -1,7 +1,10 @@
 """Rust integration fixture. Transient loopback and injected benchmark providers only."""
 
 import asyncio
+from unittest.mock import patch
 
+import httpx
+import worker
 from lab_agent import Agent, Config, Server
 from test_diagnostics import DIGEST, MODEL, Fixture, ram
 from test_lab_agent import MixedPerformance
@@ -18,6 +21,20 @@ def fixture(config, settings, emit, stop):
             stop.wait(10)
         fixture.repeat = True
         return {"tests": 1, "outcome": "OK", "exit_code": 0, "platform": "win32"}
+    if settings.suite == "phase_1_adapter":
+        driver = Fixture()
+        client = httpx.AsyncClient
+
+        def offline(**kwargs):
+            return client(**{**kwargs, "transport": driver.provider.transport})
+
+        with (
+            patch("httpx.AsyncClient", offline),
+            patch("benchmarks.diagnostics._sample", driver.sample),
+        ):
+            report = worker.dispatch(config, settings, emit)
+        assert len(driver.chats) == 20
+        return {**report, "platform": "win32"}
     with capture(emit):
         if settings.suite == "diagnostic":
             driver = Fixture()

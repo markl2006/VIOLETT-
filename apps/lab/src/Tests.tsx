@@ -236,6 +236,30 @@ export function QuickStart({ agent, show }: { agent: Agent; show: (live: boolean
   )
 }
 
+function Phase1AdapterControls({ model }: { model: string }) {
+  // The Windows agent derives both arms from the approved model and owns the fixture path.
+  return (
+    <>
+      <label className="field">
+        Baseline model
+        <input name="baseline_model" value={model} readOnly />
+      </label>
+      <label className="field">
+        Candidate model
+        <input name="candidate_model" value={model} readOnly />
+      </label>
+      <label className="field">
+        Context window
+        <input value="8,192 tokens" readOnly />
+      </label>
+      <label className="field adapter-fixtures">
+        Fixtures directory
+        <input name="fixtures_dir" value="benchmarks/phase_1_adapter/fixtures" readOnly />
+      </label>
+    </>
+  )
+}
+
 function Configure({ health, agent, monitor }: { health: Health; agent: Agent; monitor: () => void }) {
   const [suite, change] = useState<Settings['suite']>('diagnostic')
   const [config, configure] = useState<Settings['configuration']>('baseline')
@@ -244,25 +268,29 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
   const [context, setContext] = useState('8192')
   const selected = health.suites.includes(suite) ? suite : health.suites[0]
   if (!selected) return <div className="notice">No approved tests are currently available.</div>
+  const adapter = selected === 'phase_1_adapter'
   const qualify = selected === 'qualification'
   const compatibility = selected === 'compatibility'
   const valid = !qualify || (/^\d+$/.test(seed) && Number(seed) <= 2147483647)
   const settings: Settings = {
     suite: selected,
     model: health.model,
-    context: health.contexts.includes(+context) ? +context : health.contexts[0],
+    context: adapter ? 8192 : health.contexts.includes(+context) ? +context : health.contexts[0],
     configuration: qualify ? config : 'baseline',
     seed: qualify ? Number(seed) : 313,
     repeats: qualify ? +repeats : 1,
   }
   const launchable = valid && canStart(agent, selected)
-  const description = qualify
-    ? 'Seven configurations · ' +
-      (config === 'heldout' ? 63 : 49) * Number(repeats) +
-      ' turns plus warm-up and interruption probes. Requires a passing diagnostic at this context with the same revision, model and digest.'
-    : compatibility
-      ? 'Runs the Windows offline test suite. No inference required.'
-      : 'Checks model identity and GPU placement, then tests responses, memory, verified tools and interruption.'
+  const description = adapter
+    ? 'A/A control · Windows runs the approved model twice on each of 10 fixtures. ' +
+      'Requires a passing diagnostic for this model and revision.'
+    : qualify
+      ? 'Seven configurations · ' +
+        (config === 'heldout' ? 63 : 49) * Number(repeats) +
+        ' turns plus warm-up and interruption probes. Requires a passing diagnostic at this context with the same revision, model and digest.'
+      : compatibility
+        ? 'Runs the Windows offline test suite. No inference required.'
+        : 'Checks model identity and GPU placement, then tests responses, memory, verified tools and interruption.'
   return (
     <form
       className="panel configure"
@@ -286,7 +314,8 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
             ))}
           </Select>
         </div>
-        {!compatibility && (
+        {adapter && <Phase1AdapterControls model={settings.model} />}
+        {!compatibility && !adapter && (
           <>
             <div className="field">
               Approved model
@@ -350,7 +379,13 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
         <p>{description}</p>
         <button className="primary" type="submit" disabled={!launchable}>
           <Play size={15} />
-          {selected === 'diagnostic' ? 'Run Diagnostic' : qualify ? 'Run Qualification' : 'Run Compatibility'}
+          {adapter
+            ? 'Run Phase 1 adapter'
+            : selected === 'diagnostic'
+              ? 'Run Diagnostic'
+              : qualify
+                ? 'Run Qualification'
+                : 'Run Compatibility'}
         </button>
       </div>
     </form>

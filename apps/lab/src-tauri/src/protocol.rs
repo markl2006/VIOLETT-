@@ -25,6 +25,8 @@ pub enum Suite {
     Compatibility,
     Diagnostic,
     Qualification,
+    #[serde(rename = "phase_1_adapter")]
+    Phase1Adapter,
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Debug, Clone)]
@@ -54,6 +56,7 @@ impl Settings {
             Suite::Diagnostic => "diagnostic",
             Suite::Compatibility => "compatibility",
             Suite::Qualification => &self.configuration,
+            Suite::Phase1Adapter => "phase_1_adapter",
         }
     }
 }
@@ -136,6 +139,10 @@ pub struct Health {
 }
 
 impl Health {
+    pub fn supports(&self, suite: Suite) -> bool {
+        self.suites.contains(&suite)
+    }
+
     pub fn valid(&self) -> bool {
         self.v == 1
             && approved(&self.model)
@@ -218,7 +225,12 @@ impl Event {
             || self.seq > run.last_seq
             || !report::timestamp(&self.utc)
             || !d.is_object()
-            || !public(d, run.settings.configuration == "heldout", 0)
+            || !public(
+                d,
+                run.settings.configuration == "heldout"
+                    || run.settings.suite == Suite::Phase1Adapter,
+                0,
+            )
             || serde_json::to_vec(d).map_or(true, |v| v.len() > 65536)
         {
             return false;
@@ -372,7 +384,70 @@ impl Remote {
                 .events
                 .iter()
                 .any(|e| e.kind == "environment_validated")
-            && self.events.iter().any(|e| e.kind == "generation_completed")
+            && match self.run.settings.suite {
+                Suite::Phase1Adapter => self.adapter_evidence(),
+                _ => self.events.iter().any(|e| e.kind == "generation_completed"),
+            }
+    }
+
+    // The adapter emits one restricted task pair per arm, with no generation frames.
+    fn adapter_evidence(&self) -> bool {
+        let result = &self.report["result"];
+        let (Some(traces), Some(pairs)) = (
+            self.report["traces"].as_array(),
+            result["per_fixture"].as_array(),
+        ) else {
+            return false;
+        };
+        if traces.is_empty() || traces.len() != pairs.len() || result["n_fixtures"] != traces.len()
+        {
+            return false;
+        }
+        let mut tasks = self
+            .events
+            .iter()
+            .filter(|e| matches!(e.kind.as_str(), "task_started" | "task_completed"));
+        for (trace, pair) in traces.iter().zip(pairs) {
+            if trace["id"] != pair["id"]
+                || trace["family"] != pair["family"]
+                || !trace["family"].as_str().is_some_and(report::code)
+            {
+                return false;
+            }
+            for (arm, score, latency) in [
+                ("baseline", "baseline_score", "baseline_latency_ms"),
+                ("candidate", "candidate_score", "candidate_latency_ms"),
+            ] {
+                let (Some(start), Some(end)) = (tasks.next(), tasks.next()) else {
+                    return false;
+                };
+                let Some(ns) = end.data["elapsed_ns"].as_u64() else {
+                    return false;
+                };
+                let expected = match end.data["status"].as_str() {
+                    Some("succeeded") if end.data["error"].is_null() => 1.0,
+                    Some("failed") if end.data["error"] == "incorrect_reasoning" => 0.0,
+                    _ => return false,
+                };
+                if start.kind != "task_started"
+                    || start.data["restricted"] != true
+                    || end.kind != "task_completed"
+                    || [start, end].iter().any(|e| {
+                        e.data["task"] != trace["id"]
+                            || e.data["family"] != trace["family"]
+                            || e.data["arm"] != arm
+                            || e.data["scored"] != true
+                            || e.data["total"] != 2 * traces.len()
+                    })
+                    || trace[score] != pair[arm]
+                    || trace[score] != expected
+                    || trace[latency].as_f64() != Some(ns as f64 / 1_000_000.0)
+                {
+                    return false;
+                }
+            }
+        }
+        tasks.next().is_none()
     }
 
     fn qualification_evidence(&self) -> bool {
@@ -466,7 +541,22 @@ impl Remote {
         {
             return Err(INVALID);
         }
-        if s.suite == Suite::Qualification {
+        if s.suite == Suite::Phase1Adapter {
+            if !succeeded
+                || r["suite"] != s.label()
+                || r["complete"] != true
+                || r["baseline_model"] != s.model
+                || r["candidate_model"] != s.model
+                || r["config"]["baseline_model"] != s.model
+                || r["config"]["candidate_model"] != s.model
+                || r["config"]["fixtures_dir"] != "benchmarks/phase_1_adapter/fixtures"
+                || !r["result"]["passed"].is_boolean()
+                || !r["result"]["delta"].is_number()
+                || !r["result"]["p_value"].is_number()
+            {
+                return Err(INVALID);
+            }
+        } else if s.suite == Suite::Qualification {
             if r["suite"] != s.configuration
                 || r["repeats"] != s.repeats
                 || r["seed"] != s.seed

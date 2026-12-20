@@ -344,7 +344,11 @@ export function TraceInspector({
   const finished = events.filter((e) => e.kind === 'task_completed' && e.data.scored === true).length
   const settings = run.settings
   const count =
-    settings.suite === 'diagnostic' ? 6 : (settings.configuration === 'baseline' ? 49 : 63) * settings.repeats
+    settings.suite === 'phase_1_adapter'
+      ? (number(latest?.data.total) ?? '—')
+      : settings.suite === 'diagnostic'
+        ? 6
+        : (settings.configuration === 'baseline' ? 49 : 63) * settings.repeats
   const progress = events.findLast((e) => e.kind === 'compatibility_progress')?.data
   return (
     <div className="split trace">

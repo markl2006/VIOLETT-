@@ -255,6 +255,10 @@ impl Link {
     ) -> Result<T> {
         let url = format!("{}{path}", self.origin);
         let mut request = match body {
+            None if path == "/health" => self
+                .client
+                .get(url)
+                .header("X-Violett-Phase-1-Adapter", "1"),
             None => self.client.get(url),
             Some(v) => self.client.post(url).json(&v),
         };
@@ -339,7 +343,11 @@ impl Link {
     pub fn start(&self, settings: Settings, archive: &Archive) -> Result<Run> {
         // Also catches a lost start response. Never launch the next experiment
         // until the previous one is safely indexed or explicitly removed.
-        if let Some(previous) = self.health()?.latest {
+        let health = self.health()?;
+        if !health.supports(settings.suite) {
+            return Err("This Windows agent does not offer the selected test.");
+        }
+        if let Some(previous) = health.latest {
             if archive.receipt(&previous.id)?.is_none() {
                 return Err("Wait for the previous run to finish syncing.");
             }
