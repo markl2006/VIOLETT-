@@ -1,11 +1,10 @@
 """Local-only Ollama chat over cancellable HTTP. No model loading or tool execution."""
 
 import asyncio
-from collections.abc import Callable
 import json
 import os
 import re
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
 from dataclasses import dataclass, field
 from typing import Any

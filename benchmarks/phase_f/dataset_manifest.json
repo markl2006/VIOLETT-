@@ -26,12 +26,12 @@
     "robustness": 4
   },
   "interpretation": {
-    "difficulty": "Construction parameters and measured public/corpus size; no assumption of monotonic model performance.",
-    "reasoning_steps": "Prespecified problem construction operations, not captured private model reasoning.",
+    "difficulty": "Construction parameters and measured public/corpus size. No assumption of monotonic model performance.",
+    "reasoning_steps": "Prespecified problem construction operations. Private model reasoning is never recorded.",
     "numerical_tolerance": "Half the explicitly requested reporting resolution for idealized exact-input calculations.",
-    "memory_formation": "Authorized deterministic durable/importance/type selection over annotated synthetic candidate events; not learned semantic extraction.",
-    "heldout": "Not selectable through generate or ordinary Lab profiles; no final experiment is included.",
-    "human_review": "Blinded metadata and final responses supplement objective correctness; self-identifying response content can still compromise blinding."
+    "memory_formation": "Authorized deterministic durable/importance/type selection over annotated synthetic candidate events. This tests a rule-based policy.",
+    "heldout": "Not selectable through generate or ordinary Lab profiles. No final experiment is included.",
+    "human_review": "Blinded metadata and final responses supplement objective correctness. Self-identifying response content can still compromise blinding."
   },
   "claims": false
 }
