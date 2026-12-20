@@ -1,6 +1,7 @@
 """Local-only Ollama chat over cancellable HTTP. No model loading or tool execution."""
 
 import asyncio
+from collections.abc import Callable
 import json
 import os
 import re
@@ -177,6 +178,11 @@ class OllamaProvider:
     context: int = 8192
     allow_thinking: bool = False
     transport: httpx.AsyncBaseTransport | None = field(default=None, kw_only=True, repr=False)
+    # Numeric evidence only, before a length/byte-limit rejection can discard Finish.
+    # An observer is local to an individual evaluation attempt.
+    observe_usage: Callable[[dict[str, int]], None] | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
     name = "ollama"
     cloud = False
     low_latency = True
@@ -286,6 +292,13 @@ class OllamaProvider:
                     if finish:
                         raise ModelError("provider_protocol")
                     content, proposals = _parts(frame, model)
+                    if frame["done"] and self.observe_usage is not None:
+                        self.observe_usage({
+                            key: frame[key]
+                            for key in ("prompt_eval_count", "eval_count", "total_duration",
+                                        "eval_duration", "prompt_eval_duration", "load_duration")
+                            if type(frame.get(key)) is int and 0 <= frame[key] < 2**53
+                        })
                     used += output_size(content)
                     for proposal in proposals:
                         if len(calls) >= budget.max_steps:
