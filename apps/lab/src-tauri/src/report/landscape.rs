@@ -65,7 +65,7 @@ pub(crate) fn event_allowed(e: &Event) -> bool {
     }
 }
 
-fn fields(value: &Value, keys: &[&str]) -> bool {
+pub(super) fn fields(value: &Value, keys: &[&str]) -> bool {
     value
         .as_object()
         .is_some_and(|obj| obj.len() == keys.len() && keys.iter().all(|key| obj.contains_key(*key)))
@@ -78,7 +78,7 @@ fn projection<T: DeserializeOwned + Serialize>(value: &Value) -> Option<T> {
     (serde_json::to_value(&typed).ok()? == *value).then_some(typed)
 }
 
-fn environment(remote: &Remote) -> bool {
+pub(super) fn environment(remote: &Remote) -> bool {
     let c = &remote.report["checks"];
     let Some(checks) = projection::<Checks>(c) else {
         return false;

@@ -230,7 +230,14 @@ impl Archive {
                 || !entry.complete
                 || !matches!(
                     entry.suite.as_deref(),
-                    Some("baseline" | "heldout" | "ifeval" | "mmlu_pro")
+                    Some(
+                        "baseline"
+                            | "heldout"
+                            | "ifeval"
+                            | "mmlu_pro"
+                            | "assistant_pilot"
+                            | "assistant_matched"
+                    )
                 )
             {
                 continue;

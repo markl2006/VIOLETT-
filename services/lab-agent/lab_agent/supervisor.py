@@ -14,6 +14,7 @@ from .contracts import (
     EVENT_LIMIT,
     LANDSCAPE,
     REPORT_LIMIT,
+    RESEARCH,
     Config,
     Fault,
     Row,
@@ -29,6 +30,7 @@ LIMIT_SECONDS = {
     "diagnostic": 900,
     "compatibility": 1800,
     "qualification": 14400,
+    **dict.fromkeys(RESEARCH, 48 * 3600),  # 902 × 180 s plus inventory and summary
     **dict.fromkeys(LANDSCAPE, 5400),  # 24 × 180 s maximum plus warmup and resource checks
 }
 

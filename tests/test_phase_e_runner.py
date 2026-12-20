@@ -110,6 +110,7 @@ class Runner(unittest.IsolatedAsyncioTestCase):
 
     async def test_custodian_gate_blocks_even_injected_model(self):
         from test_diagnostics import DIGEST, Fixture, ram
+
         from benchmarks.phase_e.evaluate import evaluate
         from violett.prime.routing import ModelError
 

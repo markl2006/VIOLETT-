@@ -18,7 +18,7 @@ from ..diagnostics import GPUReader, monitor
 from ..diagnostics_prime import _READY, _turn
 from ..landscape import _isolated
 from ..qualification import MemoryReader, _memory, _physical_memory
-from .dataset import PILOT_SEED, generate, final_batch
+from .dataset import PILOT_SEED, final_batch, generate
 from .runner import MODES, manifest, schedule, trial
 from .schema import CONTEXT, GENERATOR
 from .statistics import summarize
