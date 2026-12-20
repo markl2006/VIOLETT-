@@ -119,16 +119,20 @@ _HELD_OUT = {
 _HIDDEN = re.compile(r"<\s*/?\s*(?:think|analysis)", re.IGNORECASE)
 
 
-def check_artifact(value: Any, restricted: bool, depth: int = 0) -> None:
+def check_artifact(
+    value: Any, restricted: bool, depth: int = 0, *, gate_report: bool = False
+) -> None:
     """Reject regressions in producer redaction before storing or streaming a frame."""
     require(depth <= 16, "invalid_artifact")
     if isinstance(value, dict):
         for name, child in value.items():
             key = name.lower()
+            # Only the adapter's top-level GateResult is a public score container.
+            scores = gate_report and name == "result" and type(child) is dict
             require(
                 key not in _PRIVATE
                 and (key != "thinking" or child is False)
-                and not (restricted and child is not None and key in _HELD_OUT),
+                and not (restricted and child is not None and key in _HELD_OUT and not scores),
                 "restricted_artifact",
             )
             check_artifact(child, restricted, depth + 1)
@@ -190,6 +194,8 @@ class Settings:
                 and settings.seed == 313
                 and settings.configuration == "baseline"
             )
+        elif settings.suite == "phase_1_adapter":
+            require((settings.repeats, settings.seed) == (1, 313))
         elif settings.suite != "qualification":
             require(
                 (settings.repeats, settings.seed, settings.configuration) == (1, 313, "baseline")

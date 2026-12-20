@@ -1,18 +1,24 @@
 import asyncio
+import json
 from collections import Counter
+from pathlib import Path
 
 import pytest
 
 from benchmarks import lab_trace
-from benchmarks.phase_1_adapter.evaluate import DEFAULT_FIXTURES_DIR, evaluate
+from benchmarks.phase_1_adapter.evaluate import DEFAULT_FIXTURES_DIR, HELDOUT_FIXTURES_DIR, evaluate
 from violett.prime.gate import load_fixtures
 from violett.prime.ollama import OllamaProvider
 from violett.prime.routing import ModelError
 from violett.prime.types import Finish, Message
 
 
-def test_same_model_aa(monkeypatch):
-    fixtures = load_fixtures(DEFAULT_FIXTURES_DIR)
+@pytest.mark.parametrize("directory", [DEFAULT_FIXTURES_DIR, HELDOUT_FIXTURES_DIR])
+def test_fixture_schema(directory):
+    files = sorted(Path(directory).glob("*.json"))
+    fixtures = load_fixtures(directory)
+    assert len(files) == len(fixtures) == len({f.id for f in fixtures}) == 10
+    assert len({f.task for f in fixtures}) == 10
     assert Counter(f.family for f in fixtures) == {
         "reasoning": 2,
         "memory": 2,
@@ -20,6 +26,23 @@ def test_same_model_aa(monkeypatch):
         "tools": 2,
         "robustness": 2,
     }
+    for path, fixture in zip(files, fixtures, strict=True):
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        assert raw.keys() == {"id", "family", "task", "expected"}
+        assert all(isinstance(v, str) and v and v == v.strip() for v in raw.values())
+        assert fixture.id == path.stem
+        assert len(fixture.expected) <= 32 and not any(c.isspace() for c in fixture.expected)
+
+
+def test_heldout_is_separate_from_retention():
+    original = load_fixtures(DEFAULT_FIXTURES_DIR)
+    heldout = load_fixtures(HELDOUT_FIXTURES_DIR)
+    assert {f.id for f in original}.isdisjoint(f.id for f in heldout)
+    assert {f.task for f in original}.isdisjoint(f.task for f in heldout)
+
+
+def test_same_model_aa(monkeypatch):
+    fixtures = load_fixtures(DEFAULT_FIXTURES_DIR)
     calls = []
     events = []
 
@@ -61,18 +84,29 @@ def test_same_model_aa(monkeypatch):
             assert trace[f"{arm}_latency_ms"] == end["elapsed_ns"] / 1_000_000 >= 0
 
 
-def test_distinct_models_are_scored_separately(monkeypatch):
-    answers = {f.task: f.expected for f in load_fixtures(DEFAULT_FIXTURES_DIR)}
+def test_heldout_improvement_and_original_retention_are_scored_separately(monkeypatch, tmp_path):
+    original = {f.task: f.expected for f in load_fixtures(DEFAULT_FIXTURES_DIR)}
+    heldout = {f.task: f.expected for f in load_fixtures(HELDOUT_FIXTURES_DIR)}
+    monkeypatch.chdir(tmp_path)
 
     async def stream(self, prompt, budget):
-        yield answers[prompt.text] if self.model == "candidate" else "wrong"
+        if prompt.text in original:
+            yield original[prompt.text]
+        else:
+            yield heldout[prompt.text] if self.model == "candidate" else "wrong"
         yield Finish("stop")
 
     monkeypatch.setattr(OllamaProvider, "stream", stream)
-    report = asyncio.run(evaluate({"baseline_model": "baseline", "candidate_model": "candidate"}))
+    config = {"baseline_model": "baseline", "candidate_model": "candidate"}
+    report = asyncio.run(evaluate({**config, "fixtures_dir": HELDOUT_FIXTURES_DIR}))
+    assert report["config"]["fixtures_dir"] == HELDOUT_FIXTURES_DIR
     assert report["result"]["delta"] == 1.0
     assert report["result"]["passed"] is True
     assert all(t["baseline_score"] == 0 and t["candidate_score"] == 1 for t in report["traces"])
+
+    retention = asyncio.run(evaluate(config))["result"]
+    assert retention["score_baseline"] == retention["score_candidate"] == 1.0
+    assert retention["delta"] == 0.0
 
 
 def test_incomplete_stream_is_not_scored(monkeypatch):

@@ -124,7 +124,7 @@ impl Settings {
             && self.seed <= i32::MAX as u32
             && (self.suite == Suite::Qualification
                 || (self.seed == 313
-                    && self.configuration == "baseline"
+                    && (self.suite == Suite::Phase1Adapter || self.configuration == "baseline")
                     && match self.suite {
                         Suite::AssistantPilot | Suite::AssistantMatched => self.repeats == 2,
                         Suite::Ifeval | Suite::MmluPro => self.repeats <= 3,
@@ -133,7 +133,10 @@ impl Settings {
     }
 
     fn restricted(&self) -> bool {
-        self.suite.landscape() || self.suite.research() || self.configuration == "heldout"
+        self.suite.landscape()
+            || self.suite.research()
+            || self.suite == Suite::Phase1Adapter
+            || self.configuration == "heldout"
     }
 
     pub fn label(&self) -> &str {
@@ -311,12 +314,14 @@ impl Health {
 // Only the authenticated, reviewed agent can produce a trace. Imports do not
 // accept remote envelopes. Check again for private fields and hidden output
 // before sending events to the renderer or writing an archive.
-fn public(value: &Value, restricted: bool, depth: u8) -> bool {
+fn public(value: &Value, restricted: bool, depth: u8, gate_report: bool) -> bool {
     if depth > 16 {
         return false;
     }
     match value {
         Value::Object(map) => map.iter().all(|(key, v)| {
+            // The adapter's top-level result contains scores. Its children remain restricted.
+            let scores = gate_report && key == "result" && v.is_object();
             let key = key.to_ascii_lowercase();
             !matches!(
                 key.as_str(),
@@ -336,6 +341,7 @@ fn public(value: &Value, restricted: bool, depth: u8) -> bool {
             ) && !(key == "thinking" && v != false)
                 && !(restricted
                     && !v.is_null()
+                    && !scores
                     && matches!(
                         key.as_str(),
                         "prompt"
@@ -346,9 +352,11 @@ fn public(value: &Value, restricted: bool, depth: u8) -> bool {
                             | "review_text"
                             | "messages"
                     ))
-                && public(v, restricted, depth + 1)
+                && public(v, restricted, depth + 1, false)
         }),
-        Value::Array(items) => items.iter().all(|v| public(v, restricted, depth + 1)),
+        Value::Array(items) => items
+            .iter()
+            .all(|v| public(v, restricted, depth + 1, false)),
         Value::String(s) => report::visible(s),
         Value::Number(_) => report::safe_numbers(value),
         _ => true,
@@ -371,11 +379,7 @@ impl Event {
             || self.seq > run.last_seq
             || !report::timestamp(&self.utc)
             || !d.is_object()
-            || !public(
-                d,
-                run.settings.restricted() || run.settings.suite == Suite::Phase1Adapter,
-                0,
-            )
+            || !public(d, run.settings.restricted(), 0, false)
             || (run.settings.suite.landscape() && !report::landscape::event_allowed(self))
             || (run.settings.suite.research()
                 && !match run.settings.suite {
@@ -654,7 +658,7 @@ impl Remote {
                 .all(|(i, e)| e.valid(run, i as u32 + 1))
             || self.events.first().is_none_or(|e| e.kind != "run_started")
             || self.events.last().is_none_or(|e| e.kind != "run_completed")
-            || !public(r, s.restricted(), 0)
+            || !public(r, s.restricted(), 0, s.suite == Suite::Phase1Adapter)
         {
             return Err(INVALID);
         }
@@ -704,6 +708,11 @@ impl Remote {
                 return Err(INVALID);
             }
         } else if s.suite == Suite::Phase1Adapter {
+            let fixtures_dir = match s.configuration.as_str() {
+                "baseline" => "benchmarks/phase_1_adapter/fixtures",
+                "heldout" => "benchmarks/phase_1_adapter/fixtures_heldout",
+                _ => return Err(INVALID),
+            };
             if !succeeded
                 || r["suite"] != s.label()
                 || r["complete"] != true
@@ -711,7 +720,7 @@ impl Remote {
                 || r["candidate_model"] != s.model
                 || r["config"]["baseline_model"] != s.model
                 || r["config"]["candidate_model"] != s.model
-                || r["config"]["fixtures_dir"] != "benchmarks/phase_1_adapter/fixtures"
+                || r["config"]["fixtures_dir"] != fixtures_dir
                 || !r["result"]["passed"].is_boolean()
                 || !r["result"]["delta"].is_number()
                 || !r["result"]["p_value"].is_number()

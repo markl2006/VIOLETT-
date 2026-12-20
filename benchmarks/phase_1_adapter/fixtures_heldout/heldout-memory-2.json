@@ -1,0 +1,6 @@
+{
+  "id": "heldout-memory-2",
+  "family": "memory",
+  "task": "A four-entry cache initially holds RO LI TA SE from oldest to newest. A lookup of a present entry leaves the order unchanged. A lookup of an absent entry evicts the oldest entry and inserts the requested entry as newest. Process these lookups in order: TA NE LI MO TA RO SE LI MO NE VE RO. Reply only with the final cache from oldest to newest, joined by commas without spaces.",
+  "expected": "MO,RO,LI,VE"
+}

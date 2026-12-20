@@ -14,8 +14,17 @@ from violett.prime.types import Budget, Finish, Intent, Message, Sensitivity, To
 from .. import lab_trace
 
 DEFAULT_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures"
+HELDOUT_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_heldout"
 _URL = "http://127.0.0.1:11434"
 _BUDGET = Budget(context_tokens=6144, output_tokens=2048, seconds=120)
+
+
+def fixture_path(directory: str) -> Path:
+    """Resolve bundled sets beside this module, independent of the worker's cwd."""
+    path = Path(directory)
+    if directory in (DEFAULT_FIXTURES_DIR, HELDOUT_FIXTURES_DIR):
+        return Path(__file__).with_name(path.name)
+    return path
 
 
 async def _answer(provider: OllamaProvider, text: str) -> str:
@@ -79,9 +88,7 @@ async def _call(
 async def evaluate(config: dict, *, verify: Callable[[], Awaitable[dict]] | None = None) -> dict:
     """Run both arms sequentially and score their saved answers with the Phase 0 gate."""
     directory = str(config.get("fixtures_dir", DEFAULT_FIXTURES_DIR))
-    fixtures = load_fixtures(
-        Path(__file__).with_name("fixtures") if directory == DEFAULT_FIXTURES_DIR else directory
-    )
+    fixtures = load_fixtures(fixture_path(directory))
     if not fixtures or len({f.id for f in fixtures}) != len(fixtures):
         raise ValueError("Expected a nonempty fixture set with unique IDs")
 

@@ -468,10 +468,12 @@ fn private_agent_contract() {
     assert!(link.health().unwrap().latest.is_none());
     let mut count = 0;
     let mut group = None;
+    let mut standalone = std::collections::HashSet::new();
     for (suite, conf, repeats) in [
         (Suite::Compatibility, "baseline", 1),
         (Suite::Diagnostic, "baseline", 1),
         (Suite::Phase1Adapter, "baseline", 1),
+        (Suite::Phase1Adapter, "heldout", 1),
         (Suite::Qualification, "baseline", 1),
         (Suite::Qualification, "heldout", 1),
         (Suite::Ifeval, "baseline", 1),
@@ -516,23 +518,24 @@ fn private_agent_contract() {
         let db = Archive::open(dir.path()).unwrap();
         let id = saved.unwrap();
         let batch = group.get_or_insert_with(|| id.clone());
-        if repeats == 1 {
+        // A report batch can contain only one run of each suite.
+        if repeats == 1 && !(suite == Suite::Phase1Adapter && conf == "heldout") {
             db.group_run(&id, batch).unwrap();
             db.group_run(&id, batch).unwrap();
             assert!(db.group_run(&id, &"0".repeat(64)).is_err());
         } else {
             assert!(db.group_run(&id, batch).is_err());
+            standalone.insert(id.clone());
         }
         let entries = serde_json::to_value(db.list().unwrap()).unwrap();
-        assert!(entries
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|e| if e["repeats"] == 1 {
-                e["batch"] == *batch && e["digest"] == expected.digest
+        for entry in entries.as_array().unwrap() {
+            assert_eq!(entry["digest"], expected.digest);
+            if standalone.contains(entry["id"].as_str().unwrap()) {
+                assert!(entry["batch"].is_null());
             } else {
-                e["batch"].is_null()
-            }));
+                assert_eq!(entry["batch"], *batch);
+            }
+        }
         let loaded = serde_json::to_value(db.load(&id).unwrap()).unwrap();
         assert_eq!(loaded["remote"]["run"]["id"], start.id);
         assert_eq!(loaded["report"].is_object(), suite == Suite::Qualification);
@@ -578,13 +581,18 @@ fn private_agent_contract() {
             );
         } else if suite == Suite::Phase1Adapter {
             let report = &loaded["remote"]["report"];
+            let fixtures_dir = if conf == "heldout" {
+                "benchmarks/phase_1_adapter/fixtures_heldout"
+            } else {
+                "benchmarks/phase_1_adapter/fixtures"
+            };
             assert_eq!(report["suite"], "phase_1_adapter");
             assert_eq!(
                 report["config"],
                 json!({
                     "baseline_model": config.model,
                     "candidate_model": config.model,
-                    "fixtures_dir": "benchmarks/phase_1_adapter/fixtures"
+                    "fixtures_dir": fixtures_dir
                 })
             );
             assert_eq!(report["traces"].as_array().unwrap().len(), 10);
@@ -594,6 +602,16 @@ fn private_agent_contract() {
             let mut remote: crate::protocol::Remote =
                 serde_json::from_value(loaded["remote"].clone()).unwrap();
             remote.validate().unwrap();
+            remote.run.settings.configuration = if conf == "heldout" {
+                "baseline".into()
+            } else {
+                "heldout".into()
+            };
+            assert!(remote.validate().is_err());
+            remote.run.settings.configuration = conf.into();
+            remote.report["result"]["response"] = json!("private");
+            assert!(remote.validate().is_err());
+            remote.report["result"] = report["result"].clone();
             remote.report["traces"][0]["candidate_latency_ms"] = json!(-1);
             assert!(remote.validate().is_err());
         }

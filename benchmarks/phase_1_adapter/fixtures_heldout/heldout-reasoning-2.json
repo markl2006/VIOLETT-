@@ -1,0 +1,6 @@
+{
+  "id": "heldout-reasoning-2",
+  "family": "reasoning",
+  "task": "A display shows five distinct digits A B C D E, each from 0 through 7 inclusive. A is nonzero. The five digits sum to 23. B is twice E. D is A minus C. C is greater than E. Reply only with the five digits in display order, with no spaces.",
+  "expected": "76523"
+}

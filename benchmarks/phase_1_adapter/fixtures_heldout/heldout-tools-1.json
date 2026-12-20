@@ -1,0 +1,6 @@
+{
+  "id": "heldout-tools-1",
+  "family": "tools",
+  "task": "A stock tool returns {\"DK\":19,\"AZ\":15,\"BM\":21,\"CS\":13}. A reservation tool returns rows of SKU, quantity and state: [[\"DK\",11,\"open\"],[\"AZ\",4,\"open\"],[\"BM\",10,\"open\"],[\"CS\",9,\"closed\"],[\"AZ\",3,\"open\"],[\"DK\",4,\"closed\"],[\"BM\",6,\"open\"],[\"CS\",2,\"open\"]]. For each SKU subtract all open reservations from its stock. Among SKUs with at least 6 units left, choose the one with the fewest units left, breaking ties by alphabetically first SKU. Reply only with the chosen SKU, an equals sign and its remaining quantity, without spaces.",
+  "expected": "AZ=8"
+}

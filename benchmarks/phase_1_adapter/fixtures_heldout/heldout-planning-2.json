@@ -1,0 +1,6 @@
+{
+  "id": "heldout-planning-2",
+  "family": "planning",
+  "task": "Leave S at 08:47, visit A and B once each in either order, then go to T. Travel times in minutes are S to A 11, S to B 16, A to B 14, B to A 7, A to T 20 and B to T 12. At A spend 8 minutes starting no earlier than 09:14. At B spend 6 minutes starting no earlier than 09:08. Shuttles leave T every 13 minutes starting at 09:02. You must reach T at least 5 minutes before departure. Find the earliest shuttle you can catch. Reply only with the two stop letters in visit order, a hyphen and the departure time in HH:MM.",
+  "expected": "BA-09:54"
+}

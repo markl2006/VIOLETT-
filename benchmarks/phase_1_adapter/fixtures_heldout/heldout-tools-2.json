@@ -1,0 +1,6 @@
+{
+  "id": "heldout-tools-2",
+  "family": "tools",
+  "task": "An export tool returns rows of part number, attempt number, status and text: [[10,1,\"OK\",\"m09\"],[2,2,\"OK\",\"03F\"],[11,1,\"OK\",\"Ly2\"],[1,3,\"FAIL\",\"bW4\"],[2,1,\"OK\",\"30f\"],[10,2,\"FAIL\",\"r80\"],[1,2,\"OK\",\"aZ7\"]]. For each part use the highest numbered attempt with status OK. Concatenate the selected texts in ascending numeric part order. Extract characters 3 through 9 inclusive, counting from 1. Reply only with that substring reversed, preserving case and zeros.",
+  "expected": "90mF307"
+}

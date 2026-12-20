@@ -135,10 +135,11 @@ def dispatch(config, settings, emit) -> dict:
         with redirect_stdout(None):  # stdout belongs to the private framed transport.
             report["simulations"] = asyncio.run(simulations())
     else:
+        from lab_agent.contracts import LANDSCAPE, RESEARCH
+
         from benchmarks.diagnostics import diagnose
         from benchmarks.lab_trace import capture
         from benchmarks.qualification import qualify
-        from lab_agent.contracts import LANDSCAPE, RESEARCH
         from violett.prime.ollama import OllamaProvider
 
         provider = OllamaProvider("http://127.0.0.1:11434", config.model, context=settings.context)
@@ -148,9 +149,11 @@ def dispatch(config, settings, emit) -> dict:
                     diagnose(provider, config.digest, live=True, tool_diagnostics=True)
                 )
             elif settings.suite == "phase_1_adapter":
-                from lab_agent.phase_1_adapter import run
+                from lab_agent.phase_1_adapter import FIXTURE_DIRS, run
 
-                report = asyncio.run(run(provider, config.digest))
+                report = asyncio.run(
+                    run(provider, config.digest, fixtures_dir=FIXTURE_DIRS[settings.configuration])
+                )
             elif settings.suite == "phase_f":
                 from benchmarks.phase_f.evaluate import evaluate as phase_f
 

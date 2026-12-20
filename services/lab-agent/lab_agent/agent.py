@@ -378,7 +378,7 @@ class Agent:
         landscape = settings.suite in LANDSCAPE
         research = settings.suite in PILOTS
         adapter = settings.suite == "phase_1_adapter"
-        restricted = landscape or research or settings.configuration == "heldout"
+        restricted = landscape or research or adapter or settings.configuration == "heldout"
         evidence = set()
         research_probes: dict[str, Row] = {}
         trials = []
@@ -391,7 +391,7 @@ class Agent:
 
         def emit(kind: str, data: Row) -> None:
             require(kind in EVENT_KINDS and type(data) is dict, "invalid_event")
-            check_artifact(data, restricted or adapter)
+            check_artifact(data, restricted)
             if research:
                 from .research import validate_event
 
@@ -446,7 +446,7 @@ class Agent:
 
                 timeline = Timeline(settings, self.config)
             result = self.runner(self.config, settings, emit, self.stop)
-            check_artifact(result, restricted)
+            check_artifact(result, restricted, gate_report=adapter)
             payload = encode(result)
             require(len(payload.encode("utf-8")) <= REPORT_LIMIT, "report_limit")
             require(result["platform"] == "win32", "invalid_runtime")

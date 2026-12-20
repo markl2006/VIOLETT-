@@ -232,8 +232,11 @@ it('only lists the adapter when the paired agent advertises it', async () => {
   expect(screen.queryByRole('option', { name: 'Phase 1 adapter' })).toBeNull()
 })
 
-it('shows the approved adapter inputs and submits the existing start_run settings', async () => {
-  const adapter = { ...settings, suite: 'phase_1_adapter' }
+it.each([
+  ['baseline', 'benchmarks/phase_1_adapter/fixtures'],
+  ['heldout', 'benchmarks/phase_1_adapter/fixtures_heldout'],
+])('shows the approved adapter inputs and submits %s settings', async (configuration, directory) => {
+  const adapter = { ...settings, suite: 'phase_1_adapter', configuration }
   const active = { ...run, settings: adapter }
   invoke.mockImplementation(async (cmd) => {
     if (cmd === 'agent_health') return { ...health, suites: [...health.suites, adapter.suite] }
@@ -250,10 +253,12 @@ it('shows the approved adapter inputs and submits the existing start_run setting
   change('Schedule seed', '72')
   change('Test suite', adapter.suite)
   expect(screen.getByRole('option', { name: 'Phase 1 adapter' })).toBeTruthy()
+  expect(screen.getByLabelText<HTMLSelectElement>('Fixture set').value).toBe('baseline')
+  if (configuration === 'heldout') change('Fixture set', 'heldout')
   for (const [label, name, value] of [
     ['Baseline model', 'baseline_model', 'qwen3.5:9b'],
     ['Candidate model', 'candidate_model', 'qwen3.5:9b'],
-    ['Fixtures directory', 'fixtures_dir', 'benchmarks/phase_1_adapter/fixtures'],
+    ['Fixtures directory', 'fixtures_dir', directory],
   ]) {
     const field = screen.getByLabelText<HTMLInputElement>(label)
     expect(field.name).toBe(name)

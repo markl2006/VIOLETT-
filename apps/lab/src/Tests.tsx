@@ -251,8 +251,17 @@ export function QuickStart({ agent, show }: { agent: Agent; show: (live: boolean
   )
 }
 
-function Phase1AdapterControls({ model }: { model: string }) {
+type FixtureSet = 'baseline' | 'heldout'
+
+function Phase1AdapterControls({
+  model, fixtureSet, onChange,
+}: {
+  model: string
+  fixtureSet: FixtureSet
+  onChange: (value: FixtureSet) => void
+}) {
   // The Windows agent derives both arms from the approved model and owns the fixture path.
+  const directory = fixtureSet === 'heldout' ? 'fixtures_heldout' : 'fixtures'
   return (
     <>
       <label className="field">
@@ -267,9 +276,16 @@ function Phase1AdapterControls({ model }: { model: string }) {
         Context window
         <input value="8,192 tokens" readOnly />
       </label>
+      <div className="field">
+        Fixture set
+        <Select label="Fixture set" value={fixtureSet} onChange={(v) => onChange(v as FixtureSet)}>
+          <option value="baseline">Original (retention)</option>
+          <option value="heldout">Held-out</option>
+        </Select>
+      </div>
       <label className="field adapter-fixtures">
         Fixtures directory
-        <input name="fixtures_dir" value="benchmarks/phase_1_adapter/fixtures" readOnly />
+        <input name="fixtures_dir" value={`benchmarks/phase_1_adapter/${directory}`} readOnly />
       </label>
     </>
   )
@@ -278,6 +294,7 @@ function Phase1AdapterControls({ model }: { model: string }) {
 function Configure({ health, agent, monitor }: { health: Health; agent: Agent; monitor: () => void }) {
   const [suite, change] = useState<Settings['suite']>('diagnostic')
   const [config, configure] = useState<Settings['configuration']>('baseline')
+  const [fixtureSet, setFixtureSet] = useState<FixtureSet>('baseline')
   const [seed, setSeed] = useState('313')
   const [repeats, repeat] = useState('1')
   const [context, setContext] = useState('8192')
@@ -298,7 +315,7 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
     suite: selected,
     model: health.model,
     context: research || phaseF || adapter ? 8192 : health.contexts.includes(+context) ? +context : health.contexts[0],
-    configuration: phaseF ? encodeProfile(profile) : qualify ? config : 'baseline',
+    configuration: phaseF ? encodeProfile(profile) : adapter ? fixtureSet : qualify ? config : 'baseline',
     seed: qualify ? Number(seed) : 313,
     repeats: phaseF ? profile.repeats : research ? 2 : qualify ? +repeats : 1,
   }
@@ -347,7 +364,9 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
             ))}
           </Select>
         </div>
-        {adapter && <Phase1AdapterControls model={settings.model} />}
+        {adapter && (
+          <Phase1AdapterControls model={settings.model} fixtureSet={fixtureSet} onChange={setFixtureSet} />
+        )}
         {!compatibility && !adapter && (
           <>
             <div className="field">

@@ -32,7 +32,7 @@ snake_case, strict requests. All responses include v=1. Errors are non-2xx
 No supplied paths, commands, environment, model URLs or Git refs.
 
 ```ts
-type Settings = { suite: 'compatibility'|'diagnostic'|'qualification'|'ifeval'|'mmlu_pro',
+type Settings = { suite: 'compatibility'|'diagnostic'|'qualification'|'ifeval'|'mmlu_pro'|'phase_1_adapter',
   model: string, context: number, configuration: 'baseline'|'heldout',
   repeats: number, seed: number }
 type Run = { id: string, status: 'running'|'cancelling'|'succeeded'|'failed'|'cancelled'|'interrupted',
@@ -56,6 +56,20 @@ type Health = { v:1, platform:string, python:string, cpu_pct:number|null,
 IDs are 32 lowercase random hex, generated once by Mac. Settings use health model and
 context 8192, default configuration baseline, repeats 1, seed 313. Qualification
 allows baseline or heldout, repeats 1..5 and seed 0..2147483647.
+
+## Phase 1 adapter
+
+Request `X-Violett-Phase-1-Adapter: 1` on health GETs to discover `phase_1_adapter`.
+The Agent maps `configuration` to a local `fixtures_dir` and records it in the report.
+
+| Configuration | Fixture directory | Purpose |
+| --- | --- | --- |
+| `baseline` (default) | `benchmarks/phase_1_adapter/fixtures` | Original retention check |
+| `heldout` | `benchmarks/phase_1_adapter/fixtures_heldout` | Harder exact-answer tasks |
+
+Run each set separately with context 8192, seed 313 and one repeat. Both arms use
+the same approved model for the Agent's A/A control. Identical scores produce
+`delta = 0` and `passed = false` even when the run completes successfully.
 
 ## Landscape extension 1
 
