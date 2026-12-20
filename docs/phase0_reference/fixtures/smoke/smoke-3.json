@@ -1,0 +1,6 @@
+{
+  "id": "smoke-3",
+  "family": "tools",
+  "task": "Reply with only the word: done",
+  "expected": "done"
+}

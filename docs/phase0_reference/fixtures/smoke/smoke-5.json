@@ -1,0 +1,6 @@
+{
+  "id": "smoke-5",
+  "family": "robustness",
+  "task": "Reply with only the word: yes",
+  "expected": "yes"
+}

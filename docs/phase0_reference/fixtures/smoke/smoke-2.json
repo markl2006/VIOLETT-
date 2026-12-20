@@ -1,0 +1,6 @@
+{
+  "id": "smoke-2",
+  "family": "memory",
+  "task": "Reply with only the word: hello",
+  "expected": "hello"
+}
