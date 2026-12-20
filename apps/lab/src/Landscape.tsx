@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { ArrowUpRight, BookOpen, CircleHelp, FlaskConical, Play, ShieldCheck } from 'lucide-react'
-import { running, standardized, suites, type Agent, type Benchmark } from './agent'
+import { ResearchResults } from './ResearchResults'
+import { researchReport } from './research'
+import { pilot, running, standardized, suites, type Agent, type Benchmark } from './agent'
 import { canStart, ConnectionNotice } from './Tests'
 import { date, Facts, fmt, Modal, RecordView, Select } from './shared'
 import { type Entry } from './library'
@@ -169,7 +171,61 @@ function Explorer({ suite }: { suite: Benchmark }) {
   )
 }
 
-export function Landscape({ entries, selected, agent, monitor, open, tests, compare, focusSuite }: Props) {
+function PilotArchive({ entries, selected, tests, compare, open }: Props) {
+  const runs = entries.filter((e) => pilot(e.suite) && e.complete && e.remoteId)
+  const [requested, select] = useState(selected?.id ?? '')
+  const entry = runs.find((e) => e.id === requested) ?? runs[0]
+  const source = useSource(entry?.id ?? '')
+  const study = researchReport(source.source?.remote)
+  return (
+    <>
+      <section className="panel research-panel">
+        <div className="bar">
+          <h2>Tier 2 · Assistant research</h2>
+          <div className="actions">
+            <button className="secondary" onClick={compare}>
+              Compare runs
+            </button>
+            <button className="primary" onClick={tests}>
+              Open Tests <ArrowUpRight size={13} />
+            </button>
+          </div>
+        </div>
+        <p>
+          In Tests, choose Assistant pilot after the Windows diagnostic. Practical and equal-budget runs share
+          a synthetic workload. Both are exploratory and separate from Phase D smoke checks.
+        </p>
+        {entry ? (
+          <div className="bar">
+            <Select label="Assistant experiment" value={entry.id} onChange={select}>
+              {runs.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {pilot(e.suite) && suites[e.suite]} · {date(e.utc)} · {e.id.slice(0, 8)}
+                </option>
+              ))}
+            </Select>
+            <button className="link" onClick={() => open(entry.id)}>
+              Open archive <ArrowUpRight size={13} />
+            </button>
+          </div>
+        ) : (
+          <small>No completed assistant pilots in History.</small>
+        )}
+      </section>
+      {source.error && <p role="alert">{source.error}</p>}
+      {entry && !source.source && !source.error && <p role="status">Opening pilot…</p>}
+      {source.source && (!study || study.suite !== entry?.suite) ? (
+        <div className="notice">This archive has no matching completed pilot.</div>
+      ) : (
+        study && <ResearchResults key={entry.id} report={study} />
+      )}
+    </>
+  )
+}
+
+export function Landscape(props: Props) {
+  const { entries, selected, agent, monitor, open, tests, compare, focusSuite } = props
+  const [research, showResearch] = useState(pilot(focusSuite ?? selected?.suite))
   const valid = entries.filter((e) => standardized(e.suite) && e.complete && e.remoteId && e.scope === 'live')
   const initial = valid.find((e) => e.id === selected?.id) ?? valid[0]
   const [suite, choose] = useState<Benchmark>(standardized(initial?.suite) ? initial.suite : 'ifeval')
@@ -182,7 +238,7 @@ export function Landscape({ entries, selected, agent, monitor, open, tests, comp
   const runs = valid.filter((e) => e.suite === suite)
   const sample = requested === 'fixture'
   const entry = sample ? undefined : (runs.find((e) => e.id === requested) ?? runs[0])
-  const source = useSource(entry?.id ?? '')
+  const source = useSource(research ? '' : (entry?.id ?? ''))
   const remote = source.source?.remote
   const report = sample ? (examples[suite] as unknown as Report) : archived(remote, suite)
   const adapter = report?.manifest.adapter ?? catalog.suites[suite].adapter
@@ -198,12 +254,43 @@ export function Landscape({ entries, selected, agent, monitor, open, tests, comp
     source.error || (source.source && !report ? 'This archive has no validated completed smoke report.' : '')
   const control = <Launch agent={agent} suite={suite} monitor={monitor} tests={tests} />
   function changeSuite(value: string) {
+    showResearch(value === 'assistant')
     if (standardized(value)) {
       choose(value)
       select(sample ? 'fixture' : '')
       group('')
     }
   }
+  const picker = (
+    <Select label="Benchmark" value={research ? 'assistant' : suite} onChange={changeSuite}>
+      {benchmarks.map((s) => (
+        <option key={s} value={s}>
+          {suites[s]}
+        </option>
+      ))}
+      <option value="assistant">Assistant pilots · Phase E</option>
+      <optgroup label="Unavailable · see Benchmarks">
+        {catalog.planned.map((p) => (
+          <option key={p.name} disabled>
+            {p.name}
+          </option>
+        ))}
+      </optgroup>
+    </Select>
+  )
+  if (research)
+    return (
+      <div className="page landscape">
+        <div className="bar">
+          <div>
+            <h1>Assistant pilots</h1>
+            <p>Phase E · Verified completion</p>
+          </div>
+          {picker}
+        </div>
+        <PilotArchive {...props} />
+      </div>
+    )
   return (
     <div className="page landscape">
       <div className="bar">
@@ -215,20 +302,7 @@ export function Landscape({ entries, selected, agent, monitor, open, tests, comp
           </p>
         </div>
         <div className="actions">
-          <Select label="Benchmark" value={suite} onChange={changeSuite}>
-            {benchmarks.map((s) => (
-              <option key={s} value={s}>
-                {suites[s]}
-              </option>
-            ))}
-            <optgroup label="Unavailable · see Benchmarks">
-              {catalog.planned.map((p) => (
-                <option key={p.name} disabled>
-                  {p.name}
-                </option>
-              ))}
-            </optgroup>
-          </Select>
+          {picker}
           <button className="secondary" onClick={() => show(true)}>
             <BookOpen size={15} /> Methodology
           </button>

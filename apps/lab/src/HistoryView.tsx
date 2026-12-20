@@ -2,11 +2,12 @@ import { useMemo, useState } from 'react'
 import { ArrowUpRight, ChevronRight, Download, FileJson, FileUp, Pencil, Search, Trash2 } from 'lucide-react'
 import { emptyMetadata, type Entry, type Metadata } from './library'
 import { date, ExecutionStatus, Facts, Modal, Select, Status } from './shared'
-import { standardized, suites } from './agent'
+import { pilot, standardized, suites } from './agent'
 import { ReportSummary } from './ReportSummary'
 import { isLiveQualification, LatestEvaluation } from './LatestEvaluation'
 
 export function suiteName(item: Entry) {
+  if (pilot(item.suite)) return suites[item.suite]
   if (standardized(item.suite)) return suites[item.suite] + ' smoke'
   return item.suite === 'heldout'
     ? 'Held-out'
@@ -22,6 +23,7 @@ export function provenance(item: Entry) {
   if (item.suite === 'compatibility') return 'Software compatibility · Offline checks'
   if (item.scope === 'injected') return 'Offline simulation · Injected responses'
   if (!item.remoteId) return 'Imported · ' + (item.scope === 'live' ? 'Recorded inference' : 'Offline')
+  if (pilot(item.suite)) return 'Phase E · ' + (item.scope === 'live' ? 'Live inference' : 'Offline')
   if (standardized(item.suite)) return 'Live inference · Small smoke sample'
   return item.scope === 'live' ? 'Live inference' : 'Offline'
 }
@@ -312,7 +314,13 @@ export function HistoryView({
                       {date(item.utc)} · {(meta?.name || !item.remoteId) && suiteName(item) + ' · '}
                       {provenance(item)}
                       {!results &&
-                        ' · ' + item.attempts + (item.suite === 'compatibility' ? ' tests' : ' tasks')}
+                        ' · ' +
+                          item.attempts +
+                          (pilot(item.suite)
+                            ? ' trials'
+                            : item.suite === 'compatibility'
+                              ? ' tests'
+                              : ' tasks')}
                     </small>
                     {(meta?.category || meta?.label || meta?.engine) && (
                       <small className="history-labels">

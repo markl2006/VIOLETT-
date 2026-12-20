@@ -7,6 +7,9 @@ import { type Entry, type Selection } from './library'
 import { armLabels, type Arm } from './report'
 import { date, Facts, fmt, platform, Select } from './shared'
 import { fixtures, qualification, useSource } from './sources'
+import { pilot } from './agent'
+import { researchReport } from './research'
+import { ResearchComparison } from './ResearchResults'
 import './compare.css'
 
 function Provenance({ source, entry }: { source: Selection; entry?: Entry }) {
@@ -178,6 +181,10 @@ function Analysis({
 }) {
   const [arm, setArm] = useState<Arm | ''>('')
   const [showTasks, setShowTasks] = useState(false)
+  if (pilot(baseline.remote?.run.settings.suite) || pilot(candidate.remote?.run.settings.suite))
+    return (
+      <ResearchComparison left={researchReport(baseline.remote)} right={researchReport(candidate.remote)} />
+    )
   if (!baseline.report || !candidate.report)
     return (
       <div className="notice" role="status">
@@ -244,8 +251,10 @@ function Analysis({
 
 export function Compare({ entries }: { entries: Entry[] }) {
   const reports = entries.filter(qualification)
+  const pilots = entries.filter((e) => pilot(e.suite) && e.complete)
+  const defaults = reports.length >= 2 ? reports : pilots
   const [pair, setPair] = useState(() =>
-    reports.length >= 2 ? [reports[1].id, reports[0].id] : fixtures.map((f) => f.id),
+    defaults.length >= 2 ? [defaults[1].id, defaults[0].id] : fixtures.map((f) => f.id),
   )
   const left = useSource(pair[0])
   const right = useSource(pair[1])
