@@ -5,6 +5,8 @@
 | Area | Responsibility |
 | --- | --- |
 | [Dashboard](../../apps/lab/src/DevelopmentActions.tsx) and [report queue](../../apps/lab/src/TestReport.tsx) | Display revisions, collect the owner's actions, order six test stages and reopen results. |
+| [Navigation](../../apps/lab/src/Navigation.tsx) and [local search](../../apps/lab/src/Palette.tsx) | Present the two [interface modes](interface.md) over one connected session and open selected archive evidence. |
+| [Workstation](../../apps/lab/src/Workstation.tsx) and [evaluation](../../apps/lab/src/LatestEvaluation.tsx) | Expire live health readings and summarize validated Windows qualifications separately. |
 | [Rust coordinator](../../apps/lab/src-tauri/src/development.rs) and [journal](../../apps/lab/src-tauri/src/development/journal.rs) | Select main, request native approval, track one attempt across restarts and check both hosts. |
 | [Mac helper](../../scripts/lab_mac_helper.py) and [Windows manager](../../services/lab-agent/manager.py) | Stage approved source, start local development processes and recover failed replacements. Each script is standalone so it can survive a checkout change. |
 | [Agent](../../services/lab-agent/lab_agent/) and [worker](../../services/lab-agent/worker.py) | Authenticate requests, serialize Windows jobs, enforce model and diagnostic prerequisites and preserve events. |

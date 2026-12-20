@@ -42,9 +42,11 @@ its backups as you would the original reports.
 
 ## Public GitHub metadata
 
-The main Lab window can initiate discovery through two fixed-purpose native
-commands. Opening Development makes no GitHub request. Choosing **Load
-from GitHub** contacts the public GitHub REST API. The public client is
+Opening either Development view makes no GitHub request. **Check for updates**
+reads only the current `main` SHA through the fixed `github_main` command.
+It accepts no arguments and cannot set a deployment target. In Advanced,
+**Load from GitHub** and selecting a revision use the repository and revision
+commands. All three read the public GitHub REST API. The public client is
 separate from private pairing. It uses only GET with a fixed origin and repo,
 without authentication, cookies, environment proxies, redirects or retries.
 It projects bounded display fields and discards URLs, PR bodies, patches and

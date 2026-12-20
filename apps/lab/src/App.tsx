@@ -1,28 +1,29 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { Activity as KeepState, lazy, memo, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import {
   Activity,
   ChartNoAxesCombined,
   Download,
-  CircleHelp,
   FileJson,
   FileUp,
   FlaskConical,
-  GitBranch,
-  GitCompareArrows,
-  History,
-  LayoutDashboard,
-  Monitor,
-  Orbit,
-  ScanSearch,
-  TestTubes,
+  Search,
   X,
 } from 'lucide-react'
+import {
+  ModeSwitch,
+  Sidebar,
+  simplePages,
+  shortcuts,
+  useMode,
+  type SimplePage,
+  type View,
+} from './Navigation'
+import { Workstation, useFreshHealth } from './Workstation'
+import { LatestEvaluation } from './LatestEvaluation'
+import { Palette, type Destination } from './Palette'
 import { Dashboard } from './Dashboard'
-import { Compare } from './Compare'
-import { Development } from './Development'
-import { DevelopmentActions, useDevelopmentUpdate } from './DevelopmentActions'
+import { DevelopmentActions, RepositoryDetails, useDevelopmentUpdate } from './DevelopmentActions'
 import { useTestReport } from './TestReport'
-import { Experiments } from './Experiments'
 import { Inspector } from './Inspector'
 import { RunDetails } from './RunDetails'
 import { Modal } from './shared'
@@ -30,56 +31,34 @@ import { example, library, type Entry, type Selection } from './library'
 
 import { running, useAgent } from './agent'
 import { ConnectionNotice, QuickStart, RunBar, Tests } from './Tests'
-import { EditExperiment, entryName, HistoryView, suiteName } from './HistoryView'
+import { EditExperiment, entryName, HistoryView } from './HistoryView'
 import { RemoteDetails, RemoteResults } from './RemoteResults'
 import { TraceInspector } from './Trace'
 import './remote.css'
 
+const Development = lazy(async () => ({ default: (await import('./Development')).Development }))
+const Comparison = lazy(async () => ({ default: memo((await import('./Compare')).Compare) }))
+const ExperimentAnalysis = lazy(async () => ({ default: memo((await import('./Experiments')).Experiments) }))
 const Landscape = lazy(async () => ({ default: (await import('./Landscape')).Landscape }))
-
-const views = {
-  Dashboard: LayoutDashboard,
-  'Intelligence Landscape': Orbit,
-  Tests: TestTubes,
-  'Live inspector': Activity,
-  'Task inspector': ScanSearch,
-  Experiments: ChartNoAxesCombined,
-  Compare: GitCompareArrows,
-  History,
-  Development: GitBranch,
-}
-type View = keyof typeof views
-const pages = Object.keys(views) as View[]
-// Retain the original reader's four navigation shortcuts.
-const shortcuts: View[] = [
-  'Dashboard',
-  'Task inspector',
-  'Experiments',
-  'History',
-  'Tests',
-  'Live inspector',
-  'Development',
-  'Compare',
-  'Intelligence Landscape',
-]
-
-function Logo() {
-  return (
-    <div className="logo" data-tauri-drag-region="">
-      <svg viewBox="0 0 32 26" width="31" height="26" aria-hidden="true">
-        <path fill="#cebaff" d="M0 1h9l12 24h-9z" />
-        <path fill="#a17afa" d="M32 1h-9L12 25h9z" />
-        <path fill="#7449db" d="M12 25h9l-4.7-9.4z" />
-      </svg>
-      <strong>VIOLETT</strong> Lab
-    </div>
-  )
-}
+// An incoming health sample does not change the selected archive.
+const Qualification = memo(Dashboard)
+const TaskDetail = memo(Inspector)
+const SavedTrace = memo(TraceInspector)
 
 export function App() {
   const [selection, setSelection] = useState<Selection>(example)
   const [entries, setEntries] = useState<Entry[]>([])
-  const [page, setPage] = useState<View>('Dashboard')
+  const mode = useMode()
+  const { advanced, enterAdvanced } = mode
+  const [view, setView] = useState<View>('Dashboard')
+  const [simplePage, setSimplePage] = useState<SimplePage>('Dashboard')
+  const [group, setGroup] = useState<string>()
+  const [searching, search] = useState(false)
+  const [focusSuite, setFocusSuite] = useState<string>()
+  const [liveTrace, setLiveTrace] = useState<string>()
+  const [focus, refocus] = useState(0)
+  const page = advanced ? view : simplePage
+  const initialized = useRef(false)
   const [task, setTask] = useState(0)
   const [modal, setModal] = useState<'details' | 'help' | Entry | null>(null)
   const [editing, edit] = useState<Entry | null>(null)
@@ -92,52 +71,83 @@ export function App() {
   const selected = entries.find((e) => e.id === id)
   const update = useDevelopmentUpdate(ready)
   const updating = !!update.step
-  const agent = useAgent(ready, async (localId) => {
-    try {
-      setEntries(await library.list())
-      if (!busy && (page === 'Tests' || page === 'Live inspector')) {
-        setSelection(await library.load(localId))
-        setTask(0)
-        setTrace(undefined)
+  const agent = useAgent(
+    ready,
+    async (localId) => {
+      try {
+        setEntries(await library.list())
+        if (!busy && (page === 'Tests' || page === 'Live inspector')) {
+          setSelection(await library.load(localId))
+          setTask(0)
+          setTrace(undefined)
+        }
+      } catch (e) {
+        setError(typeof e === 'string' ? e : 'Could not reopen the saved run.')
       }
-    } catch (e) {
-      setError(typeof e === 'string' ? e : 'Could not reopen the saved run.')
-    }
-  }, updating)
+    },
+    updating,
+  )
   const batch = useTestReport(agent, entries)
   const { health, progress } = agent
   const latest = progress?.run ?? health?.latest
   const archived = latest ? entries.find((e) => e.remoteId === latest.id) : undefined
   const active = running(latest)
-  const connection = health
+  const pc = useFreshHealth(agent)
+  const connection = pc
     ? active
       ? 'Running'
       : 'Connected'
-    : agent.warning
-      ? 'Reconnecting'
-      : agent.checked
-        ? 'Disconnected'
-        : 'Checking…'
+    : health
+      ? 'Stale'
+      : agent.warning
+        ? 'Reconnecting'
+        : agent.checked
+          ? 'Disconnected'
+          : 'Checking…'
   const monitor = () => navigate('Live inspector')
-  const displayReport = ![
-    'Live inspector',
-    'Tests',
-    'Development',
-    'Compare',
-    'Intelligence Landscape',
-  ].includes(page)
+  const displayReport = advanced && ['Dashboard', 'Task inspector', 'Experiments'].includes(view)
   const isExample = id === example.id
 
-  function navigate(view: View) {
-    setPage(view)
+  const navigate = useCallback(
+    (next: View) => {
+      if (!advanced) enterAdvanced()
+      setLiveTrace(undefined)
+      setFocusSuite(undefined)
+      setView(next)
+      if (main.current) main.current.scrollTop = 0
+    },
+    [advanced, enterAdvanced],
+  )
+
+  function simple(next: SimplePage, reportGroup?: string) {
+    setSimplePage(next)
+    setGroup(reportGroup)
     if (main.current) main.current.scrollTop = 0
   }
 
   function show(item: Selection) {
+    initialized.current = true
     setSelection(item)
     setTask(0)
     setTrace(undefined)
     navigate('Dashboard')
+  }
+
+  function selectDestination({ id: target, view, task, trace, suite }: Destination) {
+    const select = (item: Selection) => {
+      if (view === 'Report') return show(item)
+      navigate(view)
+      setFocusSuite(suite)
+      if (view === 'Live inspector') setLiveTrace(trace)
+      if (view === 'Task inspector' && (task !== undefined || trace)) {
+        setSelection(item)
+        setTrace(trace)
+        setTask(task ?? 0)
+      }
+      refocus((n) => n + 1)
+    }
+    if (!target || target === id) select(selection)
+    else void perform(async () => select(await library.load(target)))
   }
 
   async function perform(operation: () => Promise<void>) {
@@ -152,13 +162,24 @@ export function App() {
     }
   }
 
+  // Keep archive controls disabled through the initial read. Simple only needs
+  // the index and its independently validated qualification summaries.
+  async function initialize(list: Entry[]) {
+    initialized.current = true
+    if (list.length) setSelection(await library.load(list[0].id))
+  }
   useEffect(() => {
     void perform(async () => {
       const list = await library.list()
       setEntries(list)
-      if (list.length) show(await library.load(list[0].id))
+      if (advanced) await initialize(list)
     }).finally(() => setReady(true))
   }, [])
+
+  useEffect(() => {
+    if (!ready || !advanced || initialized.current || busy || updating) return
+    void perform(() => initialize(entries))
+  }, [ready, advanced, entries, busy, updating])
 
   function open(reportId: string) {
     return perform(async () => show(await library.load(reportId)))
@@ -197,127 +218,125 @@ export function App() {
 
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (!e.metaKey || modal || editing || busy || updating || e.repeat) return
-      if (e.key === 'o') void pick()
-      else if (shortcuts[Number(e.key) - 1]) navigate(shortcuts[Number(e.key) - 1])
+      if (!e.metaKey || busy || updating || e.repeat || document.querySelector('dialog[open]')) return
+      const index = Number(e.key) - 1
+      if (advanced && e.key.toLowerCase() === 'k') search(true)
+      else if (advanced && e.key === 'o') void pick()
+      else if (advanced && shortcuts[index]) navigate(shortcuts[index])
+      else if (!advanced && simplePages[index]) simple(simplePages[index])
       else if (e.key === '/') setModal('help')
       else return
       e.preventDefault()
     }
     document.addEventListener('keydown', key)
     return () => document.removeEventListener('keydown', key)
-  }, [busy, modal, editing, updating])
+  }, [busy, advanced, updating])
 
-  const details = () => setModal('details')
-  const inspect = (index: number) => {
-    setTrace(undefined)
-    setTask(index)
-    navigate('Task inspector')
-  }
+  const details = useCallback(() => setModal('details'), [])
+  const inspect = useCallback(
+    (index: number) => {
+      setTrace(undefined)
+      setTask(index)
+      navigate('Task inspector')
+    },
+    [navigate],
+  )
 
+  const history = (simpleMode: boolean) => (
+    <HistoryView
+      key={simpleMode ? (group ?? 'all') : 'history'}
+      entries={entries}
+      busy={busy}
+      open={open}
+      pick={pick}
+      remove={setModal}
+      edit={(entry) => {
+        setError('')
+        edit(entry)
+      }}
+      exportReport={exportReport}
+      example={() => show(example)}
+      results={
+        simpleMode
+          ? { group, compare: () => navigate('Compare'), history: () => navigate('History') }
+          : undefined
+      }
+    />
+  )
+
+  const tools = page === 'Dashboard' || (!advanced && page === 'Development') || updating
   return (
     <div className="shell">
-      <aside inert={updating}>
-        <div className="traffic" data-tauri-drag-region="" />
-        <Logo />
-        <nav aria-label="Workspace">
-          {pages.map((view) => {
-            const Icon = views[view]
-            return (
-              <button
-                key={view}
-                aria-current={view === page ? 'page' : undefined}
-                onClick={() => navigate(view)}
-              >
-                <Icon size={17} />
-                {view}
-                {view === 'Live inspector' && active && <small>Live</small>}
-                {view === 'Task inspector' && <small>{report?.rows.length ?? selected?.attempts}</small>}
-              </button>
-            )
-          })}
-        </nav>
-        <div className="recent">
-          <h4>Recent reports</h4>
-          {entries.slice(0, 4).map((item) => (
-            <button
-              key={item.id}
-              onClick={() => open(item.id)}
-              disabled={busy}
-              aria-current={id === item.id}
-              title={item.id}
-            >
-              <FileJson size={16} />
-              <span>
-                {entryName(item)}
-                <small>
-                  {suiteName(item)} · {item.id.slice(0, 8)}
-                </small>
-              </span>
-            </button>
-          ))}
-          <button onClick={() => show(example)} disabled={busy} aria-current={isExample}>
-            <FlaskConical size={16} />
-            <span>
-              Example report<small>Injected fixture</small>
-            </span>
-          </button>
-        </div>
-        <div className="side-bottom">
-          <button className="help" onClick={() => setModal('help')}>
-            <CircleHelp size={16} />
-            Help & shortcuts<kbd>⌘/</kbd>
-          </button>
-          <button className="connection" title="Manage Windows agent in Tests" onClick={() => navigate('Tests')}>
-            <Monitor size={19} />
-            <span>
-              Windows agent{' '}
-              <small aria-live="polite" className={health ? 'good' : agent.warning ? 'warn' : ''}>
-                <i className="dot" />
-                {connection}
-              </small>
-            </span>
-          </button>
-        </div>
-      </aside>
+      <Sidebar
+        page={page}
+        advanced={advanced}
+        disabled={updating}
+        connection={connection}
+        reporting={batch.active}
+        active={active}
+        help={() => setModal('help')}
+        navigate={navigate}
+        simple={simple}
+      />
       <div className="workspace">
-        <header data-tauri-drag-region="" inert={updating}>
+        <header data-tauri-drag-region="">
           <strong>{page}</strong>
           <div className="spacer" data-tauri-drag-region="" />
-          {page === 'Dashboard' && (
-            <QuickStart agent={agent} show={(live) => navigate(live ? 'Live inspector' : 'Tests')} />
-          )}
-          {displayReport && (
+          {advanced && !updating && (
             <>
-              {!isExample && !(page === 'Dashboard' && !report) && (
-                <button
-                  className="icon"
-                  aria-label="Export report"
-                  title="Export report"
-                  onClick={() => exportReport(id)}
-                  disabled={busy}
-                >
-                  <Download size={15} />
-                </button>
+              {page === 'Dashboard' && (
+                <QuickStart agent={agent} show={(live) => navigate(live ? 'Live inspector' : 'Tests')} />
               )}
-              <button className="source" onClick={details} title="View run details">
-                {report?.scope === 'injected' ? <FlaskConical size={15} /> : <FileJson size={15} />}
-                {isExample ? (
-                  'Example report'
-                ) : (
-                  <span>
-                    {selected?.metadata?.name ||
-                      (report?.scope === 'injected' ? 'Injected' : 'Recorded') + ' · ' + id.slice(0, 8)}
-                  </span>
-                )}
+              {displayReport && (
+                <>
+                  {!isExample && !(page === 'Dashboard' && !report) && (
+                    <button
+                      className="icon"
+                      aria-label="Export report"
+                      title="Export report"
+                      onClick={() => exportReport(id)}
+                      disabled={busy}
+                    >
+                      <Download size={15} />
+                    </button>
+                  )}
+                  <button className="source" onClick={details} title="View run details">
+                    {report?.scope === 'injected' ? <FlaskConical size={15} /> : <FileJson size={15} />}
+                    {isExample ? (
+                      'Example report'
+                    ) : (
+                      <span>
+                        {selected?.metadata?.name ||
+                          (report?.scope === 'injected' ? 'Injected' : 'Recorded') + ' · ' + id.slice(0, 8)}
+                      </span>
+                    )}
+                  </button>
+                  <span className="divider" />
+                </>
+              )}
+              <button
+                className="secondary import-button"
+                aria-label="Import JSON"
+                title="Import JSON (⌘O)"
+                onClick={pick}
+                disabled={busy}
+              >
+                <FileUp size={15} />
+                <span>Import JSON</span>
               </button>
-              <span className="divider" />
+              <button
+                className="secondary palette-trigger"
+                aria-label="Search"
+                title="Search this workspace (⌘K)"
+                onClick={() => search(true)}
+                disabled={busy}
+              >
+                <Search size={15} />
+                <kbd>⌘K</kbd>
+              </button>
             </>
           )}
-          <button className="primary" onClick={pick} disabled={busy || updating}>
-            <FileUp size={15} />
-            Import JSON<kbd>⌘O</kbd>
-          </button>
+          <ModeSwitch {...mode} />
         </header>
         {error && !editing && (
           <div className="error" role="alert">
@@ -329,142 +348,187 @@ export function App() {
         )}
         <main
           ref={main}
-          key={displayReport ? id + page : page}
-          className={page === 'Task inspector' || page === 'Live inspector' ? 'inspecting' : ''}
+          className={
+            !advanced
+              ? 'simple-space'
+              : !updating && (page === 'Task inspector' || page === 'Live inspector')
+                ? 'inspecting'
+                : ''
+          }
         >
-          {page === 'Dashboard' && (
-            <DevelopmentActions agent={agent} batch={batch} update={update} open={open} disabled={busy || !ready} />
+          {tools && (
+            <DevelopmentActions
+              agent={agent}
+              pc={pc}
+              batch={batch}
+              update={update}
+              open={open}
+              viewGroup={advanced ? undefined : (key) => simple('Results', key)}
+              disabled={busy || !ready}
+            />
           )}
-          {page === 'Dashboard' && !updating &&
-            (report ? (
-              <Dashboard
-                execution={selected?.remoteId ? selected.status : undefined}
-                report={report}
-                inspect={inspect}
-                details={details}
-              />
-            ) : (
-              remote && (
-                <RemoteResults
-                  remote={remote}
-                  name={selected?.metadata?.name}
-                  inspect={(key) => {
-                    setTrace(key)
-                    navigate('Task inspector')
-                  }}
-                  details={details}
-                  exportReport={() => exportReport(id)}
-                  explore={() => navigate('Intelligence Landscape')}
+          {!advanced && !updating && (
+            <div className="simple-content">
+              {page === 'Development' && (
+                <RepositoryDetails update={update} pc={pc} browse={() => navigate('Development')} />
+              )}
+              {page !== 'Results' && (
+                <Workstation agent={agent} manage={() => navigate('Tests')} monitor={monitor} />
+              )}
+              {page === 'Dashboard' && (
+                <LatestEvaluation
+                  entries={entries}
+                  ready={ready}
+                  open={open}
+                  results={() => simple('Results')}
                 />
-              )
-            ))}
-          {page === 'Development' && <Development entries={entries} />}
-          {page === 'Intelligence Landscape' &&
-            (ready ? (
+              )}
+              {page === 'Results' && (ready ? history(true) : <p role="status">Reading local history…</p>)}
+            </div>
+          )}
+          {/* Keep the current editor, filters and experiment settings across mode changes.
+              The agent, deployment and report queue always run above this boundary. */}
+          {mode.visited && (
+            <KeepState mode={advanced && !updating ? 'visible' : 'hidden'}>
+              {view === 'Dashboard' &&
+                (report ? (
+                  <Qualification
+                    key={id}
+                    execution={selected?.remoteId ? selected.status : undefined}
+                    report={report}
+                    inspect={inspect}
+                    details={details}
+                  />
+                ) : (
+                  remote && (
+                    <RemoteResults
+                      key={id}
+                      remote={remote}
+                      name={selected?.metadata?.name}
+                      inspect={(key) => {
+                        setTrace(key)
+                        navigate('Task inspector')
+                      }}
+                      details={details}
+                      exportReport={() => exportReport(id)}
+                      explore={() => navigate('Intelligence Landscape')}
+                    />
+                  )
+                ))}
               <Suspense
                 fallback={
                   <div className="empty" role="status">
-                    Opening Landscape…
+                    Opening {view}…
                   </div>
                 }
               >
-                <Landscape
-                  entries={entries}
-                  selected={selected}
+                {view === 'Development' && <Development entries={entries} />}
+                {view === 'Intelligence Landscape' &&
+                  (ready ? (
+                    <Landscape
+                      focusSuite={focusSuite}
+                      entries={entries}
+                      selected={selected}
+                      agent={agent}
+                      monitor={monitor}
+                      open={open}
+                      tests={() => navigate('Tests')}
+                      compare={() => navigate('Compare')}
+                    />
+                  ) : (
+                    <div className="empty" role="status">
+                      Reading history…
+                    </div>
+                  ))}
+                {view === 'Compare' && ready && <Comparison entries={entries} />}
+                {view === 'Experiments' &&
+                  (report ? (
+                    <ExperimentAnalysis key={id} report={report} inspect={inspect} events={remote?.events} />
+                  ) : (
+                    <div className="empty">
+                      <ChartNoAxesCombined />
+                      <h2>Compare cognitive configurations</h2>
+                      <p>Open a qualification report in History or run a seven-configuration test.</p>
+                      <button className="secondary" onClick={() => navigate('History')}>
+                        Open History
+                      </button>
+                    </div>
+                  ))}
+              </Suspense>
+              {view === 'Tests' && (
+                <Tests
+                  focusSuite={focusSuite}
                   agent={agent}
                   monitor={monitor}
+                  archived={archived}
                   open={open}
-                  tests={() => navigate('Tests')}
-                  compare={() => navigate('Compare')}
                 />
-              </Suspense>
-            ) : (
-              <div className="empty" role="status">
-                Reading history…
-              </div>
-            ))}
-          {page === 'Compare' && ready && <Compare entries={entries} />}
-          {page === 'Tests' && <Tests agent={agent} monitor={monitor} archived={archived} open={open} />}
-          {page === 'Live inspector' && (
-            <div className="inspector live">
-              <ConnectionNotice agent={agent} />
-              <RunBar agent={agent} open={open} archived={archived} />
-              {progress && !progress.removed ? (
-                <TraceInspector
-                  key={progress.run.id}
-                  run={progress.run}
-                  events={progress.events}
-                  execution={archived?.status}
-                  connected={!!health}
-                />
-              ) : (
-                <div className="empty">
-                  <Activity size={20} />
-                  <h2>No active test</h2>
-                  <p>Choose an approved test or reopen an archived timeline in History.</p>
-                  <button className="secondary" onClick={() => navigate('Tests')}>
-                    Open Tests
-                  </button>
+              )}
+              {view === 'Live inspector' && (
+                <div className="inspector live">
+                  <ConnectionNotice agent={agent} />
+                  <RunBar agent={agent} open={open} archived={archived} />
+                  {progress && !progress.removed ? (
+                    <TraceInspector
+                      key={progress.run.id + focus}
+                      initial={liveTrace}
+                      run={progress.run}
+                      events={progress.events}
+                      execution={archived?.status}
+                      connected={!!pc}
+                    />
+                  ) : (
+                    <div className="empty">
+                      <Activity size={20} />
+                      <h2>No active test</h2>
+                      <p>Choose an approved test or reopen an archived timeline in History.</p>
+                      <button className="secondary" onClick={() => navigate('Tests')}>
+                        Open Tests
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
-            </div>
-          )}
-          {page === 'Task inspector' && (
-            <div className="inspector task-view">
-              {report && remote && (
-                <div className="tabs">
-                  <button aria-pressed={!trace} onClick={() => setTrace(undefined)}>
-                    Qualification tasks
-                  </button>
-                  <button aria-pressed={!!trace} onClick={() => setTrace('run')}>
-                    Full event log
-                  </button>
+              {view === 'Task inspector' && (
+                <div className="inspector task-view" key={id + focus}>
+                  {report && remote && (
+                    <div className="tabs">
+                      <button aria-pressed={!trace} onClick={() => setTrace(undefined)}>
+                        Qualification tasks
+                      </button>
+                      <button aria-pressed={!!trace} onClick={() => setTrace('run')}>
+                        Full event log
+                      </button>
+                    </div>
+                  )}
+                  {report && !trace ? (
+                    <TaskDetail report={report} initial={task} onSelect={setTask} events={remote?.events} />
+                  ) : (
+                    remote && (
+                      <SavedTrace
+                        execution={selected?.status}
+                        run={remote.run}
+                        events={remote.events}
+                        initial={trace}
+                      />
+                    )
+                  )}
                 </div>
               )}
-              {report && !trace ? (
-                <Inspector report={report} initial={task} onSelect={setTask} events={remote?.events} />
-              ) : (
-                remote && (
-                  <TraceInspector
-                    execution={selected?.status}
-                    run={remote.run}
-                    events={remote.events}
-                    initial={trace}
-                  />
-                )
-              )}
-            </div>
-          )}
-          {page === 'Experiments' &&
-            (report ? (
-              <Experiments report={report} inspect={inspect} events={remote?.events} />
-            ) : (
-              <div className="empty">
-                <ChartNoAxesCombined />
-                <h2>Compare cognitive configurations</h2>
-                <p>Open a qualification report in History or run a seven-configuration test.</p>
-                <button className="secondary" onClick={() => navigate('History')}>
-                  Open History
-                </button>
-              </div>
-            ))}
-          {page === 'History' && (
-            <HistoryView
-              entries={entries}
-              busy={busy}
-              open={open}
-              pick={pick}
-              remove={setModal}
-              edit={(entry) => {
-                setError('')
-                edit(entry)
-              }}
-              exportReport={exportReport}
-              example={() => show(example)}
-            />
+              {view === 'History' && history(false)}
+            </KeepState>
           )}
         </main>
       </div>
+      {advanced && searching && (
+        <Palette
+          agent={{ health: pc, progress }}
+          selection={selection}
+          entries={entries}
+          close={() => search(false)}
+          select={selectDestination}
+        />
+      )}
       {editing && (
         <EditExperiment
           entry={editing}
@@ -492,24 +556,40 @@ export function App() {
       {modal === 'help' && (
         <Modal title="Using VIOLETT Lab" close={() => setModal(null)}>
           <p>
-            Import a private JSON report from <code>benchmarks.qualification</code> (UTF-8, up to 8 MiB). The
-            example uses injected responses and simulated hardware. Its timing describes the offline harness.
+            Use Simple for live workstation status and saved Results. Switch to Advanced for pairing in Tests,
+            detailed reports, experiments and local search. Opening a run or a tool switches to Advanced.
           </p>
-          <p>
-            Select a point on the latency chart or a result in the task grid to open the inspector. A complete
-            schedule may include failed turns. A successful turn can still miss a scoring condition.
-          </p>
-          <p>
-            Compare two archived qualifications or explore the illustrative pair. Development reads public
-            GitHub metadata on demand. Neither view starts an experiment.
-          </p>
-          <p>
-            Open Tests to pair with your private Windows agent and run an approved benchmark. The Live
-            inspector resumes after a disconnect. History keeps reports and your experiment notes on this Mac.
-          </p>
+          {advanced && (
+            <>
+              <p>
+                Import a private JSON report from <code>benchmarks.qualification</code> (UTF-8, up to 8 MiB).
+                The example uses injected responses and simulated hardware. Its timing describes the offline
+                harness.
+              </p>
+              <p>
+                Select a point on the latency chart or a result in the task grid to open the inspector. A
+                complete schedule may include failed turns. A successful turn can still miss a scoring
+                condition.
+              </p>
+              <p>
+                Compare two archived qualifications or explore the illustrative pair. Development reads public
+                GitHub metadata on demand. Neither view starts an experiment.
+              </p>
+              <p>
+                Open Tests to pair with your private Windows agent and run an approved benchmark. The Live
+                inspector resumes after a disconnect. History keeps reports and your experiment notes on this
+                Mac.
+              </p>
+            </>
+          )}
           {[
-            ...shortcuts.map((p, i) => ['⌘' + (i + 1), p]),
-            ['⌘O', 'Import JSON'],
+            ...(advanced ? shortcuts : simplePages).map((p, i) => ['⌘' + (i + 1), p]),
+            ...(advanced
+              ? [
+                  ['⌘O', 'Import JSON'],
+                  ['⌘K', 'Search workspace'],
+                ]
+              : []),
             ['⌘/', 'Help and shortcuts'],
           ].map(([key, text]) => (
             <div className="shortcut" key={key}>

@@ -1,4 +1,4 @@
 [[permission]]
 identifier = "allow-github-discovery"
 description = "Read public metadata for the fixed VIOLETT GitHub repository."
-commands.allow = ["github_repository", "github_revision"]
+commands.allow = ["github_repository", "github_revision", "github_main"]

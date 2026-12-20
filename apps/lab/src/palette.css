@@ -1,0 +1,110 @@
+dialog.palette {
+  margin: min(12vh, 110px) auto 0;
+  width: min(670px, 92vw);
+  border-color: var(--edge);
+  background: var(--panel);
+}
+.palette[open] {
+  display: flex;
+  flex-direction: column;
+  max-height: 78vh;
+}
+.palette .palette-input,
+.palette .palette-scope,
+.palette [role='option'] {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.palette .palette-input {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--edge);
+  color: var(--muted);
+}
+.palette .palette-input:focus-within > svg {
+  color: var(--violet);
+}
+.palette .palette-input input {
+  min-width: 0;
+  flex: 1;
+  outline: none;
+  color: var(--text);
+  font-size: 15px;
+}
+.palette .palette-input input::placeholder {
+  color: var(--muted);
+}
+.palette .palette-input button {
+  border: 1px solid var(--edge);
+  padding: 3px 8px;
+  border-radius: 5px;
+}
+.palette .palette-input button:hover {
+  color: var(--text);
+}
+.palette kbd {
+  opacity: 1;
+}
+.palette .palette-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 4px 9px 10px;
+  scroll-padding: 8px;
+}
+.palette h4 {
+  display: flex;
+  justify-content: space-between;
+  margin: 12px 10px 6px;
+}
+.palette h4 span {
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 11.5px;
+}
+.palette [role='option'] {
+  cursor: pointer;
+  padding: 8px 10px;
+  min-height: 36px;
+  border-radius: 7px;
+  color: var(--body);
+}
+.palette [role='option'] svg {
+  flex: none;
+  color: var(--muted);
+}
+.palette [role='option'] span,
+.palette [role='option'] small {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.palette [role='option'] small {
+  margin-left: auto;
+  max-width: 53%;
+}
+.palette [role='option'][aria-selected='true'] {
+  color: var(--text);
+  background: color-mix(in srgb, var(--violet) 14%, transparent);
+}
+.palette [aria-selected='true'] svg {
+  color: var(--violet);
+}
+.palette [aria-selected='true'] small {
+  color: var(--body);
+}
+.palette .palette-scope {
+  border-top: 1px solid var(--edge);
+  padding: 12px 18px;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.palette .palette-scope p {
+  flex: 1 1 340px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.palette .palette-scope small {
+  width: 100%;
+  color: var(--orange);
+}

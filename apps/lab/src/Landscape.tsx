@@ -27,6 +27,7 @@ const tabs = [
 type Props = {
   entries: Entry[]
   selected?: Entry
+  focusSuite?: string
   agent: Agent
   monitor: () => void
   tests: () => void
@@ -168,7 +169,7 @@ function Explorer({ suite }: { suite: Benchmark }) {
   )
 }
 
-export function Landscape({ entries, selected, agent, monitor, open, tests, compare }: Props) {
+export function Landscape({ entries, selected, agent, monitor, open, tests, compare, focusSuite }: Props) {
   const valid = entries.filter((e) => standardized(e.suite) && e.complete && e.remoteId && e.scope === 'live')
   const initial = valid.find((e) => e.id === selected?.id) ?? valid[0]
   const [suite, choose] = useState<Benchmark>(standardized(initial?.suite) ? initial.suite : 'ifeval')
@@ -196,6 +197,13 @@ export function Landscape({ entries, selected, agent, monitor, open, tests, comp
   const error =
     source.error || (source.source && !report ? 'This archive has no validated completed smoke report.' : '')
   const control = <Launch agent={agent} suite={suite} monitor={monitor} tests={tests} />
+  function changeSuite(value: string) {
+    if (standardized(value)) {
+      choose(value)
+      select(sample ? 'fixture' : '')
+      group('')
+    }
+  }
   return (
     <div className="page landscape">
       <div className="bar">
@@ -207,17 +215,7 @@ export function Landscape({ entries, selected, agent, monitor, open, tests, comp
           </p>
         </div>
         <div className="actions">
-          <Select
-            label="Benchmark"
-            value={suite}
-            onChange={(v) => {
-              if (standardized(v)) {
-                choose(v)
-                select(sample ? 'fixture' : '')
-                group('')
-              }
-            }}
-          >
+          <Select label="Benchmark" value={suite} onChange={changeSuite}>
             {benchmarks.map((s) => (
               <option key={s} value={s}>
                 {suites[s]}
@@ -243,6 +241,21 @@ export function Landscape({ entries, selected, agent, monitor, open, tests, comp
           </button>
         ))}
       </div>
+      {standardized(focusSuite) && (
+        <div className="notice neutral">
+          <strong>{suites[focusSuite]} smoke</strong>
+          {suite === focusSuite ? (
+            <span>Selected. Open Benchmarks to review the preset and public tasks.</span>
+          ) : (
+            <>
+              <span>Currently viewing {suites[suite]}.</span>
+              <button className="link" type="button" onClick={() => changeSuite(focusSuite)}>
+                Switch to {suites[focusSuite]}
+              </button>
+            </>
+          )}
+        </div>
+      )}
       {book.loading && <small role="status">Checking local citations…</small>}
       {book.blocked && (
         <div role="alert" className="notice">

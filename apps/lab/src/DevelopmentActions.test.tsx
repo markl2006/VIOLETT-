@@ -3,8 +3,10 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { App } from './App'
+import { modeKey } from './Navigation'
 
 afterEach(() => {
+  localStorage.removeItem(modeKey)
   cleanup()
   clearMocks()
   vi.unstubAllGlobals()
@@ -34,6 +36,10 @@ it('keeps the native confirmation as the only source of the target and blocks du
   fireEvent.click(update)
   await screen.findByText('Checking Windows · ' + commit)
   expect(run.disabled && update.disabled).toBe(true)
+  fireEvent.click(button('Advanced'))
+  expect(screen.getByText('Checking Windows · ' + commit)).toBeTruthy()
+  fireEvent.click(button('Simple'))
+  expect(button('Update Everything').disabled).toBe(true)
   fireEvent.click(update)
   fireEvent.click(run)
   const updates = commands.mock.calls.filter(([name]) => name === 'update_everything')
@@ -43,6 +49,40 @@ it('keeps the native confirmation as the only source of the target and blocks du
   cancel()
   await screen.findByText('CANCELLED')
   expect(update.disabled).toBe(false)
+})
+
+it('checks main only on request and discards an old snapshot on error or update', async () => {
+  vi.stubGlobal('isTauri', true)
+  const head = vi.fn().mockResolvedValueOnce(commit).mockResolvedValueOnce('c'.repeat(40))
+    .mockRejectedValueOnce('Offline').mockResolvedValueOnce(commit)
+  const commands = vi.fn(async (cmd) => {
+    if (cmd === 'list_reports') return []
+    if (cmd === 'agent_health') return { commit, model: 'Qwen', contexts: [], suites: [], latest: null }
+    if (cmd === 'development_startup') return { commit, managed: true, outcome: null }
+    if (cmd === 'github_main') return head()
+    if (cmd === 'update_everything') return { status: 'cancelled', message: 'Cancelled.' }
+    throw Error(cmd)
+  })
+  mockIPC(commands)
+  render(<App />)
+  await screen.findByText('Revisions match')
+  expect(head).not.toHaveBeenCalled()
+  fireEvent.click(button('Check for updates'))
+  await screen.findByText('Up to date')
+  fireEvent.click(button('Development'))
+  expect(screen.getByText('GitHub main')).toBeTruthy()
+  fireEvent.click(button('Check again'))
+  await screen.findByText('Update available')
+  expect(screen.getByText('c'.repeat(40))).toBeTruthy()
+  fireEvent.click(button('Check again'))
+  await screen.findByText('GitHub unavailable')
+  expect(screen.queryByText('Update available')).toBeNull()
+  fireEvent.click(button('Check again'))
+  await screen.findByText('Up to date')
+  fireEvent.click(button('Update Everything'))
+  await screen.findByText('CANCELLED')
+  expect(screen.queryByText('Up to date')).toBeNull()
+  expect(head).toHaveBeenCalledTimes(4)
 })
 
 it('surfaces the result of both native post-restart checks and a failed retry', async () => {

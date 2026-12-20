@@ -6,6 +6,8 @@
 configurations and inspect qualification reports. The optional [Windows agent](docs/lab/setup-windows.md)
 runs compatibility, hardware diagnostics and qualification against a reviewed checkout.
 Lab can follow events and save results on the Mac. The example uses injected data.
+The [interface guide](docs/lab/interface.md) covers the default Simple dashboard,
+saved Results and local search in Advanced (⌘K).
 The owner verified a Phase B diagnostic and a 49-turn qualification on the RTX 5080.
 The B.1 completion fix still requires a live rerun with the updated agent. See the
 [architecture](docs/lab/architecture.md), [security boundaries](docs/lab/security.md)

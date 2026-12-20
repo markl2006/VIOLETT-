@@ -298,6 +298,9 @@ export function Dashboard({
     <div className="page">
       <div className="title">
         <h1>{report.suite === 'heldout' ? 'Held-out qualification' : 'Cognitive qualification'}</h1>
+        <span className="chip muted">
+          {report.scope === 'injected' ? 'Offline simulation' : execution ? 'Live inference' : 'Imported inference'}
+        </span>
         {execution ? <ExecutionStatus status={execution} /> : <Status complete={report.complete} />}
       </div>
       <div className="subtitle">

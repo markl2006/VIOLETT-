@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ArrowUpRight, ChevronRight, Download, FileJson, FileUp, Pencil, Search, Trash2 } from 'lucide-react'
 import { emptyMetadata, type Entry, type Metadata } from './library'
 import { date, ExecutionStatus, Facts, Modal, Select, Status } from './shared'
 import { standardized, suites } from './agent'
 import { ReportSummary } from './ReportSummary'
+import { isLiveQualification, LatestEvaluation } from './LatestEvaluation'
 
 export function suiteName(item: Entry) {
   if (standardized(item.suite)) return suites[item.suite] + ' smoke'
@@ -15,6 +16,14 @@ export function suiteName(item: Entry) {
 }
 export function entryName(item: Entry) {
   return item.metadata?.name || (item.remoteId ? suiteName(item) : item.model || 'Qualification')
+}
+
+export function provenance(item: Entry) {
+  if (item.suite === 'compatibility') return 'Software compatibility · Offline checks'
+  if (item.scope === 'injected') return 'Offline simulation · Injected responses'
+  if (!item.remoteId) return 'Imported · ' + (item.scope === 'live' ? 'Recorded inference' : 'Offline')
+  if (standardized(item.suite)) return 'Live inference · Small smoke sample'
+  return item.scope === 'live' ? 'Live inference' : 'Offline'
 }
 const state = (entry: Entry) => entry.status || (entry.complete ? 'complete' : 'incomplete')
 const fields = {
@@ -108,6 +117,7 @@ export function HistoryView({
   edit,
   exportReport,
   example,
+  results,
 }: {
   entries: Entry[]
   busy: boolean
@@ -117,35 +127,42 @@ export function HistoryView({
   edit: (entry: Entry) => void
   exportReport: (id: string) => void
   example: () => void
+  results?: { group?: string; compare: () => void; history: () => void }
 }) {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('')
   const [suite, setSuite] = useState('')
   const [status, setStatus] = useState('')
-  const [batch, selectBatch] = useState('')
+  const [batch, selectBatch] = useState(results?.group ?? '')
+  const [summary, selectSummary] = useState<string>()
   const groups = new Map<string, Entry>()
   for (const e of entries) if (e.batch) groups.set(e.batch, e)
-  const filtered = entries.filter(
-    (e) =>
-      (!category || category === e.metadata?.category) &&
-      (!suite || suite === suiteName(e)) &&
-      (!status || state(e) === status) &&
-      [
-        e.id,
-        e.remoteId,
-        e.model,
-        e.digest,
-        e.commit,
-        e.utc,
-        date(e.utc),
-        e.scope,
-        suiteName(e),
-        state(e),
-        ...Object.values(e.metadata ?? {}),
-      ]
-        .join(' ')
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
+  const filtered = useMemo(
+    () =>
+      entries.filter(
+        (e) =>
+          (!category || category === e.metadata?.category) &&
+          (!suite || suite === suiteName(e)) &&
+          (!status || state(e) === status) &&
+          [
+            e.id,
+            e.remoteId,
+            e.model,
+            e.digest,
+            e.commit,
+            e.utc,
+            date(e.utc),
+            e.scope,
+            provenance(e),
+            suiteName(e),
+            state(e),
+            ...Object.values(e.metadata ?? {}),
+          ]
+            .join(' ')
+            .toLowerCase()
+            .includes(query.trim().toLowerCase()),
+      ),
+    [entries, category, suite, status, query],
   )
   function filter(label: string, value: string, onChange: (s: string) => void, values: string[]) {
     return (
@@ -163,17 +180,53 @@ export function HistoryView({
     )
   }
   return (
-    <div className="page">
-      <h1>Local history</h1>
-      <p>
-        {filtered.length} of {entries.length} {entries.length === 1 ? 'experiment' : 'experiments'} · Stored
-        on this Mac
-      </p>
+    <div className={results ? 'result-library' : 'page'}>
+      {results && summary ? (
+        <LatestEvaluation
+          entries={entries}
+          selectedId={summary}
+          open={open}
+          ready
+          results={() => selectSummary(undefined)}
+        />
+      ) : results ? (
+        <div className="bar result-heading">
+          <h2>
+            Saved on this Mac{' '}
+            <small>
+              · {entries.length} {entries.length === 1 ? 'run' : 'runs'}
+            </small>
+          </h2>
+          <div className="actions">
+            <button className="link" onClick={results.compare}>
+              Compare runs <ArrowUpRight size={14} />
+            </button>
+            <button className="link" onClick={results.history}>
+              Manage history <ArrowUpRight size={14} />
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <h1>Local history</h1>
+          <p>
+            {filtered.length} of {entries.length} {entries.length === 1 ? 'experiment' : 'experiments'} ·
+            Stored on this Mac
+          </p>
+        </>
+      )}
       {groups.size > 0 && (
         <section className="report-history">
           <div className="bar">
             <h2>Test reports</h2>
-            <Select label="Saved test report" value={groups.has(batch) ? batch : ''} onChange={selectBatch}>
+            <Select
+              label="Saved test report"
+              value={groups.has(batch) ? batch : ''}
+              onChange={(key) => {
+                selectSummary(undefined)
+                selectBatch(key)
+              }}
+            >
               <option value="">Choose a report…</option>
               {[...groups].map(([key, e]) => (
                 <option key={key} value={key}>
@@ -197,20 +250,21 @@ export function HistoryView({
             />
           </label>
           {filter('suites', suite, setSuite, entries.map(suiteName))}
-          {filter(
-            'categories',
-            category,
-            setCategory,
-            entries.map((e) => e.metadata?.category ?? ''),
-          )}
-          {filter('statuses', status, setStatus, entries.map(state))}
+          {!results &&
+            filter(
+              'categories',
+              category,
+              setCategory,
+              entries.map((e) => e.metadata?.category ?? ''),
+            )}
+          {!results && filter('statuses', status, setStatus, entries.map(state))}
         </div>
       )}
       <div className="panel">
         {!entries.length ? (
           <div className="empty">
             <FileJson />
-            <h2>No reports imported</h2>
+            <h2>{results ? 'No saved results' : 'No reports imported'}</h2>
             <p>Run an approved test or choose a qualification JSON to add it to your history.</p>
             <button disabled={busy} className="secondary" onClick={pick}>
               <FileUp size={15} />
@@ -236,14 +290,29 @@ export function HistoryView({
           filtered.map((item) => {
             const short = item.id.slice(0, 10)
             const meta = item.metadata
+            const preview = results && isLiveQualification(item)
             return (
               <div className="history-item" key={item.id}>
-                <button className="history-open" onClick={() => open(item.id)} disabled={busy}>
+                <button
+                  className="history-open"
+                  disabled={busy}
+                  title={preview ? 'View summary' : 'Open run in Advanced'}
+                  onClick={(event) => {
+                    if (!preview) return open(item.id)
+                    selectSummary(item.id)
+                    selectBatch('')
+                    const main = event.currentTarget.closest('main')
+                    if (main) main.scrollTop = 0
+                  }}
+                >
                   <FileJson size={18} />
                   <span>
                     {entryName(item)}
                     <small>
-                      {date(item.utc)} · {suiteName(item)} · {item.scope} · {item.attempts} tasks
+                      {date(item.utc)} · {(meta?.name || !item.remoteId) && suiteName(item) + ' · '}
+                      {provenance(item)}
+                      {!results &&
+                        ' · ' + item.attempts + (item.suite === 'compatibility' ? ' tests' : ' tasks')}
                     </small>
                     {(meta?.category || meta?.label || meta?.engine) && (
                       <small className="history-labels">
@@ -264,17 +333,19 @@ export function HistoryView({
                   ) : (
                     <Status complete={item.complete} />
                   )}
-                  <ChevronRight size={16} />
+                  {results && !preview ? <ArrowUpRight size={16} /> : <ChevronRight size={16} />}
                 </button>
-                <button
-                  className="icon"
-                  title="Edit experiment"
-                  aria-label={'Edit ' + short}
-                  disabled={busy}
-                  onClick={() => edit(item)}
-                >
-                  <Pencil size={15} />
-                </button>
+                {!results && (
+                  <button
+                    className="icon"
+                    title="Edit experiment"
+                    aria-label={'Edit ' + short}
+                    disabled={busy}
+                    onClick={() => edit(item)}
+                  >
+                    <Pencil size={15} />
+                  </button>
+                )}
                 <button
                   className="icon"
                   title="Export report"
@@ -284,23 +355,27 @@ export function HistoryView({
                 >
                   <Download size={15} />
                 </button>
-                <button
-                  className="icon danger"
-                  title="Remove report"
-                  aria-label={'Remove ' + short}
-                  disabled={busy}
-                  onClick={() => remove(item)}
-                >
-                  <Trash2 size={15} />
-                </button>
+                {!results && (
+                  <button
+                    className="icon danger"
+                    title="Remove report"
+                    aria-label={'Remove ' + short}
+                    disabled={busy}
+                    onClick={() => remove(item)}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                )}
               </div>
             )
           })
         )}
       </div>
-      <button className="link" disabled={busy} onClick={example}>
-        Open example report <ArrowUpRight size={15} />
-      </button>
+      {!results && (
+        <button className="link" disabled={busy} onClick={example}>
+          Open example report <ArrowUpRight size={15} />
+        </button>
+      )}
     </div>
   )
 }

@@ -139,6 +139,13 @@ async fn sync_run(app: AppHandle, id: String, after: u32) -> Result<agent::Progr
 }
 
 #[tauri::command]
+async fn github_main() -> Result<String> {
+    tauri::async_runtime::spawn_blocking(github::approved_head)
+        .await
+        .map_err(|_| github::OFFLINE)?
+}
+
+#[tauri::command]
 async fn github_repository() -> Result<github::Repository> {
     tauri::async_runtime::spawn_blocking(github::repository)
         .await
@@ -167,6 +174,7 @@ fn main() {
             read_references,
             append_reference,
             github_repository,
+            github_main,
             github_revision,
             discover_agents,
             pair_agent,
