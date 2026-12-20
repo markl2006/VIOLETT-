@@ -15,11 +15,13 @@ Suite = Literal[
     "mmlu_pro",
     "assistant_pilot",
     "assistant_matched",
+    "phase_f",
 ]
 Status = Literal["running", "cancelling", "succeeded", "failed", "cancelled", "interrupted"]
 SUITES = ("compatibility", "diagnostic", "qualification")
 LANDSCAPE = ("ifeval", "mmlu_pro")
 RESEARCH = {"assistant_pilot": "practical", "assistant_matched": "equal_budget"}
+PILOTS = (*RESEARCH, "phase_f")
 MODELS = ("qwen3.5:9b", "qwen3.5:9b-q4_K_M")
 CONTEXT = 8192
 EVENT_LIMIT = 64 * 1024
@@ -155,7 +157,7 @@ class Settings:
     suite: Suite
     model: str
     context: int
-    configuration: Literal["baseline", "heldout"]
+    configuration: str
     repeats: int
     seed: int
 
@@ -163,13 +165,19 @@ class Settings:
     def parse(cls, obj: Row, config: Config) -> "Settings":
         require(type(obj) is dict and obj.keys() == cls.__annotations__.keys())
         settings = cls(**obj)
-        require(
-            settings.suite in SUITES + LANDSCAPE + tuple(RESEARCH)
-            and settings.model == config.model
-        )
+        require(settings.suite in SUITES + LANDSCAPE + PILOTS and settings.model == config.model)
         require(type(settings.context) is int and settings.context == CONTEXT)
         require(type(settings.repeats) is int and 1 <= settings.repeats <= 5)
         require(type(settings.seed) is int and 0 <= settings.seed <= 2**31 - 1)
+        if settings.suite == "phase_f":
+            from benchmarks.phase_f.protocol import Profile
+
+            require(settings.seed == 313)
+            try:
+                Profile.parse(settings.configuration, settings.repeats)
+            except ValueError:
+                raise Fault("invalid_request") from None
+            return settings
         require(settings.configuration in ("baseline", "heldout"))
         if settings.suite in RESEARCH:
             require(
@@ -225,6 +233,7 @@ class Health(Sample):
     latest: Run | None
     landscape: NotRequired[Row]
     research: NotRequired[bool]
+    phase_f: NotRequired[bool]
 
 
 def new_run(name: str, settings: Settings, config: Config) -> Run:

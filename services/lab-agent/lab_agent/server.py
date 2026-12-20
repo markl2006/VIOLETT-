@@ -52,6 +52,7 @@ class Handler(BaseHTTPRequestHandler):
             "X-Violett-Landscape",
             "X-Violett-Report",
             "X-Violett-Research",
+            "X-Violett-Phase-F",
         ):
             require(len(self.headers.get_all(name, [])) <= 1)
         require(
@@ -90,6 +91,7 @@ class Handler(BaseHTTPRequestHandler):
                 status: Row = dict(
                     agent.health(
                         landscape=self.headers.get("X-Violett-Landscape") == "1",
+                        phase_f=self.headers.get("X-Violett-Phase-F") == "1",
                         research=self.headers.get("X-Violett-Research") == "1",
                     )
                 )

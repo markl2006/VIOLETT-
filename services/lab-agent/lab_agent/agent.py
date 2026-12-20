@@ -18,6 +18,7 @@ from .contracts import (
     EVENT_KINDS,
     EVENT_LIMIT,
     LANDSCAPE,
+    PILOTS,
     REPORT_LIMIT,
     RESEARCH,
     SUITES,
@@ -197,12 +198,16 @@ class Agent:
             raise Fault("unknown_run", 404)
         return json.loads(result[0])
 
-    def health(self, *, landscape: bool = False, research: bool = False) -> Health:
+    def health(
+        self, *, landscape: bool = False, research: bool = False, phase_f: bool = False
+    ) -> Health:
+        phase_f = phase_f and landscape and research
         with self.lock:
             latest = self._latest()
             # Legacy clients reject unknown fields and unknown suite identifiers.
             if latest and (
                 (not landscape and latest["settings"]["suite"] in LANDSCAPE)
+                or (not phase_f and latest["settings"]["suite"] == "phase_f")
                 or (not research and latest["settings"]["suite"] in RESEARCH)
             ):
                 latest = None
@@ -224,6 +229,9 @@ class Agent:
             if research:
                 result["suites"].extend(RESEARCH)
                 result["research"] = True
+            if phase_f:
+                result["suites"].append("phase_f")
+                result["phase_f"] = True
             return result
 
     def _append(self, run: Run, kind: str, data: Row) -> None:
@@ -271,7 +279,7 @@ class Agent:
             self.sample = sample
             run = self._latest()
             if run and run["status"] in ACTIVE:
-                if run["settings"]["suite"] in RESEARCH:
+                if run["settings"]["suite"] in PILOTS:
                     # Health stays current. Reserve journal space for trials over 48 hours.
                     now = time.monotonic()
                     if now < self.next_research_sample:
@@ -329,12 +337,14 @@ class Agent:
             latest = self._latest()
             require(not latest or latest["status"] not in ACTIVE, "busy", 409)
             require(not self.development or not self.development.busy, "busy", 409)
-            if settings.suite in RESEARCH:
+            if settings.suite == "phase_f":
+                require(expected is not None, "revision_required", 409)
+            if settings.suite in PILOTS:
                 self.next_research_sample = 0.0
             if (
                 settings.suite == "qualification"
                 or settings.suite in LANDSCAPE
-                or settings.suite in RESEARCH
+                or settings.suite in PILOTS
             ):
                 require(self._qualified(), "diagnostic_required", 409)
             run = new_run(name, settings, self.config)
@@ -366,12 +376,14 @@ class Agent:
 
     def _execute(self, name: str, settings: Settings) -> None:
         landscape = settings.suite in LANDSCAPE
-        research = settings.suite in RESEARCH
+        research = settings.suite in PILOTS
         restricted = landscape or research or settings.configuration == "heldout"
         evidence = set()
         research_probes: dict[str, Row] = {}
         trials = []
         grades = []
+        phase_f = settings.suite == "phase_f"
+        timeline = None
         fields: tuple[str, ...] = ("arm", "task", "repeat", "status", "error", "elapsed_ns")
         if landscape:
             fields += ("first_token_ns", "first_visible_ns")
@@ -382,7 +394,11 @@ class Agent:
             if research:
                 from .research import validate_event
 
-                validate_event(kind, data, self.config)
+                if phase_f and data.get("scored") is True:
+                    require(timeline is not None, "invalid_schedule")
+                    timeline.append(kind, data)
+                else:
+                    validate_event(kind, data, self.config)
                 # Bind the worker report to the actual journaled preflight, including
                 # optional model fingerprints. Never buffer the scored trial payloads.
                 if kind in (
@@ -424,6 +440,10 @@ class Agent:
         report = error = outcomes = None
         status: Status = "failed"
         try:
+            if phase_f:
+                from .phase_f import Timeline
+
+                timeline = Timeline(settings, self.config)
             result = self.runner(self.config, settings, emit, self.stop)
             check_artifact(result, restricted)
             payload = encode(result)
@@ -437,6 +457,9 @@ class Agent:
                 require(result["scope"] == "live", "invalid_runtime")
                 if settings.suite == "diagnostic":
                     good = result["ok"] is True
+                elif timeline is not None:
+                    timeline.validate(result, research_probes)
+                    good = True
                 elif research:
                     from .research import validate
 
