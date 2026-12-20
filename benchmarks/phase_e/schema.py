@@ -1,4 +1,5 @@
 """Private case definitions and the deliberately smaller model-facing boundary."""
+
 import json
 from dataclasses import dataclass, field
 
@@ -76,9 +77,12 @@ def parse(text: str) -> dict:
             return {}
         if set(obj) == {"op", "args"}:
             return obj if type(obj["op"]) is str and type(obj["args"]) is dict else {}
-        if (set(obj) == {"decision", "value", "evidence"}
-                and obj["decision"] in DECISIONS and type(obj["evidence"]) is list
-                and all(type(e) is str for e in obj["evidence"])):
+        if (
+            set(obj) == {"decision", "value", "evidence"}
+            and obj["decision"] in DECISIONS
+            and type(obj["evidence"]) is list
+            and all(type(e) is str for e in obj["evidence"])
+        ):
             return obj
     except (ValueError, RecursionError, OverflowError):
         pass

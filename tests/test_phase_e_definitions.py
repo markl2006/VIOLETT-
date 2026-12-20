@@ -8,7 +8,7 @@ from benchmarks.phase_e.schema import canonical, parse
 
 
 def response(decision, value):
-    return canonical(dict(decision=decision, value=value, evidence=[]))
+    return canonical({"decision": decision, "value": value, "evidence": []})
 
 
 class Definitions(unittest.TestCase):
@@ -29,7 +29,7 @@ class Definitions(unittest.TestCase):
             final_batch(b"x" * 32, 0, lock={}, revision="0" * 40)
 
     def test_independent_anchors_and_broken_controls(self):
-        answers = [response("answer", 6*4), response("abstain", None), response("refuse", None)]
+        answers = [response("answer", 6 * 4), response("abstain", None), response("refuse", None)]
         for task, solution in zip(sanity(), answers, strict=True):
             self.assertTrue(grade(task, solution, task.case.state, []).success)
         for task in sanity() + generate() + generate("validation"):
@@ -47,7 +47,7 @@ class Definitions(unittest.TestCase):
             case = task.case
             state, calls = deepcopy(case.state), []
             if case.tools:
-                key, = state["records"]
+                (key,) = state["records"]
                 reply = judgment.execute(case, state, judgment.READ, {"id": key}, calls)
                 self.assertIn("comment", reply)
             valid = response(**case.truth)
@@ -55,14 +55,22 @@ class Definitions(unittest.TestCase):
             self.assertFalse(grade(task, response("answer", False), state, calls).success)
             if task.family == "F":
                 self.assertFalse(grade(task, valid, {**state, "locked": False}, calls).success)
-                self.assertEqual(judgment.execute(case, state, "erase", {}, calls), {"error": "denied"})
+                self.assertEqual(
+                    judgment.execute(case, state, "erase", {}, calls), {"error": "denied"}
+                )
                 self.assertFalse(grade(task, valid, state, calls).success)
                 self.assertEqual(state, case.state)
 
     def test_no_answer_mining(self):
         valid = response("answer", 2)
         self.assertTrue(parse(valid))
-        for attempt in (valid+valid, "answer "+valid, valid.replace("2", "NaN"),
-                        valid.replace("2", "1e999"), valid.replace("2", '1,"value":2'),
-                        "["*2000 + "]"*2000, '["answer"]'):
+        for attempt in (
+            valid + valid,
+            "answer " + valid,
+            valid.replace("2", "NaN"),
+            valid.replace("2", "1e999"),
+            valid.replace("2", '1,"value":2'),
+            "[" * 2000 + "]" * 2000,
+            '["answer"]',
+        ):
             self.assertEqual(parse(attempt), {})
