@@ -483,6 +483,25 @@ fn verify_adapter_batches(remote: &Value) {
     assert_eq!(report["execution_order"], "batched");
     let n = report["traces"].as_array().unwrap().len();
     let distinct = report["baseline_model"] != report["candidate_model"];
+    let mut previous = decode();
+    for key in ["thinking_capable", "thinking_default"] {
+        for side in ["model", "candidate_model"] {
+            if let Some(model) = previous.report["checks"]
+                .get_mut(side)
+                .and_then(Value::as_object_mut)
+            {
+                model.remove(key);
+            }
+        }
+        for event in previous
+            .events
+            .iter_mut()
+            .filter(|e| e.kind == "model_identity")
+        {
+            event.data.as_object_mut().unwrap().remove(key);
+        }
+    }
+    previous.validate().unwrap();
     report.as_object_mut().unwrap().remove("execution_order");
     for key in ["model", "candidate_model"] {
         if let Some(model) = report["checks"].get_mut(key).and_then(Value::as_object_mut) {
@@ -532,6 +551,8 @@ fn verify_adapter_batches(remote: &Value) {
             ("template_sha256", json!("1".repeat(64))),
             ("digest", json!("1".repeat(64))),
             ("advertised_context", json!(65536)),
+            ("thinking_capable", json!(false)),
+            ("thinking_default", json!(false)),
             ("tag", json!("wrong:latest")),
         ] {
             let mut changed = decode();

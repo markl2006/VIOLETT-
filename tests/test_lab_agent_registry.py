@@ -45,6 +45,14 @@ class PairedFixture(Fixture):
         if path == "/api/show":
             self.probes += 1
             info = super().handle(request).json()
+            info["capabilities"].append("thinking")
+            info["thinking"] = {"values": [False, True], "default": True}
+            if self.fault == "mandatory":
+                info["thinking"]["values"] = [True]
+            elif self.fault == "legacy":
+                del info["thinking"]
+            elif self.fault == "disabled":
+                info["thinking"] = {"values": [False], "default": False}
             # A real Ollama instance can reorder parameters without changing the digest.
             info["parameters"] = f"volatile snapshot {self.probes}"
             info["template"] = "stable template"
@@ -75,6 +83,7 @@ class PairedFixture(Fixture):
         if path == "/api/generate":
             body = json.loads(request.content)
             assert body["model"] == self.resident
+            assert body["think"] is False
             assert body["keep_alive"] == 0 and not body.get("prompt")
             self.operations.append(("unload", self.resident))
             if self.fault == "eviction":
@@ -90,6 +99,11 @@ class PairedFixture(Fixture):
             self.resident = tag
             self.operations.append(("chat", tag))
             response = super().handle(request).json()
+            if self.fault == "ignored_think":
+                response["message"]["content"] = ""
+                response["done_reason"] = "length"
+                return httpx.Response(200, json=response)
+            response["message"].pop("thinking", None)
             if tag == CANDIDATE + ":latest":
                 if self.fault == "changed":
                     self.tags[tag] = "0" * 64
@@ -156,6 +170,47 @@ class RegistryTests(unittest.TestCase):
                 self.assertNotEqual(first["parameters_sha256"], second["parameters_sha256"])
                 self.assertEqual(first["template_sha256"], second["template_sha256"])
                 self.assertEqual(first["advertised_context"], 32768)
+
+    def test_probe_separates_ollama_capability_and_default_from_requested_mode(self):
+        for fault, capable, default in (
+            ("", True, True),
+            ("legacy", True, None),
+            ("disabled", False, False),
+        ):
+            with self.subTest(fault=fault):
+                fixture = PairedFixture(CONFIG.model, CONFIG.digest)
+                fixture.fault = fault
+                agent = self._paired_agent(fixture)
+                result = self._measure(agent, candidate_model=CANDIDATE)
+                self.assertEqual(result["run"]["status"], "succeeded")
+                checks = result["report"]["checks"]
+                events = agent.events(result["run"]["id"], 0)["events"]
+                probes = [e["data"] for e in events if e["kind"] == "model_identity"]
+                self.assertEqual(len(probes), 2)
+                for model in [*probes, checks["model"], checks["candidate_model"]]:
+                    self.assertIs(model["thinking_capable"], capable)
+                    self.assertIs(model["thinking_default"], default)
+                    self.assertIs(model["thinking"], False)
+                self.assertEqual([body["think"] for body in fixture.chats], [False] * 20)
+
+    def test_no_nonthinking_result_when_ollama_cannot_disable_or_ignores_think(self):
+        for fault, error, calls in (
+            ("mandatory", "unsupported_model", 0),
+            ("ignored_think", "unexpected_thinking", 1),
+        ):
+            with self.subTest(fault=fault):
+                fixture = PairedFixture(CONFIG.model, CONFIG.digest)
+                fixture.fault = fault
+                agent = self._paired_agent(fixture)
+                result = self._measure(agent, candidate_model=CANDIDATE)
+                self.assertEqual(result["run"]["error"], error)
+                self.assertIsNone(result["report"])
+                self.assertEqual(len(fixture.chats), calls)
+                events = agent.events(result["run"]["id"], 0)["events"]
+                self.assertEqual(events[-2]["data"]["error"], error)
+                self.assertNotIn("private", json.dumps(events))
+                if not calls:
+                    self.assertNotIn("model_identity", [e["kind"] for e in events])
 
     def test_distinct_arms_unload_and_verify_each_model(self):
         fixture = PairedFixture(CONFIG.model, CONFIG.digest)
@@ -299,6 +354,8 @@ class RegistryTests(unittest.TestCase):
                 ("tag", "other:latest"),
                 ("template_sha256", "1" * 64),
                 ("advertised_context", 16384),
+                ("thinking_default", False),
+                ("thinking_capable", False),
             ):
                 with self.subTest(key=key, field=field):
 

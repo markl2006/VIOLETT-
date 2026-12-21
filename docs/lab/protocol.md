@@ -95,6 +95,13 @@ identity and environment check. The worker verifies digest and GPU placement
 after every call. Chat requests set `think=false`, temperature 0, seed 42,
 top-p 1 and top-k 1. The run's existing schedule seed stays 313.
 
+In each Phase 1 `model_identity` event, `thinking_capable` records advertised
+support and `thinking_default` records the boolean default from Ollama's
+`/api/show`, or null when undeclared. `thinking` records the explicit `think`
+value sent to `/api/chat`. Lab refuses models that require thinking and
+stops the run with `unexpected_thinking` if a chat returns thinking text
+despite the override. The journal never includes that text.
+
 Reports marked `execution_order: "batched"` keep paired scores and latencies
 in fixture order. `checks.model` identifies the baseline and
 `checks.candidate_model` identifies a distinct candidate. The Agent and Mac

@@ -170,6 +170,15 @@ def _parts(frame: dict[str, Any], model: str) -> tuple[str, list[Any]]:
 
 
 @dataclass(frozen=True)
+class ThinkingMode:
+    """The explicit chat setting and the model's independently advertised controls."""
+
+    enabled: bool
+    capable: bool
+    default: bool | None
+
+
+@dataclass(frozen=True)
 class OllamaProvider:
     url: str = field(repr=False)
     model: str
@@ -179,7 +188,7 @@ class OllamaProvider:
     deterministic: bool = field(default=False, kw_only=True)
     transport: httpx.AsyncBaseTransport | None = field(default=None, kw_only=True, repr=False)
     # Compare the existing /show response with a cold benchmark probe before decoding.
-    verify_metadata: Callable[[dict[str, Any]], None] | None = field(
+    verify_metadata: Callable[[dict[str, Any], ThinkingMode], None] | None = field(
         default=None, kw_only=True, repr=False, compare=False
     )
     # Numeric evidence only, before a length/byte-limit rejection can discard Finish.
@@ -223,7 +232,23 @@ class OllamaProvider:
             context=context,
         )
 
-    async def _preflight(self, client: httpx.AsyncClient, model: str, tools: bool) -> bool:
+    def thinking_mode(self, meta: dict[str, Any], *, requested: bool = False) -> ThinkingMode:
+        """Resolve /api/show once for both the identity check and the outgoing think flag."""
+        advertised = "thinking" in meta["capabilities"]
+        controls = meta.get("thinking")
+        if controls is None:
+            # Older servers can list a capability without declaring any default.
+            return ThinkingMode(False, advertised, None)
+        values = controls.get("values") if isinstance(controls, dict) else None
+        if not isinstance(values, list) or not any(value is False for value in values):
+            # A mandatory thinking level cannot satisfy an explicit off request.
+            raise ModelError("unsupported_model")
+        default = controls.get("default")
+        capable = any(value is True for value in values)
+        enabled = self.allow_thinking and requested is True and advertised and capable
+        return ThinkingMode(enabled, capable, default if type(default) is bool else None)
+
+    async def _preflight(self, client: httpx.AsyncClient, model: str, prompt: Inference) -> bool:
         # Recheck every round. A local alias can change between two requests.
         query = {"model": model, "options": {"num_ctx": self.context}}
         async with client.stream("POST", "/api/show", json=query) as response:
@@ -235,7 +260,7 @@ class OllamaProvider:
         if (
             not isinstance(caps, list)
             or "completion" not in caps
-            or (tools and "tools" not in caps)
+            or (prompt.definitions and "tools" not in caps)
         ):
             raise ModelError("unsupported_model")
         if not isinstance(info, dict) or not info:
@@ -247,17 +272,10 @@ class OllamaProvider:
         ):
             if limit and self.context > limit:
                 raise ModelError("context_limit")
-        thinking = meta.get("thinking")
-        if thinking is not None and (
-            not isinstance(thinking, dict)
-            or not isinstance(thinking.get("values"), list)
-            or not any(value is False for value in thinking["values"])
-        ):
-            raise ModelError("unsupported_model")
+        mode = self.thinking_mode(meta, requested=prompt.think)
         if self.verify_metadata is not None:
-            self.verify_metadata(meta)
-
-        return bool(thinking and "thinking" in caps and any(v is True for v in thinking["values"]))
+            self.verify_metadata(meta, mode)
+        return mode.enabled
 
     async def _chat(
         self, prompt: Inference, budget: Budget
@@ -280,7 +298,6 @@ class OllamaProvider:
             "messages": [_message(message) for message in prompt.messages],
             "tools": prompt.definitions,
             "stream": True,
-            "think": False,
             "truncate": False,
             "shift": False,
             "options": options,
@@ -297,13 +314,15 @@ class OllamaProvider:
             follow_redirects=False,
             transport=self.transport,
         ) as client:
-            supported = await self._preflight(client, model, bool(prompt.definitions))
-            body["think"] = self.allow_thinking and supported and prompt.think
+            # False must be sent at the top level. Omitting it selects the model default.
+            body["think"] = await self._preflight(client, model, prompt)
             async with client.stream("POST", "/api/chat", json=body) as response:
                 async for frame in _frames(response):
                     if finish:
                         raise ModelError("provider_protocol")
                     content, proposals = _parts(frame, model)
+                    if self.deterministic and frame["message"].get("thinking"):
+                        raise ModelError("unexpected_thinking")
                     if frame["done"] and self.observe_usage is not None:
                         self.observe_usage(
                             {

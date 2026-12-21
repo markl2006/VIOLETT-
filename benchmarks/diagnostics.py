@@ -15,7 +15,7 @@ from typing import Any
 
 import httpx
 
-from violett.prime.ollama import OllamaProvider
+from violett.prime.ollama import OllamaProvider, ThinkingMode
 from violett.prime.routing import ModelError
 
 from . import lab_trace
@@ -208,7 +208,9 @@ async def _snapshot(
     }
 
 
-def model_details(info: Row, name: str, context: int, quantization: str) -> Row:
+def model_details(
+    info: Row, provider: OllamaProvider, quantization: str, *, mode: ThinkingMode | None = None
+) -> Row:
     """Extract the same declared identity from a cold probe or chat preflight."""
     if info["details"]["quantization_level"] != quantization:
         raise ModelError("quantization_mismatch")
@@ -223,17 +225,21 @@ def model_details(info: Row, name: str, context: int, quantization: str) -> Row:
     ):
         raise ModelError("unsupported_model")
     limit = info["model_info"].get(f"{architecture}.context_length")
-    if type(limit) is not int or limit < context:
+    if type(limit) is not int or limit < provider.context:
         raise ModelError("unsupported_context")
-    return {
-        "tag": name,
-        "context": context,
+    mode = mode or provider.thinking_mode(info)
+    details = {
+        "tag": provider.model.removesuffix(":local"),
+        "context": provider.context,
         "advertised_context": limit,
         "quantization": quantization,
-        "thinking": False,
+        "thinking": mode.enabled,
         "template_sha256": _fingerprint(info.get("template")),
         "parameters_sha256": _fingerprint(info.get("parameters")),
     }
+    if provider.deterministic:
+        details.update(thinking_capable=mode.capable, thinking_default=mode.default)
+    return details
 
 
 Probe = Callable[[], Awaitable[Row]]
@@ -293,7 +299,7 @@ async def monitor(
         info = await _metadata(
             client, "show", model=name + ":local", options={"num_ctx": provider.context}
         )
-        model = model_details(info, name, provider.context, quantization)
+        model = model_details(info, provider, quantization)
         checks["model"] = {**model, "digest": digest}
         lab_trace.emit("model_identity", **checks["model"])
         if not cold_start:

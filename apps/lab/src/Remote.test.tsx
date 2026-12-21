@@ -6,7 +6,7 @@ import { App } from './App'
 import { modeKey } from './Navigation'
 import { useAgent, type Health, type Run, type Observation } from './agent'
 import { Tests } from './Tests'
-import { TraceInspector } from './Trace'
+import { Timeline, TraceInspector } from './Trace'
 import { emptyMetadata, example, type Entry } from './library'
 import { summarize } from './Efficiency'
 import { percentile } from './report'
@@ -283,6 +283,16 @@ it.each([
 })
 
 const candidate = { candidate_model: 'violett-adapter-1', candidate_digest: '3'.repeat(64) }
+
+it('distinguishes the Ollama default from the requested mode in model identity', () => {
+  render(<Timeline events={[{
+    seq: 1, kind: 'model_identity', utc,
+    data: { thinking_capable: true, thinking_default: true, thinking: false },
+  }]} />)
+  expect(screen.getByText('Thinking supported').nextElementSibling?.textContent).toBe('Yes')
+  expect(screen.getByText('Thinking default').nextElementSibling?.textContent).toBe('Yes')
+  expect(screen.getByText('Thinking requested').nextElementSibling?.textContent).toBe('No')
+})
 
 it('opens the worker error after the last completed adapter task', () => {
   const failed: Run = {
