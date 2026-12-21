@@ -48,6 +48,7 @@ class Lab:
             return httpx.Response(200, json={"models": [state] if self.loaded else []})
         body = json.loads(request.content)
         if path == "/api/show":
+            assert body["model"] == self.model
             return httpx.Response(
                 200,
                 json={
@@ -159,7 +160,7 @@ class TestLocalModels(unittest.IsolatedAsyncioTestCase):
         sizes = [r["input_bounds"][0] for r in measured if r["case"] == "context"]
         self.assertGreater(sizes[1], sizes[0] + 7500)
         for chat in lab.chats:
-            self.assertEqual(chat["model"], lab.model + ":local")
+            self.assertEqual(chat["model"], lab.model)
             self.assertFalse(chat["think"])
             if "Which crew" in chat["messages"][-1]["content"]:
                 self.assertIn("Crew Coral", json.dumps(chat))

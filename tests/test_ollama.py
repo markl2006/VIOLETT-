@@ -129,7 +129,15 @@ class OllamaTests(unittest.IsolatedAsyncioTestCase):
                 OllamaProvider(origin, MODEL, token="fixture")
         with self.assertRaises(ValueError):
             OllamaProvider(GATEWAY, MODEL)
-        for model in ("", "name:cloud", "name:8b-cloud", "name:8b:CLOUD", "foo:cloud:local"):
+        for model in (
+            "",
+            "name:cloud",
+            "name:8b-cloud",
+            "name:8b:CLOUD",
+            "foo:cloud:local",
+            "name:8b-cloud:local",
+            "name:local:local",
+        ):
             with self.subTest(model=model), self.assertRaises(ValueError):
                 OllamaProvider(URL, model)
 
@@ -146,7 +154,7 @@ class OllamaTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("fixture-bearer", repr(self.provider))
         for req in self.requests:
             self.assertEqual(req.headers["Authorization"], "Bearer fixture-bearer")
-            self.assertEqual(json.loads(req.content)["model"], MODEL + ":local")
+            self.assertEqual(json.loads(req.content)["model"], MODEL)
         body = json.loads(chat.content)
         self.assertTrue(body["stream"])
         for key in ("think", "shift", "truncate"):
@@ -161,27 +169,50 @@ class OllamaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(messages[3]["tool_name"], "search")
         self.assertEqual(messages[3]["content"], "PRIVATE RESULT")
 
-    async def test_nonthinking_benchmark_overrides_model_default_in_chat_payload(self):
-        self.provider = replace(self.provider, deterministic=True)
+    async def test_benchmark_preserves_exact_tags_and_overrides_model_defaults(self):
         self.metadata["thinking"] = {"values": [False, True], "default": True}
-        # Even a caller requesting deep reasoning cannot override this provider policy.
+        for tag in ("qwen3.5:9b", "violett-adapter-1:latest"):
+            with self.subTest(tag=tag):
+                self.requests.clear()
+                self.provider = replace(self.provider, model=tag, deterministic=True)
+                self.prompt = replace(self.prompt, think=False)
+                items = await self.collect(frame("DBAC", model=tag, reason="stop"))
+                self.assertEqual(items, ["DBAC", Finish("stop")])
+                show, chat = self.requests
+                self.assertEqual((show.url.path, chat.url.path), ("/api/show", "/api/chat"))
+                self.assertEqual(json.loads(show.content)["model"], tag)
+                body = json.loads(chat.content)
+                self.assertEqual(body["model"], tag)
+                self.assertIs(body["think"], False)
+                self.assertEqual(
+                    body["options"],
+                    {
+                        "num_ctx": 8192,
+                        "num_predict": self.budget.output_tokens,
+                        "temperature": 0,
+                        "seed": 42,
+                        "top_p": 1,
+                        "top_k": 1,
+                    },
+                )
+
+    async def test_explicit_local_suffix_is_preserved_and_thinking_policy_wins(self):
+        tag = "qwen3.5:9b:local"
+        self.provider = replace(self.provider, model=tag, deterministic=True)
         self.prompt = replace(self.prompt, think=True)
-        self.assertEqual(await self.collect(frame("DBAC", reason="stop")), ["DBAC", Finish("stop")])
+        await self.collect(frame("ok", model=tag, reason="stop"))
         show, chat = self.requests
-        self.assertEqual((show.url.path, chat.url.path), ("/api/show", "/api/chat"))
-        body = json.loads(chat.content)
-        self.assertIs(body["think"], False)
-        self.assertEqual(
-            body["options"],
-            {
-                "num_ctx": 8192,
-                "num_predict": self.budget.output_tokens,
-                "temperature": 0,
-                "seed": 42,
-                "top_p": 1,
-                "top_k": 1,
-            },
-        )
+        self.assertEqual(json.loads(show.content)["model"], tag)
+        self.assertEqual(json.loads(chat.content)["model"], tag)
+        self.assertIs(json.loads(chat.content)["think"], False)
+
+    async def test_rejects_a_different_reported_tag(self):
+        for reported in (MODEL + ":local", "violett-adapter-1:latest"):
+            with (
+                self.subTest(reported=reported),
+                self.assertRaisesRegex(ModelError, "provider_protocol"),
+            ):
+                await self.collect(frame("wrong model", model=reported, reason="stop"))
 
     async def test_tool_calls_wait_for_stop_and_clean_eof(self):
         gate = asyncio.Event()

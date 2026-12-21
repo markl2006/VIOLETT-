@@ -229,7 +229,7 @@ def model_details(
         raise ModelError("unsupported_context")
     mode = mode or provider.thinking_mode(info)
     details = {
-        "tag": provider.model.removesuffix(":local"),
+        "tag": provider.model,
         "context": provider.context,
         "advertised_context": limit,
         "quantization": quantization,
@@ -263,7 +263,7 @@ async def monitor(
     if live is not True or injected and (provider.transport is None or sample is None):
         raise ModelError("explicit_live_or_complete_fixture_required")
     read_gpu = sample or _sample
-    name = provider.model.removesuffix(":local")
+    name = provider.model
     if provider.token or not provider.url.startswith("http:") or provider.allow_thinking:
         raise ModelError("require_token_free_loopback_without_thinking")
     if ":" not in name or provider.context not in (8192, 16384, 32768):
@@ -296,9 +296,7 @@ async def monitor(
             if exclusive:
                 lab_trace.run_failure(exc.code)
             raise
-        info = await _metadata(
-            client, "show", model=name + ":local", options={"num_ctx": provider.context}
-        )
+        info = await _metadata(client, "show", model=name, options={"num_ctx": provider.context})
         model = model_details(info, provider, quantization)
         checks["model"] = {**model, "digest": digest}
         lab_trace.emit("model_identity", **checks["model"])
