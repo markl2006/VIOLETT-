@@ -23,6 +23,46 @@ fn begin(root: &Path) -> Attempt {
 }
 
 #[test]
+fn checkout_only_marks_a_newer_descendant_as_requiring_a_rebuild() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path();
+    assert!(checkout(source, &"a".repeat(40)).is_none());
+    let git = |args: &[&str]| {
+        let output = Command::new("/usr/bin/git")
+            .current_dir(source)
+            .env_clear()
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .args([
+                "-c",
+                "user.name=Lab",
+                "-c",
+                "user.email=lab@example.invalid",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    git(&["init"]);
+    git(&["commit", "--allow-empty", "-m", "base"]);
+    let base = git(&["rev-parse", "HEAD"]);
+    git(&["update-ref", "refs/remotes/origin/main", &base]);
+    git(&["commit", "--allow-empty", "-m", "newer"]);
+    let head = git(&["rev-parse", "HEAD"]);
+    let stale = checkout(source, &base).unwrap();
+    assert_eq!(stale.head, head);
+    assert!(stale.newer);
+    let current = checkout(source, &head).unwrap();
+    assert!(!current.newer);
+    assert_eq!(current.main, Some(base.clone()));
+    assert_eq!(current.behind_main, Some(false));
+    git(&["checkout", "--detach", &base]);
+    assert!(!checkout(source, &head).unwrap().newer);
+}
+
+#[test]
 fn update_attests_both_approvals_across_restarts() {
     let dir = tempfile::tempdir().unwrap();
     let mut prior = health();

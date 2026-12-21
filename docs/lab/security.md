@@ -42,9 +42,11 @@ its backups as you would the original reports.
 
 ## Public GitHub metadata
 
-Opening either Development view makes no GitHub request. **Check for updates**
-reads only the current `main` SHA through the fixed `github_main` command.
-It accepts no arguments and cannot set a deployment target. In Advanced,
+Loading the Development card, requesting a refresh or finishing an update
+reads the current `main` SHA through the fixed `github_main` command. The
+read-only `development_checkout` command checks local Git history at the
+build's source directory when it still exists. Neither command accepts
+arguments or sets a deployment target. In Advanced,
 **Load from GitHub** and selecting a revision use the repository and revision
 commands. All three read the public GitHub REST API. The public client is
 separate from private pairing. It uses only GET with a fixed origin and repo,

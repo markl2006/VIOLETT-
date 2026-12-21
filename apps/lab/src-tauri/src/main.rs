@@ -163,6 +163,7 @@ fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             development::development_startup,
+            development::development_checkout,
             development::update_everything,
             group_run,
             import_report,

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { App } from './App'
+import { revisionState } from './DevelopmentActions'
 import { modeKey } from './Navigation'
 
 afterEach(() => {
@@ -14,6 +15,23 @@ afterEach(() => {
 
 const commit = 'a'.repeat(40)
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement
+
+it('compares complete revisions and treats missing evidence as unknown', () => {
+  const newer = 'a'.repeat(39) + 'b'
+  const previous = 'b'.repeat(40)
+  expect(revisionState(commit, commit, commit)).toBe('Up to date')
+  expect(revisionState(commit, previous, commit)).toBe('Windows behind main')
+  expect(revisionState(commit, newer, newer)).toBe('Mac app out of date — rebuild')
+  expect(revisionState(commit, previous, newer)).toBe('Both hosts behind origin/main')
+  expect(revisionState(commit, commit, newer)).toBe('Both hosts behind origin/main')
+  expect(revisionState(commit, undefined, newer)).toBe('Offline / unknown')
+  expect(revisionState(commit, commit, undefined)).toBe('Offline / unknown')
+  expect(revisionState('', commit, commit)).toBe('Offline / unknown')
+  const checkout = { head: newer, newer: true, main: commit, behind_main: false }
+  expect(revisionState(commit, commit, commit, checkout)).toBe('Mac app out of date — rebuild')
+  expect(revisionState(commit, commit, undefined, checkout)).toBe('Offline / unknown')
+  expect(revisionState(newer, commit, commit, { ...checkout, newer: false })).toBe('Offline / unknown')
+})
 
 it('keeps the native confirmation as the only source of the target and blocks duplicate actions', async () => {
   let cancel!: () => void
@@ -51,38 +69,110 @@ it('keeps the native confirmation as the only source of the target and blocks du
   expect(update.disabled).toBe(false)
 })
 
-it('checks main only on request and discards an old snapshot on error or update', async () => {
+it('refreshes on dashboard load, manual request and update, clearing stale evidence on failure', async () => {
   vi.stubGlobal('isTauri', true)
   const head = vi.fn().mockResolvedValueOnce(commit).mockResolvedValueOnce('c'.repeat(40))
-    .mockRejectedValueOnce('Offline').mockResolvedValueOnce(commit)
+    .mockRejectedValueOnce('Offline').mockResolvedValueOnce(commit).mockResolvedValueOnce(commit)
+  let windows = commit
   const commands = vi.fn(async (cmd) => {
     if (cmd === 'list_reports') return []
-    if (cmd === 'agent_health') return { commit, model: 'Qwen', contexts: [], suites: [], latest: null }
+    if (cmd === 'agent_health') return { commit: windows, model: 'Qwen', contexts: [], suites: [], latest: null }
     if (cmd === 'development_startup') return { commit, managed: true, outcome: null }
+    if (cmd === 'development_checkout') return null
     if (cmd === 'github_main') return head()
     if (cmd === 'update_everything') return { status: 'cancelled', message: 'Cancelled.' }
     throw Error(cmd)
   })
   mockIPC(commands)
   render(<App />)
-  await screen.findByText('Revisions match')
-  expect(head).not.toHaveBeenCalled()
-  fireEvent.click(button('Check for updates'))
-  await screen.findByText('Up to date')
+  const badge = await screen.findByText('Up to date')
+  expect(badge.classList.contains('good')).toBe(true)
+  expect(badge.nextElementSibling).toBe(button('Update Everything'))
+  expect(head).toHaveBeenCalledTimes(1)
+  expect(screen.getByText('Windows aaaaaaaa')).toBeTruthy()
+  fireEvent.click(screen.getByText('origin/main aaaaaaaa'))
+  expect(screen.getByText('Running Mac · ' + commit)).toBeTruthy()
+  expect(screen.getByText('Windows Agent · ' + commit)).toBeTruthy()
+  expect(screen.getByText('origin/main · ' + commit)).toBeTruthy()
+  expect(screen.getByText(/Last check ·/).getAttribute('datetime')).toMatch(/^\d{4}-/)
   fireEvent.click(button('Development'))
   expect(screen.getByText('GitHub main')).toBeTruthy()
   fireEvent.click(button('Check again'))
-  await screen.findByText('Update available')
+  expect((await screen.findByText('Both hosts behind origin/main')).classList.contains('warn')).toBe(true)
   expect(screen.getByText('c'.repeat(40))).toBeTruthy()
   fireEvent.click(button('Check again'))
-  await screen.findByText('GitHub unavailable')
-  expect(screen.queryByText('Update available')).toBeNull()
+  await screen.findByText('origin/main · unavailable')
+  expect(screen.getByText('Offline / unknown').classList.contains('muted')).toBe(true)
+  expect(screen.queryByText('c'.repeat(40))).toBeNull()
   fireEvent.click(button('Check again'))
   await screen.findByText('Up to date')
+  windows = 'b'.repeat(40)
   fireEvent.click(button('Update Everything'))
   await screen.findByText('CANCELLED')
-  expect(screen.queryByText('Up to date')).toBeNull()
-  expect(head).toHaveBeenCalledTimes(4)
+  await screen.findByText('Windows behind main')
+  expect(head).toHaveBeenCalledTimes(5)
+  expect(commands.mock.calls.filter(([name]) => name === 'development_startup')).toHaveLength(1)
+})
+
+it('distinguishes a newer local checkout from the Mac binary and refreshes when returning', async () => {
+  vi.stubGlobal('isTauri', true)
+  const checkout = vi.fn().mockResolvedValueOnce({
+    head: 'b'.repeat(40), newer: true, main: commit, behind_main: false,
+  }).mockResolvedValueOnce(null)
+  mockIPC(async (cmd) => {
+    if (cmd === 'list_reports') return []
+    if (cmd === 'agent_health') return { commit, model: 'Qwen', contexts: [], suites: [], latest: null }
+    if (cmd === 'development_startup') return { commit, managed: false, outcome: null }
+    if (cmd === 'development_checkout') return checkout()
+    if (cmd === 'github_main') return commit
+    throw Error(cmd)
+  })
+  render(<App />)
+  await screen.findByText('Mac app out of date — rebuild')
+  expect(screen.getByText('Mac aaaaaaaa')).toBeTruthy()
+  expect(screen.getByText('Mac checkout HEAD · ' + 'b'.repeat(40))).toBeTruthy()
+  fireEvent.click(button('Results'))
+  fireEvent.click(button('Dashboard'))
+  await screen.findByText('Up to date')
+  expect(checkout).toHaveBeenCalledTimes(2)
+})
+
+it('keeps the other revision readings available when native startup fails', async () => {
+  vi.stubGlobal('isTauri', true)
+  mockIPC(async (cmd) => {
+    if (cmd === 'list_reports') return []
+    if (cmd === 'agent_health') return { commit, model: 'Qwen', contexts: [], suites: [], latest: null }
+    if (cmd === 'github_main') return commit
+    throw Error(cmd)
+  })
+  render(<App />)
+  await screen.findByText('origin/main aaaaaaaa')
+  expect(screen.getByText('Windows aaaaaaaa')).toBeTruthy()
+  expect(screen.getByText('Mac · unverified')).toBeTruthy()
+  expect(screen.getByText('Offline / unknown')).toBeTruthy()
+})
+
+it('ignores a delayed check when the post-update snapshot has already arrived', async () => {
+  vi.stubGlobal('isTauri', true)
+  let finish!: (sha: string) => void
+  const delayed = new Promise<string>((resolve) => { finish = resolve })
+  const head = vi.fn().mockReturnValueOnce(delayed).mockResolvedValueOnce(commit)
+  mockIPC(async (cmd) => {
+    if (cmd === 'list_reports') return []
+    if (cmd === 'agent_health') return { commit, model: 'Qwen', contexts: [], suites: [], latest: null }
+    if (cmd === 'development_startup') return { commit, managed: true, outcome: null }
+    if (cmd === 'development_checkout') return null
+    if (cmd === 'github_main') return head()
+    if (cmd === 'update_everything') return { status: 'success', message: 'Verified.' }
+    throw Error(cmd)
+  })
+  render(<App />)
+  await waitFor(() => expect(head).toHaveBeenCalledTimes(1))
+  fireEvent.click(button('Update Everything'))
+  await screen.findByText('Up to date')
+  await act(async () => finish('b'.repeat(40)))
+  expect(head).toHaveBeenCalledTimes(2)
+  expect(screen.getByText('origin/main aaaaaaaa')).toBeTruthy()
 })
 
 it('surfaces the result of both native post-restart checks and a failed retry', async () => {
