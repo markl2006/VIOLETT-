@@ -43,6 +43,7 @@ def verify_checkout(config: Config) -> None:
     if not git or not Path(git).is_absolute() or Path(git).resolve().is_relative_to(ROOT):
         raise Fault("git_required")
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    env.pop("VIOLETT_DEBUG_RAW", None)
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0")
 
     def check(*args: str) -> bytes:
@@ -105,14 +106,19 @@ def execute(config: Config, settings: Settings, emit: Callable, stop: threading.
     verify_checkout(config)
     require(not stop.is_set(), "cancelled")
     require(shutil.disk_usage(ROOT).free >= 512 << 20, "storage_limit")
+    env = worker_environment()
+    debug_raw = settings.suite == "phase_1_adapter" and os.environ.get("VIOLETT_DEBUG_RAW") == "1"
+    if debug_raw:
+        env["VIOLETT_DEBUG_RAW"] = "1"
     with subprocess.Popen(
         [sys.executable, "-I", "-B", "-u", str(ROOT / "services/lab-agent/worker.py")],
         cwd=ROOT,
-        env=worker_environment(),
+        env=env,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        creationflags=subprocess.CREATE_NO_WINDOW,
+        # The worker needs the parent's console for stderr. Stdout stays framed.
+        stderr=None if debug_raw else subprocess.DEVNULL,
+        creationflags=0 if debug_raw else subprocess.CREATE_NO_WINDOW,
     ) as child:
         try:
             # Worker must join this job before importing or launching a benchmark.

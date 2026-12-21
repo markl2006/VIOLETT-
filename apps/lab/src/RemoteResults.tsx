@@ -9,6 +9,19 @@ import { number, object, taskKey, taskName, text } from './Trace'
 const PhaseFResults = lazy(async () => ({ default: (await import('./phaseF/Results')).PhaseFResults }))
 const ResearchResults = lazy(async () => ({ default: (await import('./ResearchResults')).ResearchResults }))
 
+function evaluation(d: Record<string, unknown>, adapter: boolean) {
+  if (adapter) {
+    if (d.status === 'succeeded' && d.error == null) return <td className="good">Pass</td>
+    if (d.status === 'failed' && d.error === 'incorrect_reasoning') return <td className="bad">Miss</td>
+    return <td className="muted">Unknown</td>
+  }
+  return (
+    <td className={d.correct === true ? 'good' : d.correct === false || d.error ? 'bad' : 'muted'}>
+      {d.correct === true ? 'Pass' : text(d.failure_source) || (d.correct === false ? 'Miss' : '—')}
+    </td>
+  )
+}
+
 export function RemoteDetails({ remote, close }: { remote: Remote; close: () => void }) {
   const { run, report } = remote
   return (
@@ -55,6 +68,7 @@ export function RemoteResults({
 }) {
   const { run, events, report } = remote
   const suite = run.settings.suite
+  const adapter = suite === 'phase_1_adapter'
   const phaseF = phaseFReport(remote)
   const study = researchReport(remote)
   const checks = object(report?.checks)
@@ -217,6 +231,7 @@ export function RemoteResults({
                     <th>
                       <button className="link" onClick={() => inspect(key)}>
                         {taskName(text(d.task))}{' '}
+                        {adapter && ' · ' + text(d.arm)}
                         {(suite === 'qualification' || standardized(suite)) &&
                           ' · ' + text(d.arm) + ' · ' + fmt(number(d.repeat))}{' '}
                         <ArrowRight size={12} />
@@ -227,15 +242,7 @@ export function RemoteResults({
                     <td>{duration(number(d.elapsed_ns))}</td>
                     <td>{fmt(number(d.total_tokens))}</td>
                     <td>{placement?.toUpperCase() || '—'}</td>
-                    <td
-                      className={
-                        d.correct === true ? 'good' : d.correct === false || d.error ? 'bad' : 'muted'
-                      }
-                    >
-                      {d.correct === true
-                        ? 'Pass'
-                        : text(d.failure_source) || (d.correct === false ? 'Miss' : '—')}
-                    </td>
+                    {evaluation(d, adapter)}
                   </tr>
                 )
               })}

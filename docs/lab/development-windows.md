@@ -69,6 +69,43 @@ digest. Reopen a known experiment in **History**. Run a fresh diagnostic
 after changing commits. Verify a completed qualification and both Phase D
 smoke presets before treating this workstation as ready.
 
+## Compare Phase 1 answers locally
+
+The manager uses a separate checkout. A fixture ID can stay the same across
+revisions even when the question and answer change. To compare a direct
+Ollama call with a Lab run, match the run's verified commit and read the
+fixture from the active checkout.
+
+```powershell
+$root = Join-Path $env:LOCALAPPDATA 'VIOLETT\LabDevelopment'
+$active = (Get-Content -Raw (Join-Path $root 'state.json') | ConvertFrom-Json).active
+$tree = Join-Path $root $active.directory
+git -C $tree rev-parse HEAD
+Get-Content -Raw (Join-Path $tree 'benchmarks\phase_1_adapter\fixtures_heldout\heldout-planning-1.json')
+```
+
+For one private debugging session, stop the idle manager and launch it in
+PowerShell with the following opt-in. An older installed manager needs
+[maintenance](#manager-maintenance) once to forward the flag. **Update
+Everything** updates the checkout only.
+
+```powershell
+$env:VIOLETT_DEBUG_RAW = '1'
+try {
+  py -3.11 -I -B "$env:LOCALAPPDATA\VIOLETT\LabDevelopment\manager.py" run
+} finally {
+  Remove-Item Env:VIOLETT_DEBUG_RAW -ErrorAction SilentlyContinue
+}
+```
+
+Run Phase 1 from the Mac. Each batch prints its active model tag and
+fixture directory on Windows. Each answer prints the arm, model, fixture
+ID, SHA-256 of the UTF-8 task text, visible output with whitespace escaped,
+and exact-match score before aggregation. Direct calls to `evaluate()`
+honor the same flag. Keep this stderr output private. Raw answers stay out
+of events and reports. Stop the idle manager and restart normally to turn
+debugging off.
+
 ## Manager maintenance
 
 **Update Everything** changes only the active development checkout. It

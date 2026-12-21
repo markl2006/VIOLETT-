@@ -234,6 +234,31 @@ class ManagerTests(unittest.TestCase):
         self.assertIn(("uv.exe", "--no-config", "sync", "--frozen"), [args[1:5] for args in calls])
         self.assertIn("ls-remote", calls[-1])
 
+    def test_raw_debug_is_local_to_the_running_agent(self):
+        for value, probe, enabled in (
+            (None, False, False),
+            ("true", False, False),
+            ("1", True, False),
+            ("1", False, True),
+        ):
+            env = {} if value is None else {"VIOLETT_DEBUG_RAW": value}
+            with (
+                self.subTest(value=value, probe=probe),
+                patch.dict(os.environ, env, clear=True),
+                patch.object(manager, "verify", return_value=self.root),
+                patch.object(manager, "tool", return_value=Path(sys.executable)),
+                patch.object(subprocess, "CREATE_NEW_PROCESS_GROUP", 512, create=True),
+                patch.object(subprocess, "Popen", side_effect=StopIteration) as launch,
+            ):
+                self.assertNotIn("VIOLETT_DEBUG_RAW", manager.environment())
+                with self.assertRaises(StopIteration):
+                    manager.Child(self.root, CURRENT, None, probe=probe)
+                options = launch.call_args.kwargs
+                self.assertEqual(options["env"].get("VIOLETT_DEBUG_RAW"), "1" if enabled else None)
+                self.assertEqual(options["stderr"], None if enabled else subprocess.DEVNULL)
+                self.assertEqual(options["stdout"], subprocess.PIPE)
+                self.assertEqual(options["creationflags"], subprocess.CREATE_NEW_PROCESS_GROUP)
+
     def test_success_switches_after_health_and_preserves_source(self):
         def launch(root, build, listener, deployment):
             self.assertEqual(self.state()["active"], CURRENT)
