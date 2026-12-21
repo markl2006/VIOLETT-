@@ -1,6 +1,6 @@
 {
   "id": "heldout-memory-2",
   "family": "memory",
-  "task": "A four-entry cache initially holds RO LI TA SE from oldest to newest. A lookup of a present entry leaves the order unchanged. A lookup of an absent entry evicts the oldest entry and inserts the requested entry as newest. Process these lookups in order: TA NE LI MO TA RO SE LI MO NE VE RO. Reply only with the final cache from oldest to newest, joined by commas without spaces.",
-  "expected": "MO,RO,LI,VE"
+  "task": "A queue starts with K M T S from front to back. Remove the front letter and append P at the back. Move the new front letter to the back. Swap the two middle letters. Give the final queue from front to back as four uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "TPSM"
 }

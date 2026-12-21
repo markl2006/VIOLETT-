@@ -7,7 +7,7 @@ import pytest
 
 from benchmarks import lab_trace
 from benchmarks.phase_1_adapter.evaluate import DEFAULT_FIXTURES_DIR, HELDOUT_FIXTURES_DIR, evaluate
-from violett.prime.gate import load_fixtures
+from violett.prime.gate import load_fixtures, score
 from violett.prime.ollama import OllamaProvider
 from violett.prime.routing import ModelError
 from violett.prime.types import Finish, Message
@@ -32,6 +32,21 @@ def test_fixture_schema(directory):
         assert all(isinstance(v, str) and v and v == v.strip() for v in raw.values())
         assert fixture.id == path.stem
         assert len(fixture.expected) <= 32 and not any(c.isspace() for c in fixture.expected)
+
+
+def test_heldout_exact_output_instruction():
+    instruction = (
+        "Reply with ONLY the exact answer ... no explanation, no quotes, "
+        "no punctuation unless part of answer."
+    )
+    fixtures = load_fixtures(HELDOUT_FIXTURES_DIR)
+    assert len(fixtures) == 10
+    for fixture in fixtures:
+        assert fixture.task.endswith(instruction), fixture.id
+        answer = fixture.expected
+        assert score(f" {answer}\n", answer) == 1.0
+        for extra in (f'"{answer}"', f"{answer}.", f"The answer is {answer}"):
+            assert score(extra, answer) == 0.0, fixture.id
 
 
 def test_heldout_is_separate_from_retention():

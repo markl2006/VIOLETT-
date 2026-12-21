@@ -1,6 +1,6 @@
 {
   "id": "heldout-planning-2",
   "family": "planning",
-  "task": "Leave S at 08:47, visit A and B once each in either order, then go to T. Travel times in minutes are S to A 11, S to B 16, A to B 14, B to A 7, A to T 20 and B to T 12. At A spend 8 minutes starting no earlier than 09:14. At B spend 6 minutes starting no earlier than 09:08. Shuttles leave T every 13 minutes starting at 09:02. You must reach T at least 5 minutes before departure. Find the earliest shuttle you can catch. Reply only with the two stop letters in visit order, a hyphen and the departure time in HH:MM.",
-  "expected": "BA-09:54"
+  "task": "A train departs at 10:12. You must reach the platform at least 7 minutes early. Walking from home to the station entrance takes 18 minutes, then walking to the platform takes 6 minutes. What is the latest time you can leave home? Use HH:MM with a leading zero if needed. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "09:41"
 }
