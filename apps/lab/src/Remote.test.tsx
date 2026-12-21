@@ -6,6 +6,7 @@ import { App } from './App'
 import { modeKey } from './Navigation'
 import { useAgent, type Health, type Run, type Observation } from './agent'
 import { Tests } from './Tests'
+import { TraceInspector } from './Trace'
 import { emptyMetadata, example, type Entry } from './library'
 import { summarize } from './Efficiency'
 import { percentile } from './report'
@@ -282,6 +283,25 @@ it.each([
 })
 
 const candidate = { candidate_model: 'violett-adapter-1', candidate_digest: '3'.repeat(64) }
+
+it('opens the worker error after the last completed adapter task', () => {
+  const failed: Run = {
+    ...run, settings: { ...settings, suite: 'phase_1_adapter', ...candidate },
+    status: 'failed', error: 'digest_mismatch',
+  }
+  const failure = {
+    exception_type: 'ModelError', reason: 'execution', error: 'digest_mismatch',
+    message: 'The worker could not complete the benchmark.', failure_source: 'runtime',
+  }
+  render(<TraceInspector run={failed} events={[
+    { seq: 1, utc, kind: 'task_completed', data: { ...coords, arm: 'baseline', total: 20 } },
+    { seq: 2, utc, kind: 'error', data: failure },
+    { seq: 3, utc, kind: 'run_completed', data: { status: 'failed' } },
+  ]} />)
+  for (const detail of ['ModelError', 'execution', 'digest_mismatch', failure.message]) {
+    expect(screen.getByText(detail)).toBeTruthy()
+  }
+})
 const paired: Health = {
   ...health,
   report_v: 1,

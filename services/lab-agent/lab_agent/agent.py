@@ -8,7 +8,6 @@ import threading
 import time
 from collections.abc import Callable
 from hashlib import sha256
-from itertools import cycle
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -38,6 +37,8 @@ from .contracts import (
     new_run,
     require,
     utc,
+    validate_worker_error,
+    worker_error,
 )
 from .supervisor import execute
 
@@ -383,9 +384,9 @@ class Agent:
         adapter = settings.suite == "phase_1_adapter"
         restricted = landscape or research or adapter or settings.configuration == "heldout"
         evidence = set()
-        adapter_identities: list[Row] = []
+        adapter_events: list[tuple[str, Row]] = []
         arm_events = ("model_identity", "environment_validated", "task_started", "task_completed")
-        next_arm_event = cycle(arm_events)
+        reported_error = None
         research_probes: dict[str, Row] = {}
         trials = []
         grades = []
@@ -396,21 +397,12 @@ class Agent:
             fields += ("first_token_ns", "first_visible_ns")
 
         def emit(kind: str, data: Row) -> None:
+            nonlocal reported_error
             require(kind in EVENT_KINDS and type(data) is dict, "invalid_event")
             check_artifact(data, restricted)
-            if adapter and settings.candidate_model and kind in arm_events:
-                # A fresh model and environment check must precede every paired call.
-                require(kind == next(next_arm_event), "invalid_trace")
-                if kind == "model_identity":
-                    adapter_identities.append(
-                        {key: val for key, val in data.items() if key != "advertised_context"}
-                    )
-                elif kind in ("task_started", "task_completed"):
-                    require(
-                        data.get("scored") is True
-                        and data.get("arm") == ("baseline", "candidate")[len(trials) % 2],
-                        "invalid_trace",
-                    )
+            if adapter and kind == "error" and "exception_type" in data:
+                validate_worker_error(data)
+                reported_error = data["error"]
             if research:
                 from .research import validate_event
 
@@ -444,7 +436,11 @@ class Agent:
                 )
             with self.lock, self.db:
                 self._append(self._run(name), kind, data)
-                if settings.suite == "qualification" or landscape or research or adapter:
+                if adapter:
+                    if kind in arm_events:
+                        # Keep the journal order, independent of the paired report layout.
+                        adapter_events.append((kind, json.loads(encode(data))))
+                elif settings.suite == "qualification" or landscape or research:
                     if kind == "task_completed" and data.get("scored") is True:
                         trials.append(tuple(data.get(k) for k in fields))
                     elif landscape and kind == "evaluation" and data.get("scored") is True:
@@ -459,12 +455,16 @@ class Agent:
 
         report = error = outcomes = None
         status: Status = "failed"
+        stage = "execution"
         try:
             if phase_f:
                 from .phase_f import Timeline
 
                 timeline = Timeline(settings, self.config)
             result = self.runner(self.config, settings, emit, self.stop)
+            if reported_error is not None:
+                raise Fault(reported_error)
+            stage = "validation"
             check_artifact(result, restricted, gate_report=adapter)
             payload = encode(result)
             require(len(payload.encode("utf-8")) <= REPORT_LIMIT, "report_limit")
@@ -493,10 +493,7 @@ class Agent:
                 elif adapter:
                     from .phase_1_adapter import validate as validate_adapter
 
-                    require(
-                        {"model_identity", "environment_validated"} <= evidence, "invalid_trace"
-                    )
-                    validate_adapter(result, settings, trials, self.config, adapter_identities)
+                    validate_adapter(result, settings, adapter_events, self.config)
                     good = True
                 else:
                     good = result["complete"] is True
@@ -541,10 +538,17 @@ class Agent:
                     if settings.suite == "qualification"
                     else "benchmark_failed"
                 )
-        except Fault as exc:
-            error = exc.code
-        except Exception:  # noqa: BLE001 - exception text can contain local paths or model output
-            error = "worker_failed"
+        except Exception as exc:  # noqa: BLE001 - never expose private exception text
+            error = exc.code if isinstance(exc, Fault) else "worker_failed"
+            if reported_error is not None:
+                error = reported_error
+            elif adapter and not self.stop.is_set():
+                details = worker_error(exc, stage)
+                error = details["error"]
+                try:
+                    emit("error", details)
+                except Fault:
+                    pass  # Preserve the terminal event even at the trace limit.
         with self.lock:
             if self.stop.is_set():
                 status, report, error = "cancelled", None, None

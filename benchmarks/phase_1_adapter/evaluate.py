@@ -1,10 +1,13 @@
 """Compare two local Ollama models on paired, exact-answer fixtures."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, aclosing, nullcontext
 from dataclasses import asdict
 from pathlib import Path
 from time import perf_counter_ns
+
+import httpx
 
 from violett.prime.gate import Fixture, gate, load_fixtures, score
 from violett.prime.ollama import OllamaProvider
@@ -12,6 +15,11 @@ from violett.prime.routing import Inference, ModelError
 from violett.prime.types import Budget, Finish, Intent, Message, Sensitivity, ToolCall
 
 from .. import lab_trace
+from ..diagnostics import _models
+from ..local_models import _metadata
+
+Verify = Callable[[], Awaitable[dict]]
+ArmContext = Callable[[OllamaProvider], AbstractAsyncContextManager[tuple[OllamaProvider, Verify]]]
 
 DEFAULT_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures"
 HELDOUT_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_heldout"
@@ -86,14 +94,38 @@ async def _call(
     return output, elapsed / 1_000_000
 
 
+async def unload() -> None:
+    """Wait for an empty local inventory. An unload acknowledgement alone is insufficient."""
+    try:
+        async with (
+            asyncio.timeout(15),
+            httpx.AsyncClient(base_url=_URL, trust_env=False, follow_redirects=False) as client,
+        ):
+            resident = _models(await _metadata(client, "ps"))
+            if not resident:
+                return
+            for row in resident:
+                reply = await _metadata(
+                    client, "generate", model=row["name"], keep_alive=0, stream=False
+                )
+                if reply.get("done") is not True:
+                    raise ModelError("unload_failed")
+            for _ in range(50):
+                if not _models(await _metadata(client, "ps")):
+                    return
+                await asyncio.sleep(0.1)
+    except (TimeoutError, httpx.TimeoutException):
+        raise ModelError("unload_failed") from None
+    raise ModelError("unload_failed")
+
+
 async def evaluate(
     config: dict,
     *,
-    verify: Callable[[], Awaitable[dict]] | None = None,
-    arm_context: Callable[[OllamaProvider], AbstractAsyncContextManager[OllamaProvider]]
-    | None = None,
+    verify: Verify | None = None,
+    arm_context: ArmContext | None = None,
 ) -> dict:
-    """Run both arms sequentially and score their saved answers with the Phase 0 gate."""
+    """Run two sequential batches and pair the answers by fixture for scoring."""
     directory = str(config.get("fixtures_dir", DEFAULT_FIXTURES_DIR))
     fixtures = load_fixtures(fixture_path(directory))
     if not fixtures or len({f.id for f in fixtures}) != len(fixtures):
@@ -103,32 +135,27 @@ async def evaluate(
         "baseline_model": config["baseline_model"],
         "candidate_model": config.get("candidate_model", config["baseline_model"]),
     }
-    baseline = OllamaProvider(_URL, models["baseline_model"])
-    candidate = OllamaProvider(_URL, models["candidate_model"])
     total = 2 * len(fixtures)
+    traces = [{"id": f.id, "family": f.family} for f in fixtures]
 
-    async def measure(provider: OllamaProvider, fixture: Fixture, arm: str) -> tuple[str, float]:
-        # The workstation can switch and verify the resident model outside the timed call.
-        context = arm_context(provider) if arm_context else nullcontext(provider)
-        async with context as active:
-            result = await _call(active, fixture, arm, total)
-            if verify is not None:
-                await verify()
-            return result
+    async def batch(arm: str) -> dict[str, str]:
+        provider = OllamaProvider(_URL, models[f"{arm}_model"], deterministic=True)
+        context = arm_context(provider) if arm_context else nullcontext((provider, None))
+        outputs = {}
+        async with context as (active, check):
+            for fixture, trace in zip(fixtures, traces, strict=True):
+                output, elapsed = await _call(active, fixture, arm, total)
+                if check is not None:
+                    await check()
+                if verify is not None:
+                    await verify()
+                outputs[fixture.id] = output
+                trace[f"{arm}_latency_ms"] = elapsed
+        return outputs
 
-    baseline_outputs, candidate_outputs = {}, {}
-    traces = []
-    for fixture in fixtures:
-        baseline_outputs[fixture.id], baseline_ms = await measure(baseline, fixture, "baseline")
-        candidate_outputs[fixture.id], candidate_ms = await measure(candidate, fixture, "candidate")
-        traces.append(
-            {
-                "id": fixture.id,
-                "family": fixture.family,
-                "baseline_latency_ms": baseline_ms,
-                "candidate_latency_ms": candidate_ms,
-            }
-        )
+    baseline_outputs = await batch("baseline")
+    await unload()
+    candidate_outputs = await batch("candidate")
 
     result = gate(fixtures, lambda f: baseline_outputs[f.id], lambda f: candidate_outputs[f.id])
     for trace, scores in zip(traces, result.per_fixture, strict=True):
@@ -137,6 +164,7 @@ async def evaluate(
 
     return {
         "suite": "phase_1_adapter",
+        "execution_order": "batched",
         "config": {**models, "fixtures_dir": directory},
         **models,
         "result": asdict(result),

@@ -159,8 +159,9 @@ approved Q4_K_M profile. No model is downloaded by this command.
 
 Restart the Agent or manager. In **Tests → Phase 1 adapter**, select the candidate
 and compare both displayed digests with the approvals. The default selection still
-runs A/A. Reserve Ollama exclusively for an A/B run because the Agent explicitly
-unloads resident models before switching arms. To remove candidate approval
+runs A/A. Update both hosts before running the new batched protocol.
+Reserve Ollama exclusively for either mode because the Agent explicitly
+unloads resident models before each batch and after the run. To remove candidate approval
 or roll back to a single-model Agent, repeat the baseline-only configuration
 while the Agent is stopped.
 

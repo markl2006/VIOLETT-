@@ -192,6 +192,7 @@ function EventBody({ event: { kind, data: d } }: { event: Observation }) {
       if (field[0] === 'Elapsed') field[0] = 'Adapter elapsed'
       if (field[0] === 'Generation time') field[0] = 'Provider duration'
     }
+  if (kind === 'error' && d.exception_type) values.push(...fields(d, ['exception_type', 'reason', 'message']))
   if (kind === 'model_identity') values.push(...fields(d, ['context']))
   if (Object.keys(gpu).length)
     values.push(...fields(gpu, ['name', 'driver', 'utilization_pct', 'total_mib', 'free_mib']))
@@ -327,7 +328,8 @@ export function TraceInspector({
   const groups = useMemo(() => grouped(events, phaseF), [events, phaseF])
   const [choice, choose] = useState(initial ?? '')
   const [filter, select] = useState('')
-  const latest = events.findLast((e) => text(e.data.task))
+  // A terminal worker error belongs to the run, even after a completed task.
+  const latest = events.findLast((e) => text(e.data.task) || (e.kind === 'error' && text(e.data.exception_type)))
   const recent = latest ? taskKey(latest.data) : 'run'
   const key = groups.has(choice) ? choice : recent
   const current = groups.get(key)

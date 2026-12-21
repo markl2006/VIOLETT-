@@ -87,9 +87,25 @@ For A/B the Mac sends the same authenticated run POST with the baseline
 The Agent verifies both names and pins against local approval. If a client
 selects an approved candidate by name alone, the Agent fills in its approved
 digest before journaling and starting the worker. A supplied digest must match.
-The worker unloads resident models between arms and checks identity and GPU
-placement for each call. Reports use `checks.model` for the baseline and
-`checks.candidate_model` for the distinct candidate.
+
+Both A/A and A/B run all baseline fixtures first, then all candidate fixtures.
+The worker empties Ollama's resident model list before each batch and on exit.
+Each unload has a 15-second deadline. Each batch starts with a cold model
+identity and environment check. The worker verifies digest and GPU placement
+after every call. Chat requests set `think=false`, temperature 0, seed 42,
+top-p 1 and top-k 1. The run's existing schedule seed stays 313.
+
+Reports marked `execution_order: "batched"` keep paired scores and latencies
+in fixture order. `checks.model` identifies the baseline and
+`checks.candidate_model` identifies a distinct candidate. The Agent and Mac
+check each identity against the corresponding tag, digest, template hash,
+quantization, configured and advertised context, and thinking policy.
+`parameters_sha256` records Ollama's runtime defaults for inspection only.
+The Mac also reads older reports with alternating task events.
+
+A terminal worker `error` event supplies an exception type, stage in
+`reason`, public error code and fixed message. Raw exception text, model
+output and prompts stay out of this event. A failed run has no scored report.
 
 ## Landscape extension 1
 

@@ -108,15 +108,10 @@ async def simulations() -> dict:
 def main() -> None:
     if sys.platform != "win32":
         raise SystemExit(1)
-    # If the agent dies or cancels before startup, there is no job to join.
-    job, approved, options = json.loads(sys.stdin.buffer.readline(4096))
     sys.path[:0] = [str(HERE), str(ROOT / "src"), str(ROOT)]
-    from lab_agent.contracts import Config, Settings, encode
+    from lab_agent.contracts import Config, Settings, encode, worker_error
     from lab_agent.windows import join_job
 
-    join_job(job)
-    config = Config(**approved)
-    settings = Settings.parse(options, config)
     stream = sys.stdout.buffer
 
     def send(frame: dict) -> None:
@@ -126,7 +121,20 @@ def main() -> None:
     def emit(kind: str, data: dict) -> None:
         send({"kind": kind, "data": data})
 
-    send({"report": dispatch(config, settings, emit)})
+    reason = "startup"
+    try:
+        job, approved, options = json.loads(sys.stdin.buffer.readline(4096))
+        join_job(job)
+        reason = "validation"
+        config = Config(**approved)
+        settings = Settings.parse(options, config)
+        reason = "execution"
+        report = dispatch(config, settings, emit)
+        reason = "result"
+        send({"report": report})
+    except Exception as exc:  # noqa: BLE001 - send only fixed public details before exiting.
+        emit("error", worker_error(exc, reason))
+        raise SystemExit(1) from None
 
 
 def dispatch(config, settings, emit) -> dict:

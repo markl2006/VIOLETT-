@@ -176,7 +176,12 @@ class OllamaProvider:
     token: str = field(default="", repr=False)
     context: int = 8192
     allow_thinking: bool = False
+    deterministic: bool = field(default=False, kw_only=True)
     transport: httpx.AsyncBaseTransport | None = field(default=None, kw_only=True, repr=False)
+    # Compare the existing /show response with a cold benchmark probe before decoding.
+    verify_metadata: Callable[[dict[str, Any]], None] | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
     # Numeric evidence only, before a length/byte-limit rejection can discard Finish.
     # An observer is local to an individual evaluation attempt.
     observe_usage: Callable[[dict[str, int]], None] | None = field(
@@ -191,6 +196,8 @@ class OllamaProvider:
     def __post_init__(self) -> None:
         if type(self.allow_thinking) is not bool:
             raise ValueError("Expected a boolean thinking policy")
+        if type(self.deterministic) is not bool or (self.deterministic and self.allow_thinking):
+            raise ValueError("Deterministic decoding requires thinking disabled")
         origin = _ORIGIN.fullmatch(self.url)
         if not origin or int(origin[1] or 1) > 65535:
             raise ValueError("Expected a loopback HTTP or authenticated tailnet HTTPS origin")
@@ -247,6 +254,8 @@ class OllamaProvider:
             or not any(value is False for value in thinking["values"])
         ):
             raise ModelError("unsupported_model")
+        if self.verify_metadata is not None:
+            self.verify_metadata(meta)
 
         return bool(thinking and "thinking" in caps and any(v is True for v in thinking["values"]))
 
@@ -262,6 +271,10 @@ class OllamaProvider:
         headers = {"Accept-Encoding": "identity"}
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
+        options = {"num_ctx": self.context, "num_predict": budget.output_tokens}
+        if self.deterministic:
+            # Override sampling defaults embedded in the installed Modelfile.
+            options.update(temperature=0, seed=42, top_p=1, top_k=1)
         body = {
             "model": model,
             "messages": [_message(message) for message in prompt.messages],
@@ -270,7 +283,7 @@ class OllamaProvider:
             "think": False,
             "truncate": False,
             "shift": False,
-            "options": {"num_ctx": self.context, "num_predict": budget.output_tokens},
+            "options": options,
         }
         finish = None
         calls: list[ToolCall] = []
@@ -292,12 +305,20 @@ class OllamaProvider:
                         raise ModelError("provider_protocol")
                     content, proposals = _parts(frame, model)
                     if frame["done"] and self.observe_usage is not None:
-                        self.observe_usage({
-                            key: frame[key]
-                            for key in ("prompt_eval_count", "eval_count", "total_duration",
-                                        "eval_duration", "prompt_eval_duration", "load_duration")
-                            if type(frame.get(key)) is int and 0 <= frame[key] < 2**53
-                        })
+                        self.observe_usage(
+                            {
+                                key: frame[key]
+                                for key in (
+                                    "prompt_eval_count",
+                                    "eval_count",
+                                    "total_duration",
+                                    "eval_duration",
+                                    "prompt_eval_duration",
+                                    "load_duration",
+                                )
+                                if type(frame.get(key)) is int and 0 <= frame[key] < 2**53
+                            }
+                        )
                     used += output_size(content)
                     for proposal in proposals:
                         if len(calls) >= budget.max_steps:

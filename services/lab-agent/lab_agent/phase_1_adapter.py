@@ -1,6 +1,5 @@
 """Run the paired adapter with locally approved, digest-pinned Ollama models."""
 
-import asyncio
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -8,14 +7,14 @@ from dataclasses import replace
 
 import httpx
 
-from benchmarks.diagnostics import _models, monitor
+from benchmarks.diagnostics import _models, model_details, monitor
 from benchmarks.local_models import _metadata
 from benchmarks.phase_1_adapter import evaluate as adapter
 from violett.prime.gate import load_fixtures
 from violett.prime.ollama import OllamaProvider
 from violett.prime.routing import ModelError
 
-from .contracts import CONTEXT, Config, Row, Settings, canonical_tag, require, utc
+from .contracts import CONTEXT, Config, Row, Settings, canonical_tag, hex_id, require, utc
 
 FIXTURE_DIRS = {
     "baseline": adapter.DEFAULT_FIXTURES_DIR,
@@ -47,24 +46,24 @@ def _config(
     }
 
 
-async def _unload(client: httpx.AsyncClient) -> None:
-    """Drain the local inventory and wait for Ollama to release the GPU."""
-    resident = _models(await _metadata(client, "ps"))
-    if not resident:
-        return
-    for row in resident:
-        reply = await _metadata(client, "generate", model=row["name"], keep_alive=0, stream=False)
-        if reply.get("done") is not True:
-            raise ModelError("unload_failed")
-    for _ in range(50):
-        if not _models(await _metadata(client, "ps")):
-            return
-        await asyncio.sleep(0.1)
-    raise ModelError("unload_failed")
+def _identity(model: Row) -> tuple:
+    """Ollama's parameters text can change between loads of an identical model."""
+    return tuple(
+        model[field]
+        for field in (
+            "digest",
+            "tag",
+            "template_sha256",
+            "quantization",
+            "context",
+            "advertised_context",
+            "thinking",
+        )
+    )
 
 
-async def _compare(provider: OllamaProvider, config: Row, approved: Config, checks: Row) -> Row:
-    """Verify both tags up front, then monitor each cold load and its matching inference."""
+async def _compare(provider: OllamaProvider, config: Row, pins: dict[str, str], checks: Row) -> Row:
+    """Probe each model cold once and verify placement and digest after every answer."""
     require(
         provider.url == "http://127.0.0.1:11434"
         and provider.context == CONTEXT
@@ -73,8 +72,6 @@ async def _compare(provider: OllamaProvider, config: Row, approved: Config, chec
         and provider.transport is None,
         "invalid_provider",
     )
-    candidate, digest = approved.resolve_candidate(config["candidate_model"])
-    pins = {approved.model: approved.digest, canonical_tag(candidate): digest}
     async with httpx.AsyncClient(
         base_url=provider.url, trust_env=False, follow_redirects=False
     ) as client:
@@ -83,23 +80,26 @@ async def _compare(provider: OllamaProvider, config: Row, approved: Config, chec
             if [row["digest"] for row in tags if row["name"] == tag] != [pin]:
                 raise ModelError("digest_mismatch")
 
-        @asynccontextmanager
-        async def arm_context(arm: OllamaProvider) -> AsyncIterator[OllamaProvider]:
-            tag = canonical_tag(arm.model)
-            active = replace(provider, model=tag)
-            observation = {}
-            async with monitor(
-                active,
-                pins[tag],
-                observation,
-                live=True,
-                quantization="Q4_K_M",
-                sample=None,
-                exclusive=True,
-            ) as verify:
-                require(observation["before"]["residency"] == "cold", "unload_failed")
-                if not checks:
-                    checks.update(observation)
+    @asynccontextmanager
+    async def arm_context(
+        arm: OllamaProvider,
+    ) -> AsyncIterator[tuple[OllamaProvider, adapter.Verify]]:
+        tag = canonical_tag(arm.model)
+        active = replace(arm, model=tag)
+        observation = {}
+        async with monitor(
+            active,
+            pins[tag],
+            observation,
+            live=True,
+            quantization="Q4_K_M",
+            sample=None,
+            exclusive=True,
+            cold_start=True,
+        ) as verify:
+            if not checks:
+                checks.update(observation)
+            else:
                 require(
                     observation["version"] == checks["version"]
                     and all(
@@ -108,20 +108,27 @@ async def _compare(provider: OllamaProvider, config: Row, approved: Config, chec
                     ),
                     "environment_changed",
                 )
-                key = "model" if tag == approved.model else "candidate_model"
-                require(
-                    checks.setdefault(key, observation["model"]) == observation["model"],
-                    "invalid_model",
-                )
-                try:
-                    yield active
-                    await verify()
-                finally:
-                    # Also release the last candidate so a subsequent A/A run starts clean.
-                    await _unload(client)
+                if tag == provider.model:
+                    require(
+                        _identity(checks["model"]) == _identity(observation["model"]),
+                        "invalid_model",
+                    )
+                else:
+                    checks["candidate_model"] = observation["model"]
 
-        await _unload(client)
+            def verify_metadata(info: Row) -> None:
+                current = model_details(info, tag, active.context, "Q4_K_M")
+                current["digest"] = pins[tag]
+                require(_identity(current) == _identity(observation["model"]), "invalid_model")
+
+            yield replace(active, verify_metadata=verify_metadata), verify
+
+    await adapter.unload()
+    try:
         return await adapter.evaluate(config, arm_context=arm_context)
+    finally:
+        # Release the final batch even when a scored call or verification failed.
+        await adapter.unload()
 
 
 async def run(
@@ -146,14 +153,12 @@ async def run(
     )
     checks = {}
     started = utc()
-    if config["candidate_model"] == provider.model:
-        async with monitor(
-            provider, digest, checks, live=True, quantization="Q4_K_M", sample=None, exclusive=True
-        ) as verify:
-            report = await adapter.evaluate(config, verify=verify)
-    else:
+    pins = {provider.model: digest}
+    if config["candidate_model"] != provider.model:
         require(approved is not None, "unapproved_candidate")
-        report = await _compare(provider, config, approved, checks)
+        name, pin = approved.resolve_candidate(config["candidate_model"], candidate_digest)
+        pins[canonical_tag(name)] = pin
+    report = await _compare(provider, config, pins, checks)
     return {
         **report,
         "scope": "live",
@@ -165,9 +170,9 @@ async def run(
 
 
 def validate(
-    report: Row, settings: Settings, trials: list[tuple], approved: Config, identities: list[Row]
+    report: Row, settings: Settings, events: list[tuple[str, Row]], approved: Config
 ) -> None:
-    """A completed measurement is valid even when the improvement gate is false."""
+    """Bind each batch to one cold identity and each paired trace to both scored tasks."""
     directory = FIXTURE_DIRS[settings.configuration]
     fixtures = load_fixtures(adapter.fixture_path(directory))
     config = _config(
@@ -181,6 +186,7 @@ def validate(
     require(
         report["suite"] == settings.suite
         and report["complete"] is True
+        and report.get("execution_order") == "batched"
         and report["config"] == config
         and report["baseline_model"] == settings.model
         and report["candidate_model"] == config["candidate_model"]
@@ -189,40 +195,62 @@ def validate(
         == len(fixtures)
         == len(report["traces"])
         == len(result["per_fixture"])
-        and len(trials) == 2 * len(fixtures) > 0,
+        and len(fixtures) > 0,
         "invalid_adapter_report",
     )
-    if settings.candidate_model:
-        candidate = report["checks"]["candidate_model"]
+    require(len(events) == 4 + 4 * len(fixtures), "invalid_trace")
+    observed = iter(events)
+    checks = report["checks"]
+    require(("candidate_model" in checks) == bool(settings.candidate_model), "invalid_model")
+    for arm in ("baseline", "candidate"):
+        key = "candidate_model" if arm == "candidate" and settings.candidate_model else "model"
+        model = checks[key]
+        kind, identity = next(observed)
         require(
-            candidate["tag"] == canonical_tag(settings.candidate_model)
-            and candidate["digest"] == approved.candidate_digest
-            and candidate["context"] == settings.context
-            and candidate["thinking"] is False
-            and candidate["quantization"] == "Q4_K_M"
-            and identities == [report["checks"]["model"], candidate] * len(fixtures),
+            kind == "model_identity"
+            and model["tag"] == canonical_tag(config[f"{arm}_model"])
+            and model["digest"]
+            == (approved.digest if key == "model" else approved.candidate_digest)
+            and model["context"] == settings.context
+            and model["thinking"] is False
+            and model["quantization"] == "Q4_K_M"
+            and type(model["advertised_context"]) is int
+            and model["advertised_context"] >= settings.context
+            and (model["template_sha256"] is None or hex_id(model["template_sha256"], 64))
+            and _identity(identity) == _identity(model),
             "invalid_model",
         )
-    else:
-        require("candidate_model" not in report["checks"], "invalid_model")
-    observed = iter(trials)
-    for fixture, trace, scores in zip(
-        fixtures, report["traces"], result["per_fixture"], strict=True
-    ):
+        kind, environment = next(observed)
         require(
-            trace["id"] == scores["id"] == fixture.id
-            and trace["family"] == scores["family"] == fixture.family,
-            "invalid_adapter_report",
+            kind == "environment_validated" and environment["before"]["residency"] == "cold",
+            "invalid_trace",
         )
-        for arm in ("baseline", "candidate"):
-            side, task, repeat, status, error, elapsed = next(observed)
-            correct = scores[arm] == 1.0
+        for fixture, trace, scores in zip(
+            fixtures, report["traces"], result["per_fixture"], strict=True
+        ):
             require(
-                (side, task, repeat) == (arm, fixture.id, 1)
-                and scores[arm] in (0.0, 1.0)
+                trace["id"] == scores["id"] == fixture.id
+                and trace["family"] == scores["family"] == fixture.family,
+                "invalid_adapter_report",
+            )
+            for expected in ("task_started", "task_completed"):
+                kind, task = next(observed)
+                require(
+                    kind == expected
+                    and task["scored"] is True
+                    and task["family"] == fixture.family
+                    and task["total"] == 2 * len(fixtures)
+                    and (kind != "task_started" or task["restricted"] is True)
+                    and (task["arm"], task["task"], task["repeat"]) == (arm, fixture.id, 1),
+                    "invalid_trace",
+                )
+            correct = scores[arm] == 1.0
+            elapsed = task["elapsed_ns"]
+            require(
+                scores[arm] in (0.0, 1.0)
                 and trace[f"{arm}_score"] == scores[arm]
-                and status == ("succeeded" if correct else "failed")
-                and error == (None if correct else "incorrect_reasoning")
+                and task["status"] == ("succeeded" if correct else "failed")
+                and task["error"] == (None if correct else "incorrect_reasoning")
                 and type(elapsed) is int
                 and elapsed >= 0
                 and trace[f"{arm}_latency_ms"] == elapsed / 1_000_000,

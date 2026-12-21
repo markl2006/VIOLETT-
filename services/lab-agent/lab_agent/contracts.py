@@ -65,6 +65,77 @@ def require(condition: bool, code: str = "invalid_request", status: int = 400) -
         raise Fault(code, status)
 
 
+def _vocabulary(words: str) -> frozenset[str]:
+    return frozenset(words.split())
+
+
+# Do not serialize exception text, even for validation failures. It can contain
+# paths, prompts, model output or arbitrary keys from a response.
+_WORKER_MESSAGES = {
+    "startup": "The worker could not start the job.",
+    "validation": "The worker could not validate the settings or measurements.",
+    "execution": "The worker could not complete the benchmark.",
+    "result": "The worker could not encode the report.",
+    "process": "The worker exited without a complete report.",
+}
+_WORKER_TYPES = _vocabulary(
+    """Exception Fault ModelError AssertionError AttributeError ChildProcessError
+    ConnectionError FileNotFoundError ImportError IndexError JSONDecodeError KeyError
+    MemoryError ModuleNotFoundError OSError OverflowError PermissionError RuntimeError
+    TimeoutError TypeError ValueError ConnectError ConnectTimeout ReadError ReadTimeout"""
+)
+_WORKER_CODES = _vocabulary(
+    """invalid_request invalid_commit invalid_model invalid_digest invalid_candidate_model
+    invalid_candidate_digest candidate_digest_mismatch unapproved_candidate invalid_provider
+    invalid_adapter_report invalid_trace invalid_runtime invalid_worker_frame time_limit
+    invalid_artifact invalid_event invalid_json restricted_artifact storage_limit report_limit
+    trace_limit windows_required git_required checkout_changed checkout_unavailable
+    unload_failed unload_timeout environment_changed gpu_changed gpu_unavailable
+    expected_one_rtx_5080 invalid_or_unavailable_vram invalid_gpu_utilization invalid_inventory
+    invalid_placement missing_or_ambiguous_tag digest_mismatch resident_digest_mismatch
+    competing_model_resident unconfirmed_model_residency loaded_context_mismatch cpu_offload
+    inconsistent_vram quantization_mismatch unsupported_model unsupported_context invalid_version
+    invalid_metadata metadata_unavailable remote_model provider_failed provider_timeout
+    provider_disconnected provider_protocol invalid_tool_call incomplete_response context_limit
+    output_limit step_limit missing_usage"""
+)
+_WORKER_HINTS = {
+    "digest_mismatch": "The installed model does not match the approved digest.",
+    "resident_digest_mismatch": "The loaded model does not match the approved digest.",
+    "invalid_model": "Model identity did not match the expected settings or trace.",
+    "unload_failed": "Ollama did not confirm that all models were unloaded.",
+    "competing_model_resident": "Ollama has another model loaded.",
+    "time_limit": "The worker exceeded the time limit for this suite.",
+}
+
+
+def worker_error(exc: Exception, reason: str) -> Row:
+    """Project an exception onto a closed set of public details for the run journal."""
+    kind = type(exc).__name__
+    code = vars(exc).get("code") if kind in ("Fault", "ModelError") else None
+    return _worker_details(kind, code, reason)
+
+
+def _worker_details(kind: object, code: object, reason: str) -> Row:
+    require(type(reason) is str and reason in _WORKER_MESSAGES, "invalid_worker_frame")
+    if type(code) is not str or code not in _WORKER_CODES:
+        code = f"worker_{reason}_error"
+    return {
+        "failure_source": "runtime",
+        "exception_type": kind if type(kind) is str and kind in _WORKER_TYPES else "Exception",
+        "error": code,
+        "reason": reason,
+        "message": _WORKER_HINTS.get(code, _WORKER_MESSAGES[reason]),
+    }
+
+
+def validate_worker_error(data: Row) -> None:
+    require(
+        data == _worker_details(data.get("exception_type"), data.get("error"), data.get("reason")),
+        "invalid_worker_frame",
+    )
+
+
 def utc() -> str:
     return datetime.now(UTC).isoformat()
 
