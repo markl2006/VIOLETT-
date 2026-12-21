@@ -629,7 +629,37 @@ impl Remote {
             }
     }
 
-    // The adapter emits one restricted task pair per arm, with no generation frames.
+    fn adapter_preflight(&self, identity: &Event, env: &Event, arm: &str, batched: bool) -> bool {
+        let key = if arm == "candidate" && self.run.settings.candidate_model.is_some() {
+            "candidate_model"
+        } else {
+            "model"
+        };
+        let model = &self.report["checks"][key];
+        let observed = &identity.data;
+        if identity.kind != "model_identity"
+            || env.kind != "environment_validated"
+            || ["tag", "digest", "context", "thinking", "quantization"]
+                .iter()
+                .any(|&field| observed[field] != model[field])
+        {
+            return false;
+        }
+        // Legacy reports omitted advertised_context. Ollama's parameters_sha256
+        // describes runtime defaults and can vary between loads of the same model.
+        !batched
+            || (env.data["before"]["residency"] == "cold"
+                && observed["advertised_context"] == model["advertised_context"]
+                && model["advertised_context"]
+                    .as_u64()
+                    .is_some_and(|limit| limit >= u64::from(self.run.settings.context))
+                && observed.get("template_sha256") == model.get("template_sha256")
+                && model.get("template_sha256").is_some_and(|hash| {
+                    hash.is_null() || hash.as_str().is_some_and(|s| hex_id(s, 64))
+                }))
+    }
+
+    // Reports pair scores by fixture. Journals record the actual execution order.
     fn adapter_evidence(&self) -> bool {
         let result = &self.report["result"];
         let (Some(traces), Some(pairs)) = (
@@ -642,70 +672,71 @@ impl Remote {
         {
             return false;
         }
+        let batched = match self.report.get("execution_order") {
+            None => false, // Archived workers alternated arms for each fixture.
+            Some(order) if order == "batched" => true,
+            _ => return false,
+        };
         let switching = self.run.settings.candidate_model.is_some();
         let mut tasks = self.events.iter().filter(|e| {
             matches!(e.kind.as_str(), "task_started" | "task_completed")
-                || (switching
+                || ((batched || switching)
                     && matches!(e.kind.as_str(), "model_identity" | "environment_validated"))
         });
-        for (trace, pair) in traces.iter().zip(pairs) {
+        let arms = [
+            ("baseline", "baseline_score", "baseline_latency_ms"),
+            ("candidate", "candidate_score", "candidate_latency_ms"),
+        ];
+        let n = traces.len();
+        for call in 0..2 * n {
+            let (fixture, side) = if batched {
+                (call % n, call / n)
+            } else {
+                (call / 2, call % 2)
+            };
+            let (trace, pair) = (&traces[fixture], &pairs[fixture]);
+            let (arm, score, latency) = arms[side];
             if trace["id"] != pair["id"]
                 || trace["family"] != pair["family"]
                 || !trace["family"].as_str().is_some_and(report::code)
             {
                 return false;
             }
-            for (arm, score, latency) in [
-                ("baseline", "baseline_score", "baseline_latency_ms"),
-                ("candidate", "candidate_score", "candidate_latency_ms"),
-            ] {
-                // A/B unloads and verifies the active model before each scored call.
-                if switching {
-                    let (Some(identity), Some(env)) = (tasks.next(), tasks.next()) else {
-                        return false;
-                    };
-                    let key = if arm == "baseline" {
-                        "model"
-                    } else {
-                        "candidate_model"
-                    };
-                    let model = &self.report["checks"][key];
-                    if identity.kind != "model_identity"
-                        || env.kind != "environment_validated"
-                        || ["tag", "digest", "context", "thinking", "quantization"]
-                            .iter()
-                            .any(|&field| identity.data[field] != model[field])
-                    {
-                        return false;
-                    }
-                }
-                let (Some(start), Some(end)) = (tasks.next(), tasks.next()) else {
+            let preflight = if batched { fixture == 0 } else { switching };
+            if preflight {
+                let (Some(identity), Some(env)) = (tasks.next(), tasks.next()) else {
                     return false;
                 };
-                let Some(ns) = end.data["elapsed_ns"].as_u64() else {
-                    return false;
-                };
-                let expected = match end.data["status"].as_str() {
-                    Some("succeeded") if end.data["error"].is_null() => 1.0,
-                    Some("failed") if end.data["error"] == "incorrect_reasoning" => 0.0,
-                    _ => return false,
-                };
-                if start.kind != "task_started"
-                    || start.data["restricted"] != true
-                    || end.kind != "task_completed"
-                    || [start, end].iter().any(|e| {
-                        e.data["task"] != trace["id"]
-                            || e.data["family"] != trace["family"]
-                            || e.data["arm"] != arm
-                            || e.data["scored"] != true
-                            || e.data["total"] != 2 * traces.len()
-                    })
-                    || trace[score] != pair[arm]
-                    || trace[score] != expected
-                    || trace[latency].as_f64() != Some(ns as f64 / 1_000_000.0)
-                {
+                if !self.adapter_preflight(identity, env, arm, batched) {
                     return false;
                 }
+            }
+            let (Some(start), Some(end)) = (tasks.next(), tasks.next()) else {
+                return false;
+            };
+            let Some(ns) = end.data["elapsed_ns"].as_u64() else {
+                return false;
+            };
+            let expected = match end.data["status"].as_str() {
+                Some("succeeded") if end.data["error"].is_null() => 1.0,
+                Some("failed") if end.data["error"] == "incorrect_reasoning" => 0.0,
+                _ => return false,
+            };
+            if start.kind != "task_started"
+                || start.data["restricted"] != true
+                || end.kind != "task_completed"
+                || [start, end].iter().any(|e| {
+                    e.data["task"] != trace["id"]
+                        || e.data["family"] != trace["family"]
+                        || e.data["arm"] != arm
+                        || e.data["scored"] != true
+                        || e.data["total"] != 2 * n
+                })
+                || trace[score] != pair[arm]
+                || trace[score] != expected
+                || trace[latency].as_f64() != Some(ns as f64 / 1_000_000.0)
+            {
+                return false;
             }
         }
         tasks.next().is_none()

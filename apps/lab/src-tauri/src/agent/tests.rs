@@ -86,6 +86,30 @@ fn adapter_candidate_must_match_the_negotiated_pair() {
 }
 
 #[test]
+fn adapter_worker_error_is_readable_without_a_report() {
+    let utc = "2026-01-02T01:02:03Z";
+    let commit = "c".repeat(40);
+    let mut remote: crate::protocol::Remote = serde_json::from_value(json!({
+        "v":1, "report":null,
+        "run":{"id":"a".repeat(32), "status":"failed", "settings":settings(Suite::Phase1Adapter),
+               "utc":utc, "commit":commit, "last_seq":3, "error":"digest_mismatch"},
+        "events":[
+            {"seq":1,"utc":utc,"kind":"run_started","data":{
+                "suite":"phase_1_adapter","commit":commit,"digest":"d".repeat(64)}},
+            {"seq":2,"utc":utc,"kind":"error","data":{
+                "error":"digest_mismatch","failure_source":"runtime","exception_type":"ModelError",
+                "reason":"execution","message":"The worker could not complete the benchmark."}},
+            {"seq":3,"utc":utc,"kind":"run_completed","data":{
+                "status":"failed","error":"digest_mismatch","execution_status":"failed"}}
+        ]
+    }))
+    .unwrap();
+    remote.validate().unwrap();
+    remote.events[1].data["prompt"] = json!("private");
+    assert!(remote.validate().is_err());
+}
+
+#[test]
 fn landscape_requires_negotiated_support_and_matching_diagnostic() {
     let mut message = json!({
         "v":1, "platform":"Windows", "python":"3.11", "commit":"c".repeat(40),
@@ -451,6 +475,74 @@ fn verify_landscape_history(db: &Archive, loaded: &Value, settings: &Settings) {
     assert!(bad.validate().is_err());
 }
 
+fn verify_adapter_batches(remote: &Value) {
+    use crate::protocol::Remote;
+    let decode = || serde_json::from_value::<Remote>(remote.clone()).unwrap();
+    let mut legacy = remote.clone();
+    let report = &mut legacy["report"];
+    assert_eq!(report["execution_order"], "batched");
+    let n = report["traces"].as_array().unwrap().len();
+    let distinct = report["baseline_model"] != report["candidate_model"];
+    report.as_object_mut().unwrap().remove("execution_order");
+    for key in ["model", "candidate_model"] {
+        if let Some(model) = report["checks"].get_mut(key).and_then(Value::as_object_mut) {
+            model.remove("advertised_context");
+        }
+    }
+
+    // Replay the same task pairs as an older archive. A/A had one preflight
+    // for the entire run, A/B one per call. Both alternated arms by fixture.
+    let events = remote["events"].as_array().unwrap();
+    assert_eq!(events.len(), 2 + 2 * (2 + 2 * n));
+    let mut alternating = vec![events[0].clone()];
+    for fixture in 0..n {
+        for (side, arm) in ["baseline", "candidate"].into_iter().enumerate() {
+            let first = 1 + side * (2 + 2 * n);
+            if distinct || (fixture == 0 && side == 0) {
+                alternating.extend_from_slice(&events[first..first + 2]);
+            }
+            let start = first + 2 + 2 * fixture;
+            assert_eq!(events[start]["data"]["arm"], arm);
+            assert_eq!(
+                events[start]["data"]["task"],
+                report["traces"][fixture]["id"]
+            );
+            alternating.extend_from_slice(&events[start..start + 2]);
+        }
+    }
+    alternating.push(events.last().unwrap().clone());
+    for (i, event) in alternating.iter_mut().enumerate() {
+        event["seq"] = json!(i + 1);
+    }
+    legacy["run"]["last_seq"] = json!(alternating.len());
+    legacy["events"] = json!(alternating);
+    let mut envelope: Remote = serde_json::from_value(legacy).unwrap();
+    envelope.validate().unwrap();
+    envelope.report["execution_order"] = json!("batched");
+    assert!(envelope.validate().is_err());
+
+    let mut unsupported = decode();
+    unsupported.report["execution_order"] = json!("unknown");
+    assert!(unsupported.validate().is_err());
+    for first in [1, 1 + 2 + 2 * n] {
+        let mut changed = decode();
+        changed.events[first].data["parameters_sha256"] = json!("f".repeat(64));
+        changed.validate().unwrap();
+        for (key, value) in [
+            ("template_sha256", json!("1".repeat(64))),
+            ("digest", json!("1".repeat(64))),
+            ("advertised_context", json!(65536)),
+            ("tag", json!("wrong:latest")),
+        ] {
+            let mut changed = decode();
+            changed.events[first].data[key] = value;
+            assert!(changed.validate().is_err(), "accepted changed {key}");
+        }
+        changed.events[first + 1].data["before"]["residency"] = json!("warm");
+        assert!(changed.validate().is_err());
+    }
+}
+
 fn verify_adapter_comparison(link: &Link, db: &mut Archive, pin: &Expected) {
     let health = link.health().unwrap();
     let mut s = settings(Suite::Phase1Adapter);
@@ -481,6 +573,7 @@ fn verify_adapter_comparison(link: &Link, db: &mut Archive, pin: &Expected) {
     }
     let loaded = serde_json::to_value(db.load(&archived.unwrap()).unwrap()).unwrap();
     let remote = &loaded["remote"];
+    verify_adapter_batches(remote);
     assert_eq!(remote["run"]["settings"], json!(s));
     let r = &remote["report"];
     assert_eq!(r["result"]["delta"], 1.0);
@@ -721,6 +814,7 @@ fn private_agent_contract() {
             );
         } else if suite == Suite::Phase1Adapter {
             let report = &loaded["remote"]["report"];
+            verify_adapter_batches(&loaded["remote"]);
             let fixtures_dir = match conf {
                 "baseline" => "benchmarks/phase_1_adapter/fixtures",
                 "heldout" => "benchmarks/phase_1_adapter/fixtures_heldout",

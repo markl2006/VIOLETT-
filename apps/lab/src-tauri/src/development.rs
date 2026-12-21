@@ -350,6 +350,78 @@ pub struct Startup {
     outcome: Option<Outcome>,
 }
 
+#[derive(Serialize)]
+pub struct Checkout {
+    head: String,
+    newer: bool,
+    main: Option<String>,
+    behind_main: Option<bool>,
+}
+
+// Informational only. A manual build can outlive the commit it was built from.
+// Managed builds use disposable checkouts, so there may be no local evidence.
+fn checkout(source: &Path, running: &str) -> Option<Checkout> {
+    if !hex_id(running, 40) || !source.join(".git").exists() {
+        return None;
+    }
+    let git = |args: &[&str]| {
+        Command::new("/usr/bin/git")
+            .current_dir(source)
+            .env_clear()
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_ALLOW_PROTOCOL", "")
+            .env("GIT_NO_LAZY_FETCH", "1")
+            .args([
+                "--no-optional-locks",
+                "--no-replace-objects",
+                "-c",
+                "core.fsmonitor=false",
+            ])
+            .args(args)
+            .output()
+            .ok()
+    };
+    let resolve = |name: &str| {
+        let output = git(&["rev-parse", "--verify", name])?;
+        let sha = String::from_utf8(output.stdout).ok()?.trim().to_owned();
+        (output.status.success() && hex_id(&sha, 40)).then_some(sha)
+    };
+    let behind = |sha: &str| {
+        if running == sha {
+            return Some(false);
+        }
+        match git(&["merge-base", "--is-ancestor", running, sha])?
+            .status
+            .code()
+        {
+            Some(0) => Some(true),
+            Some(1) => Some(false),
+            _ => None,
+        }
+    };
+    let head = resolve("HEAD")?;
+    let main = resolve("refs/remotes/origin/main");
+    Some(Checkout {
+        newer: behind(&head) == Some(true),
+        behind_main: main.as_deref().and_then(behind),
+        head,
+        main,
+    })
+}
+
+// The renderer cannot choose a path, ref or command, or replace LAB_COMMIT.
+#[tauri::command]
+pub async fn development_checkout() -> Option<Checkout> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3)?;
+        checkout(source, COMMIT)
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
 fn acknowledge(root: &Path, commit: &str, state: &State) -> Result<bool> {
     if state.phase != "restarting" || state.target != commit {
         return Ok(false);

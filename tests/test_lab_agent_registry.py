@@ -37,11 +37,26 @@ class PairedFixture(Fixture):
         self.resident = model
         self.operations = []
         self.answers = {}
+        self.probes = 0
         self.provider = replace(self.provider, model=model)
 
     def handle(self, request):
         path = request.url.path
+        if path == "/api/show":
+            self.probes += 1
+            info = super().handle(request).json()
+            # A real Ollama instance can reorder parameters without changing the digest.
+            info["parameters"] = f"volatile snapshot {self.probes}"
+            info["template"] = "stable template"
+            if (self.fault == "template" and len(self.chats) >= 10) or (
+                self.fault == "warm_template" and self.resident
+            ):
+                info["template"] = "changed template"
+            if self.fault == "context" and len(self.chats) >= 10:
+                info["model_info"]["qwen35.context_length"] = 16384
+            return httpx.Response(200, json=info)
         if path == "/api/tags":
+            self.calls.append(path)
             rows = [{"name": name, "digest": digest} for name, digest in self.tags.items()]
             return httpx.Response(200, json={"models": rows})
         if path == "/api/ps":
@@ -64,13 +79,13 @@ class PairedFixture(Fixture):
             self.operations.append(("unload", self.resident))
             if self.fault == "eviction":
                 return httpx.Response(500)
-            if self.fault != "stuck":
+            if self.fault != "stuck" and not (self.fault == "switch" and self.chats):
                 self.resident = None
             return httpx.Response(200, json={"done": True, "done_reason": "unload"})
         if path == "/api/chat":
             body = json.loads(request.content)
             tag = body["model"].removesuffix(":local")
-            assert tag in self.tags and self.resident is None
+            assert tag in self.tags and self.resident in (None, tag)
             assert body["think"] is False
             self.resident = tag
             self.operations.append(("chat", tag))
@@ -85,8 +100,8 @@ class PairedFixture(Fixture):
 
 
 class RegistryTests(unittest.TestCase):
-    def _paired_agent(self, fixture, *, tamper=None):
-        approved = replace(CONFIG, candidate_model=CANDIDATE, candidate_digest=CANDIDATE_DIGEST)
+    def _paired_agent(self, fixture, *, tamper=None, candidate=CANDIDATE):
+        approved = replace(CONFIG, candidate_model=candidate, candidate_digest=CANDIDATE_DIGEST)
         client = httpx.AsyncClient
 
         def offline(**kwargs):
@@ -121,18 +136,26 @@ class RegistryTests(unittest.TestCase):
         self.assertFalse(agent.worker.is_alive())
         return agent.result(launch["id"])
 
-    def test_approved_candidate_is_opt_in_and_same_model_uses_original_aa(self):
+    def test_approved_candidate_is_opt_in_and_aa_uses_two_cold_batches(self):
         for choice in ({}, {"candidate_model": CONFIG.model, "candidate_digest": CONFIG.digest}):
             with self.subTest(choice=choice):
-                fixture = Fixture()
+                fixture = PairedFixture(CONFIG.model, CONFIG.digest)
                 agent = self._paired_agent(fixture)
                 result = self._measure(agent, **choice)
                 self.assertEqual(result["run"]["status"], "succeeded")
                 self.assertEqual(result["run"]["settings"], request(suite=SUITE)["settings"])
                 self.assertEqual(result["report"]["result"]["delta"], 0.0)
                 self.assertFalse(result["report"]["result"]["passed"])
-                self.assertNotIn("/api/generate", fixture.calls)
-                self.assertEqual(fixture.calls.count("/api/tags"), 21)
+                self.assertEqual(
+                    fixture.operations,
+                    [("unload", CONFIG.model)]
+                    + ([("chat", CONFIG.model)] * 10 + [("unload", CONFIG.model)]) * 2,
+                )
+                events = agent.events(result["run"]["id"], 0)["events"]
+                first, second = [e["data"] for e in events if e["kind"] == "model_identity"]
+                self.assertNotEqual(first["parameters_sha256"], second["parameters_sha256"])
+                self.assertEqual(first["template_sha256"], second["template_sha256"])
+                self.assertEqual(first["advertised_context"], 32768)
 
     def test_distinct_arms_unload_and_verify_each_model(self):
         fixture = PairedFixture(CONFIG.model, CONFIG.digest)
@@ -153,20 +176,41 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(
             fixture.operations,
             [("unload", "previous:latest")]
-            + [
-                ("chat", CONFIG.model),
-                ("unload", CONFIG.model),
-                ("chat", CANDIDATE + ":latest"),
-                ("unload", CANDIDATE + ":latest"),
-            ]
-            * 10,
+            + [("chat", CONFIG.model)] * 10
+            + [("unload", CONFIG.model)]
+            + [("chat", CANDIDATE + ":latest")] * 10
+            + [("unload", CANDIDATE + ":latest")],
+        )
+        self.assertEqual(report["execution_order"], "batched")
+        prompts = list(fixture.answers)
+        self.assertEqual([body["messages"][-1]["content"] for body in fixture.chats], prompts * 2)
+        for body in fixture.chats:
+            self.assertIs(body["think"], False)
+            self.assertEqual(
+                body["options"],
+                {
+                    "num_ctx": 8192,
+                    "num_predict": 2048,
+                    "temperature": 0,
+                    "seed": 42,
+                    "top_p": 1,
+                    "top_k": 1,
+                },
+            )
+        fixtures = load_fixtures(adapter.HELDOUT_FIXTURES_DIR)
+        self.assertEqual([row["id"] for row in report["traces"]], [f.id for f in fixtures])
+        self.assertTrue(
+            all(
+                row["baseline_score"] == 0 and row["candidate_score"] == 1
+                for row in report["traces"]
+            )
         )
         self.assertIsNone(fixture.resident)
         events = agent.events(result["run"]["id"], 0)["events"]
         self.assertEqual(events[0]["data"]["candidate_digest"], CANDIDATE_DIGEST)
         self.assertEqual(
             [e["data"]["digest"] for e in events if e["kind"] == "model_identity"],
-            [CONFIG.digest, CANDIDATE_DIGEST] * 10,
+            [CONFIG.digest, CANDIDATE_DIGEST],
         )
         with self.assertRaisesRegex(Fault, "request_conflict"):
             agent.start(request(result["run"]["id"], suite=SUITE, configuration="heldout"))
@@ -183,8 +227,16 @@ class RegistryTests(unittest.TestCase):
                 self._measure(agent, candidate_model=model, candidate_digest=digest)
         self.assertEqual(fixture.operations, [])
 
+    def test_explicit_latest_tag_is_preserved_in_batched_report(self):
+        tagged = CANDIDATE + ":latest"
+        agent = self._paired_agent(PairedFixture(CONFIG.model, CONFIG.digest), candidate=tagged)
+        result = self._measure(agent, candidate_model=tagged, candidate_digest=CANDIDATE_DIGEST)
+        self.assertEqual(result["run"]["status"], "succeeded")
+        self.assertEqual(result["report"]["candidate_model"], tagged)
+        self.assertEqual(result["report"]["checks"]["candidate_model"]["tag"], tagged)
+
     def test_inventory_failures_do_not_produce_a_report(self):
-        for fault, calls in (("baseline", 0), ("candidate", 0), ("eviction", 0), ("changed", 2)):
+        for fault, calls in (("baseline", 0), ("candidate", 0), ("eviction", 0), ("changed", 11)):
             with self.subTest(fault=fault):
                 fixture = PairedFixture(CONFIG.model, CONFIG.digest)
                 if fault in ("baseline", "candidate"):
@@ -200,21 +252,77 @@ class RegistryTests(unittest.TestCase):
         fixture = PairedFixture(CONFIG.model, CONFIG.digest)
         fixture.fault = "stuck"
         agent = self._paired_agent(fixture)
-        with patch("lab_agent.phase_1_adapter.asyncio.sleep") as sleep:
+        with patch("benchmarks.phase_1_adapter.evaluate.asyncio.sleep") as sleep:
             result = self._measure(agent, candidate_model=CANDIDATE)
         sleep.assert_awaited()
         self.assertEqual(result["run"]["status"], "failed")
         self.assertIsNone(result["report"])
         self.assertEqual(fixture.operations, [("unload", CONFIG.model)])
 
-    def test_reject_mismatched_candidate_evidence(self):
+    def test_stuck_baseline_prevents_candidate_probe_and_decoding(self):
+        fixture = PairedFixture(CONFIG.model, CONFIG.digest)
+        fixture.fault = "switch"
+        agent = self._paired_agent(fixture)
+        with patch("benchmarks.phase_1_adapter.evaluate.asyncio.sleep"):
+            result = self._measure(agent, candidate_model=CANDIDATE)
+        self.assertEqual(result["run"]["error"], "unload_failed")
+        self.assertIsNone(result["report"])
+        self.assertEqual(len(fixture.chats), 10)
+        events = agent.events(result["run"]["id"], 0)["events"]
+        self.assertEqual(
+            [e["data"]["tag"] for e in events if e["kind"] == "model_identity"], [CONFIG.model]
+        )
+
+    def test_warm_template_change_stops_inference_before_next_chat(self):
+        fixture = PairedFixture(CONFIG.model, CONFIG.digest)
+        fixture.fault = "warm_template"
+        result = self._measure(self._paired_agent(fixture), candidate_model=CANDIDATE)
+        self.assertEqual(result["run"]["error"], "invalid_model")
+        self.assertIsNone(result["report"])
+        self.assertEqual(len(fixture.chats), 1)
+        self.assertIsNone(fixture.resident)
+
+    def test_reject_stable_identity_changes_between_aa_batches(self):
+        for fault in ("template", "context"):
+            with self.subTest(fault=fault):
+                fixture = PairedFixture(CONFIG.model, CONFIG.digest)
+                fixture.fault = fault
+                result = self._measure(self._paired_agent(fixture))
+                self.assertEqual(result["run"]["error"], "invalid_model")
+                self.assertIsNone(result["report"])
+                self.assertEqual(len(fixture.chats), 10)
+
+    def test_reject_mismatched_evidence_on_either_arm(self):
+        for key in ("model", "candidate_model"):
+            for field, value in (
+                ("digest", "0" * 64),
+                ("tag", "other:latest"),
+                ("template_sha256", "1" * 64),
+                ("advertised_context", 16384),
+            ):
+                with self.subTest(key=key, field=field):
+
+                    def tamper(report, key=key, field=field, value=value):
+                        report["checks"][key][field] = value
+
+                    agent = self._paired_agent(
+                        PairedFixture(CONFIG.model, CONFIG.digest), tamper=tamper
+                    )
+                    result = self._measure(agent, candidate_model=CANDIDATE)
+                    self.assertEqual(result["run"]["error"], "invalid_model")
+                    self.assertIsNone(result["report"])
+                    events = agent.events(result["run"]["id"], 0)["events"]
+                    self.assertEqual(events[-2]["kind"], "error")
+                    self.assertEqual(events[-2]["data"]["reason"], "validation")
+                    self.assertEqual(events[-2]["data"]["error"], "invalid_model")
+
+    def test_only_informational_parameters_may_drift_in_candidate_report(self):
         def tamper(report):
-            report["checks"]["candidate_model"]["digest"] = CONFIG.digest
+            report["checks"]["candidate_model"]["parameters_sha256"] = "2" * 64
 
         agent = self._paired_agent(PairedFixture(CONFIG.model, CONFIG.digest), tamper=tamper)
         result = self._measure(agent, candidate_model=CANDIDATE)
-        self.assertEqual(result["run"]["error"], "invalid_model")
-        self.assertIsNone(result["report"])
+        self.assertEqual(result["run"]["status"], "succeeded")
 
     def test_allowed_settings_and_fixed_inputs(self):
         self.assertIn(SUITE, SUITES)
@@ -267,7 +375,7 @@ class RegistryTests(unittest.TestCase):
                 self._verify_adapter_run(configuration, directory)
 
     def _verify_adapter_run(self, configuration, directory):
-        fixture = Fixture()
+        fixture = PairedFixture(CONFIG.model, CONFIG.digest)
         client = httpx.AsyncClient
 
         def offline(**kwargs):
@@ -319,4 +427,5 @@ class RegistryTests(unittest.TestCase):
         )
         self.assertFalse(result["report"]["result"]["passed"])
         self.assertEqual(len(fixture.chats), 20)
-        self.assertEqual(fixture.calls.count("/api/tags"), 21)
+        # Installed pins, two cold probes, then one check after every inference.
+        self.assertEqual(fixture.calls.count("/api/tags"), 23)

@@ -7,11 +7,16 @@ test configuration, active Windows job and deployment. **⌘/** lists shortcuts.
 
 ## Simple
 
-- **Dashboard** shows both running revisions. **Check for updates** reads
-  GitHub `main` once. The time is the last check. A different revision means
-  a different target is available, with no implication about ancestry or CI.
-  A missing host prevents confirmation that both are current. **Update Everything**
-  rechecks and asks for native confirmation. See [deployment recovery](architecture.md#deployment-recovery).
+- **Dashboard** shows the running Mac and Windows revisions alongside the
+  latest check of GitHub `main`. Expand the short revisions to see full SHAs
+  and the last check time. Lab checks on load and after updates. Use **Check
+  again** to refresh. A green badge requires all three revisions to match.
+  For a manual Mac build, Lab also checks whether its source checkout has
+  advanced since the app was built. Managed builds may have no local checkout.
+  The badge compares revisions against the deployment target. It cannot
+  establish branch ancestry from SHAs alone or confirm that CI passed.
+  **Update Everything** rechecks the target and asks for native confirmation.
+  See [deployment recovery](architecture.md#deployment-recovery).
 - **Windows workstation** uses the existing authenticated health responses.
   Observed time is receipt on the Mac. After 12 seconds without a fresh
   response, or on disconnect, Lab hides the readings. GPU and CPU usage

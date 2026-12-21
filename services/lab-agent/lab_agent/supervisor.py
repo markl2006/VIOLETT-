@@ -21,6 +21,8 @@ from .contracts import (
     decode,
     encode,
     require,
+    validate_worker_error,
+    worker_error,
 )
 from .windows import Job
 
@@ -142,18 +144,37 @@ def execute(config: Config, settings: Settings, emit: Callable, stop: threading.
             )
             child.stdin.close()
             report = None
+            failure = None
             while line := child.stdout.readline(REPORT_LIMIT + 1024):
-                require(line.endswith(b"\n") and report is None, "invalid_worker_frame")
+                require(
+                    line.endswith(b"\n") and report is None and failure is None,
+                    "invalid_worker_frame",
+                )
                 frame = decode(line)
                 if frame.keys() == {"report"} and type(frame["report"]) is dict:
                     report = frame["report"]
                 else:
                     require(
-                        frame.keys() == {"kind", "data"} and len(line) <= EVENT_LIMIT,
+                        frame.keys() == {"kind", "data"}
+                        and type(frame["data"]) is dict
+                        and len(line) <= EVENT_LIMIT,
                         "invalid_worker_frame",
                     )
-                    emit(frame["kind"], frame["data"])
+                    # A task-level error is recoverable. A worker exception is terminal.
+                    if frame["kind"] == "error" and "exception_type" in frame["data"]:
+                        validate_worker_error(frame["data"])
+                        failure = frame["data"]
+                    else:
+                        emit(frame["kind"], frame["data"])
             code = child.wait()
+            if settings.suite == "phase_1_adapter" and not stop.is_set():
+                if expired.is_set():
+                    failure = worker_error(Fault("time_limit"), "process")
+                elif failure is None and (code != 0 or report is None):
+                    failure = worker_error(ChildProcessError(), "process")
+                if failure is not None:
+                    emit("error", failure)
+                    raise Fault(failure["error"])
             require(not expired.is_set(), "time_limit")
             require(code == 0 and report is not None, "worker_failed")
         finally:

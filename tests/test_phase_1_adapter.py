@@ -2,6 +2,7 @@ import asyncio
 import json
 from collections import Counter
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -18,6 +19,13 @@ from violett.prime.routing import ModelError
 from violett.prime.types import Finish, Message
 
 FIXTURE_SETS = (DEFAULT_FIXTURES_DIR, HELDOUT_FIXTURES_DIR, TRAIN_FIXTURES_DIR)
+
+
+@pytest.fixture
+def unload(monkeypatch):
+    release = AsyncMock()
+    monkeypatch.setattr("benchmarks.phase_1_adapter.evaluate.unload", release)
+    return release
 
 
 @pytest.mark.parametrize("directory", FIXTURE_SETS)
@@ -69,7 +77,7 @@ def test_training_heldout_and_retention_are_disjoint():
             questions.add(question)
 
 
-def test_training_check_only_uses_training_examples(monkeypatch, tmp_path):
+def test_training_check_only_uses_training_examples(monkeypatch, tmp_path, unload):
     training = load_fixtures(TRAIN_FIXTURES_DIR)
     answers = {f.task: f.expected for f in training}
     monkeypatch.chdir(tmp_path)
@@ -91,7 +99,7 @@ def test_training_check_only_uses_training_examples(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("selection", [{}, {"candidate_model": "same"}])
-def test_same_model_aa(monkeypatch, selection):
+def test_same_model_aa(monkeypatch, selection, unload):
     fixtures = load_fixtures(DEFAULT_FIXTURES_DIR)
     calls = []
     events = []
@@ -108,7 +116,8 @@ def test_same_model_aa(monkeypatch, selection):
     with lab_trace.capture(lambda kind, data: events.append((kind, data))):
         report = asyncio.run(evaluate(config))
 
-    assert calls == [("same", f.task) for f in fixtures for _ in range(2)]
+    assert calls == [("same", f.task) for f in fixtures] * 2
+    unload.assert_awaited_once()
     assert report["suite"] == "phase_1_adapter"
     assert report["config"] == {
         **config,
@@ -125,9 +134,9 @@ def test_same_model_aa(monkeypatch, selection):
 
     assert [kind for kind, _ in events] == ["task_started", "task_completed"] * 20
     progress = iter(events)
-    for fixture, trace in zip(fixtures, report["traces"], strict=True):
-        assert (trace["id"], trace["family"]) == (fixture.id, fixture.family)
-        for arm in ("baseline", "candidate"):
+    for arm in ("baseline", "candidate"):
+        for fixture, trace in zip(fixtures, report["traces"], strict=True):
+            assert (trace["id"], trace["family"]) == (fixture.id, fixture.family)
             _, start = next(progress)
             _, end = next(progress)
             assert start["restricted"] is True
@@ -138,7 +147,9 @@ def test_same_model_aa(monkeypatch, selection):
             assert trace[f"{arm}_latency_ms"] == end["elapsed_ns"] / 1_000_000 >= 0
 
 
-def test_heldout_improvement_and_original_retention_are_scored_separately(monkeypatch, tmp_path):
+def test_heldout_improvement_and_original_retention_are_scored_separately(
+    monkeypatch, tmp_path, unload
+):
     original = {f.task: f.expected for f in load_fixtures(DEFAULT_FIXTURES_DIR)}
     heldout = {f.task: f.expected for f in load_fixtures(HELDOUT_FIXTURES_DIR)}
     monkeypatch.chdir(tmp_path)

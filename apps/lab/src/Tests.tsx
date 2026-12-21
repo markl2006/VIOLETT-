@@ -345,8 +345,8 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
     ? 'Review the current model approvals before starting.'
     : adapter
     ? (compare
-        ? 'A/B comparison · Windows runs the baseline and candidate in sequence on each of 10 fixtures. '
-        : 'A/A control · Windows runs the approved model twice on each of 10 fixtures. ') +
+        ? 'A/B comparison · All 10 fixtures on the baseline, then the candidate. '
+        : 'A/A control · Two batches of 10 fixtures on the same model. ') +
       (fixtureSet === 'train' ? 'This checks training examples only. Model weights stay unchanged. ' : '') +
       'Requires a passing diagnostic for the baseline and revision.'
     : research

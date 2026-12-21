@@ -35,11 +35,9 @@ def fixture(config, settings, emit, stop):
             "simulations": asyncio.run(worker.simulations()),
         }
     if settings.suite == "phase_1_adapter":
+        driver = PairedFixture(MODEL, DIGEST)
         if settings.candidate_model:
-            driver = PairedFixture(MODEL, DIGEST)
             driver.answers = {f.task: f.expected for f in load_fixtures(HELDOUT_FIXTURES_DIR)}
-        else:
-            driver = Fixture()
         client = httpx.AsyncClient
 
         def offline(**kwargs):

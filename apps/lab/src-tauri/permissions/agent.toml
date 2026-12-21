@@ -1,4 +1,4 @@
 [[permission]]
 identifier = "allow-agent"
 description = "Pair a private Windows agent and operate approved Lab runs."
-commands.allow = ["discover_agents", "pair_agent", "forget_agent", "agent_health", "start_run", "cancel_run", "sync_run", "development_startup", "update_everything"]
+commands.allow = ["discover_agents", "pair_agent", "forget_agent", "agent_health", "start_run", "cancel_run", "sync_run", "development_startup", "development_checkout", "update_everything"]

@@ -165,6 +165,7 @@ async def _snapshot(
     *,
     initial: bool = False,
     exclusive: bool = False,
+    require_tag: bool = False,
 ) -> Row:
     tags = [m for m in _models(await _metadata(client, "tags")) if m.get("name") == name]
     if len(tags) != 1:
@@ -184,6 +185,8 @@ async def _snapshot(
     if len(matches) != 1:
         raise ModelError("unconfirmed_model_residency")
     model = matches[0]
+    if require_tag and model["name"] != name:
+        raise ModelError("invalid_model")
     size, gpu, window = (model.get(k) for k in ("size", "size_vram", "context_length"))
     if (
         type(size) is not int
@@ -205,10 +208,8 @@ async def _snapshot(
     }
 
 
-async def _check_model(
-    client: httpx.AsyncClient, name: str, context: int, quantization: str
-) -> Row:
-    info = await _metadata(client, "show", model=name + ":local", options={"num_ctx": context})
+def model_details(info: Row, name: str, context: int, quantization: str) -> Row:
+    """Extract the same declared identity from a cold probe or chat preflight."""
     if info["details"]["quantization_level"] != quantization:
         raise ModelError("quantization_mismatch")
     caps = info.get("capabilities")
@@ -249,6 +250,7 @@ async def monitor(
     quantization: str,
     sample: GPUReader | None,
     exclusive: bool = False,
+    cold_start: bool = False,
 ) -> AsyncGenerator[Probe, None]:
     """Share fail-closed inventory and hardware checks with the paired benchmark."""
     injected = provider.transport is not None or sample is not None
@@ -281,15 +283,22 @@ async def monitor(
             checks["before"] = await _snapshot(
                 client, name, digest, provider.context, initial=True, exclusive=exclusive
             )
+            if cold_start and checks["before"]["residency"] != "cold":
+                raise ModelError("unload_failed")
         except ModelError as exc:
             # Before warmup there is no task trace to retain the refusal code.
             if exclusive:
                 lab_trace.run_failure(exc.code)
             raise
-        model = await _check_model(client, name, provider.context, quantization)
-        advertised = model.pop("advertised_context")
+        info = await _metadata(
+            client, "show", model=name + ":local", options={"num_ctx": provider.context}
+        )
+        model = model_details(info, name, provider.context, quantization)
         checks["model"] = {**model, "digest": digest}
-        lab_trace.emit("model_identity", advertised_context=advertised, **checks["model"])
+        lab_trace.emit("model_identity", **checks["model"])
+        if not cold_start:
+            # Other suites retain their original report schema.
+            del checks["model"]["advertised_context"]
         checks["gpu_before"] = _gpu(await read_gpu())
         _reconcile(checks["before"], checks["gpu_before"])
         lab_trace.emit(
@@ -301,7 +310,7 @@ async def monitor(
 
         async def verify() -> Row:
             placement = await _snapshot(
-                client, name, digest, provider.context, exclusive=exclusive
+                client, name, digest, provider.context, exclusive=exclusive, require_tag=cold_start
             )
             gpu = _gpu(await read_gpu())
             _reconcile(placement, gpu, checks["gpu_before"])

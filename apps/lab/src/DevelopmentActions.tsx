@@ -1,8 +1,9 @@
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
 import { ArrowUpRight, CheckCircle2, CircleAlert, GitBranch, RefreshCw, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Agent } from './agent'
 import { running } from './agent'
+import { Facts } from './shared'
 import { TestReport, ReportProgress, type useTestReport } from './TestReport'
 import './development-actions.css'
 
@@ -22,6 +23,19 @@ type Outcome = {
   windows?: string | null
 }
 type Startup = { managed: boolean; commit: string; outcome: Outcome | null }
+type Checkout = { head: string; newer: boolean; main: string | null; behind_main: boolean | null }
+type Snapshot = { sha?: string; checkout?: Checkout | null; checked: Date }
+
+export function revisionState(mac?: string, windows?: string, main?: string, checkout?: Checkout | null) {
+  if (!mac || !main) return 'Offline / unknown'
+  if (checkout?.newer) return 'Mac app out of date — rebuild'
+  if (!windows) return 'Offline / unknown'
+  if (mac === main) return windows === main ? 'Up to date' : 'Windows behind main'
+  // A manual build can be ahead of main or on another branch. A cached ref
+  // is evidence only if it matches the freshly read GitHub revision.
+  if (checkout?.main === main && checkout.behind_main === false) return 'Offline / unknown'
+  return windows === main ? 'Mac app out of date — rebuild' : 'Both hosts behind origin/main'
+}
 
 function failure(error: unknown): Outcome {
   return {
@@ -35,32 +49,30 @@ function failure(error: unknown): Outcome {
 
 // Keep progress outside the page so switching views cannot dispatch another update.
 export function useDevelopmentUpdate(ready: boolean) {
-  const [mac, setMac] = useState<Startup | null>(null)
+  // Undefined while startup is pending, null if the native check failed.
+  const [mac, setMac] = useState<Startup | null>()
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const [step, setStep] = useState('')
   const [check, setCheck] = useState(0)
   const locked = useRef(false)
-  const [main, setMain] = useState<{ sha: string; checked: Date }>()
+  const [main, setMain] = useState<Snapshot>()
   const [checking, setChecking] = useState(false)
-  const [unavailable, setUnavailable] = useState(false)
   const request = useRef(0)
 
   // Read-only snapshot. Only the native updater may select and verify a target.
-  async function checkMain() {
-    if (locked.current || checking) return
+  const checkMain = useCallback(async () => {
+    if (locked.current) return
     const token = ++request.current
     setChecking(true)
     setMain(undefined)
-    setUnavailable(false)
-    try {
-      const sha = await invoke<string>('github_main')
-      if (token === request.current) setMain({ sha, checked: new Date() })
-    } catch {
-      if (token === request.current) setUnavailable(true)
-    } finally {
-      if (token === request.current) setChecking(false)
-    }
-  }
+    const [sha, checkout] = await Promise.all([
+      invoke<string>('github_main').catch(() => undefined),
+      invoke<Checkout | null>('development_checkout').catch(() => null),
+    ])
+    if (token !== request.current) return
+    setMain({ sha, checkout, checked: new Date() })
+    setChecking(false)
+  }, [])
 
   useEffect(() => {
     if (!ready || !isTauri()) return
@@ -75,7 +87,10 @@ export function useDevelopmentUpdate(ready: boolean) {
         }
       })
       .catch((error) => {
-        if (!closed) setOutcome(failure(error))
+        if (!closed) {
+          setMac(null)
+          setOutcome(failure(error))
+        }
       })
       .finally(() => {
         if (!closed) {
@@ -88,11 +103,10 @@ export function useDevelopmentUpdate(ready: boolean) {
     }
   }, [ready, check])
 
-  async function update() {
+  async function update(refreshWindows: () => void) {
     if (locked.current) return
     ++request.current
     setChecking(false)
-    setUnavailable(false)
     setMain(undefined)
     locked.current = true
     setStep('Checking GitHub main…')
@@ -115,6 +129,8 @@ export function useDevelopmentUpdate(ready: boolean) {
     }
     locked.current = false
     setStep('')
+    refreshWindows()
+    void checkMain()
   }
 
   return {
@@ -124,7 +140,6 @@ export function useDevelopmentUpdate(ready: boolean) {
     update,
     main,
     checking,
-    unavailable,
     checkMain,
     recheck: () => setCheck((n) => n + 1),
     dismiss: () => setOutcome(null),
@@ -238,81 +253,67 @@ export function RepositoryDetails({
           Branches, PRs &amp; checks <ArrowUpRight size={14} />
         </button>
       </div>
-      <p>
-        Choose <b>Check for updates</b> to read GitHub main. Update Everything verifies the target again
-        before deployment.
-      </p>
-      <dl>
-        <dt>GitHub main</dt>
-        <dd>
-          <code>
-            {update.main?.sha ??
-              (update.checking ? 'Checking…' : update.unavailable ? 'Unavailable' : 'Unchecked')}
-          </code>
-        </dd>
-        <dt>Mac {update.mac && !update.mac.managed ? '· manual build' : ''}</dt>
-        <dd>
-          <code>{update.mac?.commit || 'Unavailable'}</code>
-        </dd>
-        <dt>Windows</dt>
-        <dd>
-          <code>{pc?.commit || 'Unavailable'}</code>
-        </dd>
-      </dl>
+      <p>Update Everything rechecks main before deployment.</p>
+      <Facts items={[
+        ['GitHub main', <code>{update.main?.sha ?? (update.checking ? 'Checking…' : update.main ? 'Unavailable' : 'Unchecked')}</code>],
+        [update.mac?.managed === false ? 'Mac · manual build' : 'Mac', <code>{update.mac?.commit || 'Unavailable'}</code>],
+        ['Windows', <code>{pc?.commit || 'Unavailable'}</code>],
+      ]} />
     </section>
   )
 }
 
-function Revisions({ pc, update, missing }: { pc: Agent['health']; update: Update; missing: string }) {
-  const { mac, main, checking, checkMain, unavailable, step } = update
-  const match = mac?.commit && pc?.commit ? mac.commit === pc.commit : null
-  const differs = main && ((mac?.commit && mac.commit !== main.sha) || (pc?.commit && pc.commit !== main.sha))
+function Revisions({
+  pc, update, missing, refreshWindows,
+}: {
+  pc: Agent['health']
+  update: Update
+  missing: string
+  refreshWindows: () => void
+}) {
+  const { mac, main, checking, checkMain, step } = update
+  useEffect(() => {
+    // Check on first startup and whenever the dashboard card mounts again.
+    if (mac !== undefined) void checkMain()
+  }, [mac, checkMain])
   return (
     <div className="dev-versions">
       <div>
         <h2>
           <GitBranch size={17} /> Development
         </h2>
-        {match === null ? (
-          <span className="chip muted">Sync unknown</span>
-        ) : match ? (
-          <span className="chip good">Revisions match</span>
-        ) : (
-          <span className="chip warn">Revisions differ</span>
-        )}
-      </div>
-      <small>
-        <span title={mac?.commit}>Mac {mac?.commit.slice(0, 8) || '· unverified'}</span>
-        <span title={pc?.commit}>Windows {pc?.commit.slice(0, 8) || '· ' + missing}</span>
-      </small>
-      {!step && (
-        <div className="main-status">
-          <small role="status">
-            {unavailable && 'GitHub unavailable'}
-            {main && (
-              <span title={'GitHub main · ' + main.sha + ' · ' + main.checked.toLocaleString()}>
-                <span className={differs ? 'warn' : undefined}>
-                  {differs ? 'Update available' : match ? 'Up to date' : 'Sync unverified'}
-                </span>
-                {' · '}
-                {main.checked.toLocaleTimeString([], {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  hourCycle: 'h23',
-                })}
-              </span>
-            )}
-          </small>
+        {!step && (
           <button
             className="link"
-            onClick={checkMain}
             disabled={checking}
-            title="Read the current revision of main from public GitHub"
+            onClick={() => {
+              refreshWindows()
+              void checkMain()
+            }}
+            title="Refresh the running revisions and GitHub main"
           >
-            {checking ? 'Checking GitHub…' : main || unavailable ? 'Check again' : 'Check for updates'}
+            {checking ? 'Checking…' : main ? 'Check again' : 'Check for updates'}
           </button>
+        )}
+      </div>
+      <details>
+        <summary title="Show full revisions and last check">
+          <span>Mac {mac?.commit.slice(0, 8) || '· unverified'}</span>
+          <span>Windows {pc?.commit.slice(0, 8) || '· ' + missing}</span>
+          <span>origin/main {main?.sha?.slice(0, 8) || (checking ? '…' : '—')}</span>
+        </summary>
+        <div className="dev-evidence">
+          <code>Running Mac · {mac?.commit || 'unverified'}</code>
+          {main?.checkout && <code>Mac checkout HEAD · {main.checkout.head}</code>}
+          <code>Windows Agent · {pc?.commit || missing}</code>
+          <code>origin/main · {main?.sha || (checking ? 'checking' : 'unavailable')}</code>
+          {main && (
+            <time dateTime={main.checked.toISOString()}>
+              Last check · {main.checked.toLocaleString()}
+            </time>
+          )}
         </div>
-      )}
+      </details>
     </div>
   )
 }
@@ -342,19 +343,33 @@ export function DevelopmentActions({
     running(health?.latest) ||
     running(agent.progress?.run) ||
     !!(health?.latest && !health.synced && !agent.progress?.archived && !agent.progress?.removed)
+  // Reuse the health poller. Never interrupt an active run or a pending sync.
+  const refreshWindows = () => {
+    if (!blocked) agent.reconnect()
+  }
+  const windows = agent.checked ? pc : null
+  const state = step || update.checking || !agent.checked
+    ? 'Checking…'
+    : revisionState(mac?.commit, windows?.commit, update.main?.sha, update.main?.checkout)
+  const tone = state === 'Up to date' ? 'good'
+    : state === 'Offline / unknown' || state === 'Checking…' ? 'muted' : 'warn'
   return (
     <section className="development-actions" aria-label="Development installations">
       <div className="panel dev-toolbar">
         <Revisions
-          pc={pc}
+          pc={windows}
           update={update}
-          missing={health ? 'stale' : agent.checked ? 'offline' : 'checking'}
+          missing={!agent.checked ? 'checking' : health ? 'stale' : 'offline'}
+          refreshWindows={refreshWindows}
         />
         <div className="actions">
+          <span className={'chip ' + tone} role="status">
+            <span className="dot" />{state}
+          </span>
           <button
             className="secondary"
             disabled={disabled || blocked || !!step}
-            onClick={update.update}
+            onClick={() => update.update(refreshWindows)}
             title={
               blocked
                 ? 'Finish syncing the current work first'
@@ -372,8 +387,8 @@ export function DevelopmentActions({
           </div>
         ) : (
           <DeploymentResult
-            mac={mac}
-            pc={pc}
+            mac={mac ?? null}
+            pc={windows}
             outcome={outcome}
             recheck={update.recheck}
             dismiss={update.dismiss}
