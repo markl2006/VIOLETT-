@@ -97,9 +97,10 @@ _WORKER_CODES = _vocabulary(
     inconsistent_vram quantization_mismatch unsupported_model unsupported_context invalid_version
     invalid_metadata metadata_unavailable remote_model provider_failed provider_timeout
     provider_disconnected provider_protocol invalid_tool_call incomplete_response context_limit
-    output_limit step_limit missing_usage"""
+    output_limit step_limit missing_usage unexpected_thinking"""
 )
 _WORKER_HINTS = {
+    "unexpected_thinking": "Ollama returned thinking output despite the explicit off request.",
     "digest_mismatch": "The installed model does not match the approved digest.",
     "resident_digest_mismatch": "The loaded model does not match the approved digest.",
     "invalid_model": "Model identity did not match the expected settings or trace.",

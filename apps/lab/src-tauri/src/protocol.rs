@@ -642,8 +642,18 @@ impl Remote {
             || ["tag", "digest", "context", "thinking", "quantization"]
                 .iter()
                 .any(|&field| observed[field] != model[field])
+            || ["thinking_capable", "thinking_default"]
+                .iter()
+                .any(|&field| observed.get(field) != model.get(field))
         {
             return false;
+        }
+        // Older reports predate the separate capability and model default.
+        match (model.get("thinking_capable"), model.get("thinking_default")) {
+            (None, None) => {}
+            (Some(capable), Some(default))
+                if capable.is_boolean() && (default.is_boolean() || default.is_null()) => {}
+            _ => return false,
         }
         // Legacy reports omitted advertised_context. Ollama's parameters_sha256
         // describes runtime defaults and can vary between loads of the same model.

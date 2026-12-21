@@ -58,6 +58,8 @@ const metricNames: Record<string, string> = {
   context_budget: 'Host context budget',
   context: 'Configured context',
   advertised_context: 'Advertised limit',
+  thinking_capable: 'Thinking supported',
+  thinking: 'Thinking requested',
   load_ns: 'Model load',
   prompt_eval_ns: 'Prompt processing',
   eval_ns: 'Decode',
@@ -193,7 +195,9 @@ function EventBody({ event: { kind, data: d } }: { event: Observation }) {
       if (field[0] === 'Generation time') field[0] = 'Provider duration'
     }
   if (kind === 'error' && d.exception_type) values.push(...fields(d, ['exception_type', 'reason', 'message']))
-  if (kind === 'model_identity') values.push(...fields(d, ['context']))
+  if (kind === 'model_identity') {
+    values.push(...fields(d, ['context', 'thinking_capable', 'thinking_default', 'thinking']))
+  }
   if (Object.keys(gpu).length)
     values.push(...fields(gpu, ['name', 'driver', 'utilization_pct', 'total_mib', 'free_mib']))
   if (Object.keys(system).length) values.push(...fields(system, ['total_bytes', 'available_bytes']))

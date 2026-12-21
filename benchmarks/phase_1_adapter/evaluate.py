@@ -38,7 +38,14 @@ def fixture_path(directory: str) -> Path:
 
 async def _answer(provider: OllamaProvider, text: str) -> str:
     prompt = Inference(
-        text, Intent.QUESTION, "", Sensitivity.P2, (), "", messages=(Message("user", text),)
+        text,
+        Intent.QUESTION,
+        "",
+        Sensitivity.P2,
+        (),
+        "",
+        messages=(Message("user", text),),
+        think=False,
     )
     parts = []
     finish = None
@@ -106,7 +113,7 @@ async def unload() -> None:
                 return
             for row in resident:
                 reply = await _metadata(
-                    client, "generate", model=row["name"], keep_alive=0, stream=False
+                    client, "generate", model=row["name"], keep_alive=0, stream=False, think=False
                 )
                 if reply.get("done") is not True:
                     raise ModelError("unload_failed")
@@ -139,7 +146,9 @@ async def evaluate(
     traces = [{"id": f.id, "family": f.family} for f in fixtures]
 
     async def batch(arm: str) -> dict[str, str]:
-        provider = OllamaProvider(_URL, models[f"{arm}_model"], deterministic=True)
+        provider = OllamaProvider(
+            _URL, models[f"{arm}_model"], allow_thinking=False, deterministic=True
+        )
         context = arm_context(provider) if arm_context else nullcontext((provider, None))
         outputs = {}
         async with context as (active, check):

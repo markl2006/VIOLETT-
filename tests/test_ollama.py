@@ -161,6 +161,28 @@ class OllamaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(messages[3]["tool_name"], "search")
         self.assertEqual(messages[3]["content"], "PRIVATE RESULT")
 
+    async def test_nonthinking_benchmark_overrides_model_default_in_chat_payload(self):
+        self.provider = replace(self.provider, deterministic=True)
+        self.metadata["thinking"] = {"values": [False, True], "default": True}
+        # Even a caller requesting deep reasoning cannot override this provider policy.
+        self.prompt = replace(self.prompt, think=True)
+        self.assertEqual(await self.collect(frame("DBAC", reason="stop")), ["DBAC", Finish("stop")])
+        show, chat = self.requests
+        self.assertEqual((show.url.path, chat.url.path), ("/api/show", "/api/chat"))
+        body = json.loads(chat.content)
+        self.assertIs(body["think"], False)
+        self.assertEqual(
+            body["options"],
+            {
+                "num_ctx": 8192,
+                "num_predict": self.budget.output_tokens,
+                "temperature": 0,
+                "seed": 42,
+                "top_p": 1,
+                "top_k": 1,
+            },
+        )
+
     async def test_tool_calls_wait_for_stop_and_clean_eof(self):
         gate = asyncio.Event()
         second = proposal(1, name="read", arguments={"page": 2})

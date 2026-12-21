@@ -11,7 +11,7 @@ from benchmarks.diagnostics import _models, model_details, monitor
 from benchmarks.local_models import _metadata
 from benchmarks.phase_1_adapter import evaluate as adapter
 from violett.prime.gate import load_fixtures
-from violett.prime.ollama import OllamaProvider
+from violett.prime.ollama import OllamaProvider, ThinkingMode
 from violett.prime.routing import ModelError
 
 from .contracts import CONTEXT, Config, Row, Settings, canonical_tag, hex_id, require, utc
@@ -58,6 +58,8 @@ def _identity(model: Row) -> tuple:
             "context",
             "advertised_context",
             "thinking",
+            "thinking_capable",
+            "thinking_default",
         )
     )
 
@@ -116,8 +118,8 @@ async def _compare(provider: OllamaProvider, config: Row, pins: dict[str, str], 
                 else:
                     checks["candidate_model"] = observation["model"]
 
-            def verify_metadata(info: Row) -> None:
-                current = model_details(info, tag, active.context, "Q4_K_M")
+            def verify_metadata(info: Row, mode: ThinkingMode) -> None:
+                current = model_details(info, active, "Q4_K_M", mode=mode)
                 current["digest"] = pins[tag]
                 require(_identity(current) == _identity(observation["model"]), "invalid_model")
 
@@ -213,6 +215,8 @@ def validate(
             == (approved.digest if key == "model" else approved.candidate_digest)
             and model["context"] == settings.context
             and model["thinking"] is False
+            and type(model["thinking_capable"]) is bool
+            and (model["thinking_default"] is None or type(model["thinking_default"]) is bool)
             and model["quantization"] == "Q4_K_M"
             and type(model["advertised_context"]) is int
             and model["advertised_context"] >= settings.context
