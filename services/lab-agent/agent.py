@@ -8,7 +8,7 @@ import socket
 import sqlite3
 import sys
 import threading
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -70,6 +70,8 @@ def main() -> None:
     configure.add_argument("--commit", required=True, help="Reviewed full Git SHA")
     configure.add_argument("--digest", required=True, help="Independently approved SHA-256")
     configure.add_argument("--model", choices=MODELS, default=MODELS[0])
+    configure.add_argument("--candidate-model", help="Optional local Phase 1 adapter model")
+    configure.add_argument("--candidate-digest", help="Independently approved candidate SHA-256")
     commands.add_parser("serve", allow_abbrev=False).add_argument("--pair", action="store_true")
     commands.add_parser("managed", allow_abbrev=False).add_argument("--probe", action="store_true")
     commands.add_parser("revoke")
@@ -124,10 +126,16 @@ def main() -> None:
 
         path = root / "approval.json"
         if args.action == "configure":
-            config = Config(args.commit, args.digest, args.model)
+            config = Config(
+                args.commit,
+                args.digest,
+                args.model,
+                candidate_model=args.candidate_model,
+                candidate_digest=args.candidate_digest,
+            )
             verify_checkout(config)
             staged = root / "approval.tmp"
-            staged.write_text(encode(asdict(config)), encoding="utf-8")
+            staged.write_text(encode(config.to_wire()), encoding="utf-8")
             staged.replace(path)
             print("Saved reviewed checkout and model approval.")
             return

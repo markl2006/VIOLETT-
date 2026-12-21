@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { modeKey } from './Navigation'
-import { type Health, type Run, type Observation } from './agent'
+import { useAgent, type Health, type Run, type Observation } from './agent'
+import { Tests } from './Tests'
 import { emptyMetadata, example, type Entry } from './library'
 import { summarize } from './Efficiency'
 import { percentile } from './report'
@@ -258,9 +259,13 @@ it.each([
   expect(screen.getByLabelText<HTMLSelectElement>('Fixture set').value).toBe('baseline')
   if (configuration !== 'baseline') change('Fixture set', configuration)
   expect(!!screen.queryByText(/Model weights stay unchanged/)).toBe(configuration === 'train')
+  const candidate = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Candidate model' })
+  expect(candidate.name).toBe('candidate_model')
+  expect([...candidate.options].map((option) => option.value)).toEqual([health.model])
+  expect(screen.getByText(/A\/A control/)).toBeTruthy()
+  expect(screen.getAllByText(health.digest)).toHaveLength(2)
   for (const [label, name, value] of [
     ['Baseline model', 'baseline_model', 'qwen3.5:9b'],
-    ['Candidate model', 'candidate_model', 'qwen3.5:9b'],
     ['Fixtures directory', 'fixtures_dir', directory],
   ]) {
     const field = screen.getByLabelText<HTMLInputElement>(label)
@@ -274,6 +279,93 @@ it.each([
   expect(invoke.mock.calls.filter(([cmd]) => cmd === 'start_run')).toEqual([
     ['start_run', { settings: adapter }],
   ])
+})
+
+const candidate = { candidate_model: 'violett-adapter-1', candidate_digest: '3'.repeat(64) }
+const paired: Health = {
+  ...health,
+  report_v: 1,
+  ...candidate,
+  suites: [...health.suites, 'phase_1_adapter'],
+}
+
+it('offers a distinct approved candidate, shows both digests and pins the submission', async () => {
+  const adapter = { ...settings, suite: 'phase_1_adapter', configuration: 'heldout', ...candidate }
+  const active = { ...run, settings: adapter }
+  invoke.mockImplementation(async (cmd) => {
+    if (cmd === 'agent_health') return paired
+    if (cmd === 'start_run') return active
+    if (cmd === 'sync_run') return { run: active, events: [], archived: null }
+    return []
+  })
+  render(<App />)
+  await screen.findByText('Connected')
+  click('Tests')
+  change('Test suite', adapter.suite)
+  const field = screen.getByLabelText<HTMLSelectElement>('Candidate model')
+  expect(field.value).toBe(health.model)
+  expect([...field.options].map((option) => option.value)).toEqual([health.model, candidate.candidate_model])
+  expect(screen.getAllByText(health.digest)).toHaveLength(2)
+  change('Candidate model', candidate.candidate_model)
+  change('Fixture set', 'heldout')
+  expect(screen.getByText(/A\/B comparison/)).toBeTruthy()
+  expect(screen.getByText('Baseline digest')).toBeTruthy()
+  expect(screen.getByText('Candidate digest')).toBeTruthy()
+  expect(screen.getByText(health.digest)).toBeTruthy()
+  expect(screen.getByText(candidate.candidate_digest)).toBeTruthy()
+  click('Run Phase 1 adapter')
+  await screen.findByText('Cancel')
+  expect(invoke).toHaveBeenCalledWith('start_run', {
+    settings: adapter,
+    expected: { commit: health.commit, digest: health.digest },
+  })
+})
+
+it('requires a fresh selection when the candidate approval changes', () => {
+  const { result } = renderHook(() => useAgent(false, async () => {}))
+  const start = vi.fn()
+  const view = (h: Health) => (
+    <Tests
+      agent={{ ...result.current, health: h, checked: true, start }}
+      monitor={vi.fn()}
+      open={vi.fn()}
+    />
+  )
+  const { rerender } = render(view(paired))
+  change('Test suite', 'phase_1_adapter')
+  change('Candidate model', candidate.candidate_model)
+  const launch = screen.getByRole<HTMLButtonElement>('button', { name: 'Run Phase 1 adapter' })
+  rerender(view({ ...paired, candidate_digest: '4'.repeat(64) }))
+  expect(screen.getByRole('alert').textContent).toContain('Approval changed')
+  expect(launch.disabled).toBe(true)
+  change('Candidate model', candidate.candidate_model)
+  expect(launch.disabled).toBe(false)
+  expect(screen.getByText('4'.repeat(64))).toBeTruthy()
+  rerender(view({ ...paired, candidate_digest: undefined }))
+  expect(screen.queryByRole('option', { name: candidate.candidate_model })).toBeNull()
+  expect(launch.disabled).toBe(true)
+  change('Candidate model', health.model)
+  expect(launch.disabled).toBe(false)
+  expect(screen.getByText(/A\/A control/)).toBeTruthy()
+  expect(start).not.toHaveBeenCalled()
+})
+
+it('refuses an adapter receipt with a different candidate digest', async () => {
+  invoke.mockImplementation(async (cmd, args) => {
+    if (cmd === 'agent_health') return paired
+    if (cmd === 'start_run') {
+      return { ...run, settings: { ...args.settings, candidate_digest: '4'.repeat(64) } }
+    }
+    return []
+  })
+  render(<App />)
+  await screen.findByText('Connected')
+  click('Tests')
+  change('Test suite', 'phase_1_adapter')
+  change('Candidate model', candidate.candidate_model)
+  click('Run Phase 1 adapter')
+  await screen.findByText(/receipt does not match the approved settings/)
+  expect(invoke.mock.calls.some(([cmd]) => cmd === 'sync_run')).toBe(false)
 })
 
 it('validates qualification settings and cancels only the running ID', async () => {

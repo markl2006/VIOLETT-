@@ -7,7 +7,6 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import asdict
 from pathlib import Path
 
 from .contracts import (
@@ -139,7 +138,7 @@ def execute(config: Config, settings: Settings, emit: Callable, stop: threading.
             guard.start()
             assert child.stdin is not None and child.stdout is not None
             child.stdin.write(
-                (encode([job.name, asdict(config), asdict(settings)]) + "\n").encode()
+                (encode([job.name, config.to_wire(), settings.to_wire()]) + "\n").encode()
             )
             child.stdin.close()
             report = None

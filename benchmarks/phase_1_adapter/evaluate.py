@@ -1,7 +1,7 @@
 """Compare two local Ollama models on paired, exact-answer fixtures."""
 
 from collections.abc import Awaitable, Callable
-from contextlib import aclosing
+from contextlib import AbstractAsyncContextManager, aclosing, nullcontext
 from dataclasses import asdict
 from pathlib import Path
 from time import perf_counter_ns
@@ -86,7 +86,13 @@ async def _call(
     return output, elapsed / 1_000_000
 
 
-async def evaluate(config: dict, *, verify: Callable[[], Awaitable[dict]] | None = None) -> dict:
+async def evaluate(
+    config: dict,
+    *,
+    verify: Callable[[], Awaitable[dict]] | None = None,
+    arm_context: Callable[[OllamaProvider], AbstractAsyncContextManager[OllamaProvider]]
+    | None = None,
+) -> dict:
     """Run both arms sequentially and score their saved answers with the Phase 0 gate."""
     directory = str(config.get("fixtures_dir", DEFAULT_FIXTURES_DIR))
     fixtures = load_fixtures(fixture_path(directory))
@@ -95,24 +101,26 @@ async def evaluate(config: dict, *, verify: Callable[[], Awaitable[dict]] | None
 
     models = {
         "baseline_model": config["baseline_model"],
-        "candidate_model": config["candidate_model"],
+        "candidate_model": config.get("candidate_model", config["baseline_model"]),
     }
     baseline = OllamaProvider(_URL, models["baseline_model"])
     candidate = OllamaProvider(_URL, models["candidate_model"])
     total = 2 * len(fixtures)
+
+    async def measure(provider: OllamaProvider, fixture: Fixture, arm: str) -> tuple[str, float]:
+        # The workstation can switch and verify the resident model outside the timed call.
+        context = arm_context(provider) if arm_context else nullcontext(provider)
+        async with context as active:
+            result = await _call(active, fixture, arm, total)
+            if verify is not None:
+                await verify()
+            return result
+
     baseline_outputs, candidate_outputs = {}, {}
     traces = []
     for fixture in fixtures:
-        baseline_outputs[fixture.id], baseline_ms = await _call(
-            baseline, fixture, "baseline", total
-        )
-        if verify is not None:
-            await verify()
-        candidate_outputs[fixture.id], candidate_ms = await _call(
-            candidate, fixture, "candidate", total
-        )
-        if verify is not None:
-            await verify()
+        baseline_outputs[fixture.id], baseline_ms = await measure(baseline, fixture, "baseline")
+        candidate_outputs[fixture.id], candidate_ms = await measure(candidate, fixture, "candidate")
         traces.append(
             {
                 "id": fixture.id,

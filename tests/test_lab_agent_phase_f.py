@@ -9,7 +9,6 @@ import threading
 import unittest
 from contextlib import closing
 from copy import deepcopy
-from dataclasses import asdict
 from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
@@ -35,7 +34,7 @@ def request(number, suite="phase_f", **changes):
     settings = Settings(suite, MODEL, 8192, DEFAULT if suite == "phase_f" else "baseline", 1, 313)
     return {
         "id": f"{number:032x}",
-        "settings": {**asdict(settings), **changes},
+        "settings": {**settings.to_wire(), **changes},
         "expected": {"commit": CONFIG.commit, "digest": CONFIG.digest},
     }
 

@@ -88,17 +88,19 @@ export function Notice({ report }: { report: Report }) {
 export function Select({
   value,
   label,
+  name,
   onChange,
   children,
 }: {
   value: string | number
   label: string
+  name?: string
   onChange: (value: string) => void
   children: ReactNode
 }) {
   return (
     <label className="select">
-      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+      <select aria-label={label} name={name} value={value} onChange={(e) => onChange(e.target.value)}>
         {children}
       </select>
       <ChevronDown size={13} />

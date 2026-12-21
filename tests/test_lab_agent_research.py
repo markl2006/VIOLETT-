@@ -9,7 +9,6 @@ import threading
 import unittest
 from contextlib import closing
 from copy import deepcopy
-from dataclasses import asdict
 from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
@@ -36,7 +35,7 @@ CONFIG = Config("c" * 40, DIGEST, MODEL)
 def request(i, suite="assistant_pilot", **changes):
     count = 2 if suite in RESEARCH else 1
     settings = Settings(suite, MODEL, 8192, "baseline", count, 313)
-    return {"id": f"{i:032x}", "settings": {**asdict(settings), **changes}}
+    return {"id": f"{i:032x}", "settings": {**settings.to_wire(), **changes}}
 
 
 async def failed(provider, task, arm, repeat, mode):

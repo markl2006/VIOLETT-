@@ -222,10 +222,7 @@ fn confirm(target: &str, windows: &str) -> bool {
 fn verified_pc(pc: &Link, attempt: &Attempt) -> Result<()> {
     pc.confirm_attempt(&attempt.target, &attempt.id)?;
     let health = pc.health()?;
-    if health.commit != attempt.target
-        || health.digest != attempt.digest
-        || health.model != attempt.model
-    {
+    if health.commit != attempt.target || !attempt.matches_models(&health) {
         return Err("The running Windows revision or model differs from the approval.".into());
     }
     Ok(())
@@ -273,10 +270,7 @@ fn deploy(
         return Err("GitHub main moved. Review the new target and retry.".into());
     }
     let current = pc.idle_checkout(db)?;
-    if current.commit != attempt.previous_windows
-        || current.digest != attempt.digest
-        || current.model != attempt.model
-    {
+    if current.commit != attempt.previous_windows || !attempt.matches_models(&current) {
         return Err("The Windows checkout or model changed during staging.".into());
     }
     attempt.advance(root, Phase::Windows)?;
@@ -325,14 +319,7 @@ fn update(app: &AppHandle, progress: Channel<String>) -> Result<Outcome> {
             "Cancelled before making changes.".into(),
         ));
     }
-    let mut attempt = Attempt::begin(
-        &root,
-        COMMIT,
-        &prior.commit,
-        &target,
-        &prior.model,
-        &prior.digest,
-    )?;
+    let mut attempt = Attempt::begin(&root, COMMIT, &target, &prior)?;
     match deploy(&root, &db, &pc, &mut attempt, tell) {
         Ok(outcome) => {
             if outcome.status == "restarting" {

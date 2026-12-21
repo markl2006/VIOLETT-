@@ -7,8 +7,8 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import asdict
 from hashlib import sha256
+from itertools import cycle
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -223,6 +223,9 @@ class Agent:
                 latest=latest,
                 **self.sample,
             )
+            if self.config.candidate_model and self.config.candidate_digest:
+                result["candidate_model"] = self.config.candidate_model
+                result["candidate_digest"] = self.config.candidate_digest
             if landscape:
                 result["suites"].extend(LANDSCAPE)
                 result["landscape"] = {"v": 1, "ready": self._qualified()}
@@ -318,7 +321,7 @@ class Agent:
             if prior:
                 existing = json.loads(prior[0])
                 require(
-                    prior[1] == self.owner and existing["settings"] == asdict(settings),
+                    prior[1] == self.owner and existing["settings"] == settings.to_wire(),
                     "request_conflict",
                     409,
                 )
@@ -353,18 +356,18 @@ class Agent:
                     "INSERT INTO runs(id,owner,metadata) VALUES(?,?,?)",
                     (name, self.owner, encode(run)),
                 )
-                self._append(
-                    run,
-                    "run_started",
-                    {
-                        "suite": settings.suite,
-                        "commit": self.config.commit,
-                        # Older compatibility readers require a null digest.
-                        "digest": self.config.digest
-                        if expected or settings.suite != "compatibility"
-                        else None,
-                    },
-                )
+                started = {
+                    "suite": settings.suite,
+                    "commit": self.config.commit,
+                    # Older compatibility readers require a null digest.
+                    "digest": self.config.digest
+                    if expected or settings.suite != "compatibility"
+                    else None,
+                }
+                if settings.candidate_model:
+                    started["candidate_model"] = settings.candidate_model
+                    started["candidate_digest"] = settings.candidate_digest
+                self._append(run, "run_started", started)
             self.stop = threading.Event()
             self.worker = threading.Thread(target=self._execute, args=(name, settings), daemon=True)
             try:
@@ -380,6 +383,9 @@ class Agent:
         adapter = settings.suite == "phase_1_adapter"
         restricted = landscape or research or adapter or settings.configuration == "heldout"
         evidence = set()
+        adapter_identities: list[Row] = []
+        arm_events = ("model_identity", "environment_validated", "task_started", "task_completed")
+        next_arm_event = cycle(arm_events)
         research_probes: dict[str, Row] = {}
         trials = []
         grades = []
@@ -392,6 +398,19 @@ class Agent:
         def emit(kind: str, data: Row) -> None:
             require(kind in EVENT_KINDS and type(data) is dict, "invalid_event")
             check_artifact(data, restricted)
+            if adapter and settings.candidate_model and kind in arm_events:
+                # A fresh model and environment check must precede every paired call.
+                require(kind == next(next_arm_event), "invalid_trace")
+                if kind == "model_identity":
+                    adapter_identities.append(
+                        {key: val for key, val in data.items() if key != "advertised_context"}
+                    )
+                elif kind in ("task_started", "task_completed"):
+                    require(
+                        data.get("scored") is True
+                        and data.get("arm") == ("baseline", "candidate")[len(trials) % 2],
+                        "invalid_trace",
+                    )
             if research:
                 from .research import validate_event
 
@@ -477,7 +496,7 @@ class Agent:
                     require(
                         {"model_identity", "environment_validated"} <= evidence, "invalid_trace"
                     )
-                    validate_adapter(result, settings, trials)
+                    validate_adapter(result, settings, trials, self.config, adapter_identities)
                     good = True
                 else:
                     good = result["complete"] is True

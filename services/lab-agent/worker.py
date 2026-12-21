@@ -152,7 +152,14 @@ def dispatch(config, settings, emit) -> dict:
                 from lab_agent.phase_1_adapter import FIXTURE_DIRS, run
 
                 report = asyncio.run(
-                    run(provider, config.digest, fixtures_dir=FIXTURE_DIRS[settings.configuration])
+                    run(
+                        provider,
+                        config.digest,
+                        fixtures_dir=FIXTURE_DIRS[settings.configuration],
+                        approved=config,
+                        candidate_model=settings.candidate_model,
+                        candidate_digest=settings.candidate_digest,
+                    )
                 )
             elif settings.suite == "phase_f":
                 from benchmarks.phase_f.evaluate import evaluate as phase_f

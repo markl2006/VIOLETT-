@@ -95,14 +95,13 @@ def managed_loop(server: Server, boot: Row) -> None:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        health = agent.health(landscape=True)
+        # The manager compares this whole identity across a checkout replacement.
+        # Include both pins when configured and preserve the legacy frame otherwise.
         print(
             encode(
                 {
-                    "commit": health["commit"],
+                    **agent.config.to_wire(),
                     "owner": agent.owner,
-                    "model": health["model"],
-                    "digest": health["digest"],
                     "agent": AGENT,
                     "protocol": PROTOCOL,
                     "manager": control.manager,

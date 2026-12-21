@@ -34,7 +34,7 @@ No supplied paths, commands, environment, model URLs or Git refs.
 ```ts
 type Settings = { suite: 'compatibility'|'diagnostic'|'qualification'|'ifeval'|'mmlu_pro'|'phase_1_adapter',
   model: string, context: number, configuration: 'baseline'|'heldout'|'train',
-  repeats: number, seed: number }
+  repeats: number, seed: number, candidate_model?: string, candidate_digest?: string }
 type Run = { id: string, status: 'running'|'cancelling'|'succeeded'|'failed'|'cancelled'|'interrupted',
   settings: Settings, utc: string, commit: string, last_seq: number, error: string|null }
 type Event = { seq:number, utc:string, kind:string, data: Record<string,unknown> }
@@ -43,6 +43,7 @@ type Health = { v:1, platform:string, python:string, cpu_pct:number|null,
   gpu:{name:string,driver:string,total_mib:number,free_mib:number,utilization_pct:number|null}|null,
   ollama:{version:string,residency:string,placement:string|null,context_length:number|null,size_vram:number|null}|null,
   error:string|null, commit:string, model:string, digest:string, contexts:number[],
+  candidate_model?:string, candidate_digest?:string,
   suites: Settings['suite'][], latest:Run|null, landscape?:{v:1,ready:boolean}, report_v?:1 }
 ```
 
@@ -60,6 +61,9 @@ allows baseline or heldout, repeats 1..5 and seed 0..2147483647.
 ## Phase 1 adapter
 
 Request `X-Violett-Phase-1-Adapter: 1` on health GETs to discover `phase_1_adapter`.
+Add `X-Violett-Adapter-Candidate: 1` to receive `candidate_model` and
+`candidate_digest` when an additional model is [approved on Windows](setup-windows.md#optional-phase-1-candidate).
+Older clients receive neither field and a latest A/B run appears as null.
 The Agent maps `configuration` to a local `fixtures_dir` and records it in the report.
 
 | Configuration | Fixture directory | Purpose |
@@ -72,9 +76,20 @@ Only the adapter accepts `train`. A Lab run scores the selected examples and
 leaves model weights unchanged. For LoRA training, load only the JSON files in
 `fixtures_train/`. Reserve `fixtures/` and `fixtures_heldout/` for evaluation.
 
-Run each set separately with context 8192, seed 313 and one repeat. Both arms use
-the same approved model for the Agent's A/A control. Identical scores produce
-`delta = 0` and `passed = false` even when the run completes successfully.
+Run each set separately with context 8192, seed 313 and one repeat. Omitting
+`candidate_model` or selecting the baseline runs A/A with the original six
+settings. Identical scores produce `delta = 0` and `passed = false` even when
+the run completes successfully.
+
+For A/B the Mac sends the same authenticated run POST with the baseline
+`expected` commit and digest, plus the advertised `candidate_model` and
+`candidate_digest` in `settings`. Only the adapter accepts these settings.
+The Agent verifies both names and pins against local approval. If a client
+selects an approved candidate by name alone, the Agent fills in its approved
+digest before journaling and starting the worker. A supplied digest must match.
+The worker unloads resident models between arms and checks identity and GPU
+placement for each call. Reports use `checks.model` for the baseline and
+`checks.candidate_model` for the distinct candidate.
 
 ## Landscape extension 1
 

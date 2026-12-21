@@ -1,6 +1,7 @@
 //! One private, durable record per approved attempt. No credentials or commands.
 //! Only the latest attempt can be reconciled, never automatically replayed.
 use super::*;
+use crate::protocol::{valid_candidate, Health};
 use std::os::unix::fs::OpenOptionsExt;
 
 pub(super) fn lock(root: &Path) -> Result<fs::File> {
@@ -99,25 +100,24 @@ pub(super) struct Attempt {
     pub target: String,
     pub model: String,
     pub digest: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    candidate_model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    candidate_digest: Option<String>,
     pub phase: Phase,
 }
 
 impl Attempt {
-    pub fn begin(
-        root: &Path,
-        mac: &str,
-        windows: &str,
-        target: &str,
-        model: &str,
-        digest: &str,
-    ) -> Result<Self> {
+    pub fn begin(root: &Path, mac: &str, target: &str, prior: &Health) -> Result<Self> {
         let record = Self {
             id: identifier()?,
             previous_mac: mac.into(),
-            previous_windows: windows.into(),
+            previous_windows: prior.commit.clone(),
             target: target.into(),
-            model: model.into(),
-            digest: digest.into(),
+            model: prior.model.clone(),
+            digest: prior.digest.clone(),
+            candidate_model: prior.candidate_model.clone(),
+            candidate_digest: prior.candidate_digest.clone(),
             phase: Phase::Preparing,
         };
         record.save(root)?;
@@ -132,6 +132,18 @@ impl Attempt {
             && hex_id(&self.previous_windows, 40)
             && hex_id(&self.digest, 64)
             && crate::protocol::approved(&self.model)
+            && valid_candidate(
+                &self.model,
+                self.candidate_model.as_deref(),
+                self.candidate_digest.as_deref(),
+            )
+    }
+
+    pub fn matches_models(&self, health: &Health) -> bool {
+        self.model == health.model
+            && self.digest == health.digest
+            && self.candidate_model == health.candidate_model
+            && self.candidate_digest == health.candidate_digest
     }
 
     fn save(&self, root: &Path) -> Result<()> {

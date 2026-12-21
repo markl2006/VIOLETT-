@@ -19,6 +19,47 @@ pub(crate) fn approved(model: &str) -> bool {
     matches!(model, "qwen3.5:9b" | "qwen3.5:9b-q4_K_M")
 }
 
+// This checks the wire format only. Health::allows binds the selection to
+// the independent candidate approval on the paired workstation.
+pub(crate) fn valid_candidate(
+    baseline: &str,
+    candidate: Option<&str>,
+    digest: Option<&str>,
+) -> bool {
+    let (model, digest) = match (candidate, digest) {
+        (None, None) => return true,
+        (Some(model), Some(digest)) => (model, digest),
+        _ => return false,
+    };
+    let part = |s: &str, tag: bool| {
+        s.bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_alphanumeric() || (tag && b == b'_'))
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    };
+    if model.len() > 128 || model == baseline || !hex_id(digest, 64) {
+        return false;
+    }
+    let lower = model.to_ascii_lowercase();
+    ![":local", ":cloud", "-cloud"]
+        .iter()
+        .any(|s| lower.ends_with(s))
+        && match model.split_once(':') {
+            Some((name, tag)) => part(name, false) && part(tag, true),
+            None => part(model, false),
+        }
+}
+
+// Untagged Ollama names appear as :latest in inventory and residency evidence.
+fn candidate_tag(model: &str) -> String {
+    if model.contains(':') {
+        model.to_owned()
+    } else {
+        format!("{model}:latest")
+    }
+}
+
 #[derive(Serialize, Deserialize, PartialEq, Debug, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
 pub enum Suite {
@@ -56,6 +97,10 @@ impl Suite {
 pub struct Settings {
     pub suite: Suite,
     pub model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub candidate_model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub candidate_digest: Option<String>,
     pub context: u32,
     pub configuration: String,
     pub repeats: u8,
@@ -110,6 +155,14 @@ fn development_profile(profile: &str) -> bool {
 
 impl Settings {
     pub fn valid(&self) -> bool {
+        if !valid_candidate(
+            &self.model,
+            self.candidate_model.as_deref(),
+            self.candidate_digest.as_deref(),
+        ) || (self.candidate_model.is_some() && self.suite != Suite::Phase1Adapter)
+        {
+            return false;
+        }
         if self.suite == Suite::PhaseF {
             return approved(&self.model)
                 && self.context == 8192
@@ -236,6 +289,10 @@ pub struct Health {
     pub commit: String,
     pub model: String,
     pub digest: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub candidate_model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub candidate_digest: Option<String>,
     contexts: Vec<u32>,
     suites: Vec<Suite>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -256,6 +313,10 @@ impl Health {
         settings.valid()
             && self.model == settings.model
             && self.supports(settings.suite)
+            && (settings.candidate_model.is_none()
+                || (self.report_v == Some(1)
+                    && self.candidate_model == settings.candidate_model
+                    && self.candidate_digest == settings.candidate_digest))
             && (settings.suite != Suite::PhaseF
                 || (self.phase_f == Some(true) && self.report_v == Some(1)))
             && (!settings.suite.research()
@@ -269,6 +330,12 @@ impl Health {
         self.v == 1
             && self.report_v.is_none_or(|v| v == 1)
             && approved(&self.model)
+            && valid_candidate(
+                &self.model,
+                self.candidate_model.as_deref(),
+                self.candidate_digest.as_deref(),
+            )
+            && (self.candidate_model.is_none() || self.supports(Suite::Phase1Adapter))
             && self.landscape.as_ref().is_none_or(|l| l.v == 1)
             && (self.suites.contains(&Suite::PhaseF) == (self.phase_f == Some(true)))
             && (self.phase_f != Some(true)
@@ -424,6 +491,19 @@ impl Event {
             "run_started" => {
                 self.seq == 1
                     && d["commit"] == run.commit
+                    && match (
+                        &run.settings.candidate_model,
+                        &run.settings.candidate_digest,
+                    ) {
+                        (Some(name), Some(digest)) => {
+                            d["candidate_model"] == *name && d["candidate_digest"] == *digest
+                        }
+                        (None, None) => {
+                            d.get("candidate_model").is_none()
+                                && d.get("candidate_digest").is_none()
+                        }
+                        _ => false,
+                    }
                     && serde_json::from_value::<Suite>(d["suite"].clone()).ok()
                         == Some(run.settings.suite)
                     && (d["digest"].as_str().is_some_and(|id| hex_id(id, 64))
@@ -459,9 +539,13 @@ impl Event {
             }
             "system_sample" => d.get("cpu_pct").is_some() && d.get("gpu").is_some(),
             "model_identity" => {
-                d["tag"] == run.settings.model
-                    && d["context"] == run.settings.context
+                d["context"] == run.settings.context
                     && d["digest"].as_str().is_some_and(|id| hex_id(id, 64))
+                    && (d["tag"] == run.settings.model
+                        || run.settings.candidate_model.as_deref().is_some_and(|name| {
+                            d["tag"] == candidate_tag(name)
+                                && d["digest"].as_str() == run.settings.candidate_digest.as_deref()
+                        }))
             }
             "task_started" => task && allowed_text("prompt"),
             "profile_selected" => task && d["profile"].is_string(),
@@ -530,10 +614,11 @@ impl Remote {
     fn live_evidence(&self) -> bool {
         let model = &self.report["checks"]["model"];
         !model.is_null()
-            && self
-                .events
-                .iter()
-                .any(|e| e.kind == "model_identity" && e.data["digest"] == model["digest"])
+            && self.events.iter().any(|e| {
+                e.kind == "model_identity"
+                    && e.data["tag"] == model["tag"]
+                    && e.data["digest"] == model["digest"]
+            })
             && self
                 .events
                 .iter()
@@ -557,10 +642,12 @@ impl Remote {
         {
             return false;
         }
-        let mut tasks = self
-            .events
-            .iter()
-            .filter(|e| matches!(e.kind.as_str(), "task_started" | "task_completed"));
+        let switching = self.run.settings.candidate_model.is_some();
+        let mut tasks = self.events.iter().filter(|e| {
+            matches!(e.kind.as_str(), "task_started" | "task_completed")
+                || (switching
+                    && matches!(e.kind.as_str(), "model_identity" | "environment_validated"))
+        });
         for (trace, pair) in traces.iter().zip(pairs) {
             if trace["id"] != pair["id"]
                 || trace["family"] != pair["family"]
@@ -572,6 +659,26 @@ impl Remote {
                 ("baseline", "baseline_score", "baseline_latency_ms"),
                 ("candidate", "candidate_score", "candidate_latency_ms"),
             ] {
+                // A/B unloads and verifies the active model before each scored call.
+                if switching {
+                    let (Some(identity), Some(env)) = (tasks.next(), tasks.next()) else {
+                        return false;
+                    };
+                    let key = if arm == "baseline" {
+                        "model"
+                    } else {
+                        "candidate_model"
+                    };
+                    let model = &self.report["checks"][key];
+                    if identity.kind != "model_identity"
+                        || env.kind != "environment_validated"
+                        || ["tag", "digest", "context", "thinking", "quantization"]
+                            .iter()
+                            .any(|&field| identity.data[field] != model[field])
+                    {
+                        return false;
+                    }
+                }
                 let (Some(start), Some(end)) = (tasks.next(), tasks.next()) else {
                     return false;
                 };
@@ -709,6 +816,20 @@ impl Remote {
                 return Err(INVALID);
             }
         } else if s.suite == Suite::Phase1Adapter {
+            let candidate = s.candidate_model.as_ref().unwrap_or(&s.model);
+            if let Some(digest) = &s.candidate_digest {
+                let checks = &r["checks"]["candidate_model"];
+                if checks["tag"] != candidate_tag(candidate)
+                    || checks["digest"] != *digest
+                    || checks["context"] != s.context
+                    || checks["thinking"] != false
+                    || checks["quantization"] != "Q4_K_M"
+                {
+                    return Err(INVALID);
+                }
+            } else if r["checks"].get("candidate_model").is_some() {
+                return Err(INVALID);
+            }
             let fixtures_dir = match s.configuration.as_str() {
                 "baseline" => "benchmarks/phase_1_adapter/fixtures",
                 "heldout" => "benchmarks/phase_1_adapter/fixtures_heldout",
@@ -719,9 +840,9 @@ impl Remote {
                 || r["suite"] != s.label()
                 || r["complete"] != true
                 || r["baseline_model"] != s.model
-                || r["candidate_model"] != s.model
+                || r["candidate_model"] != *candidate
                 || r["config"]["baseline_model"] != s.model
-                || r["config"]["candidate_model"] != s.model
+                || r["config"]["candidate_model"] != *candidate
                 || r["config"]["fixtures_dir"] != fixtures_dir
                 || !r["result"]["passed"].is_boolean()
                 || !r["result"]["delta"].is_number()

@@ -90,7 +90,8 @@ def test_training_check_only_uses_training_examples(monkeypatch, tmp_path):
     assert report["result"]["score_baseline"] == report["result"]["score_candidate"] == 1.0
 
 
-def test_same_model_aa(monkeypatch):
+@pytest.mark.parametrize("selection", [{}, {"candidate_model": "same"}])
+def test_same_model_aa(monkeypatch, selection):
     fixtures = load_fixtures(DEFAULT_FIXTURES_DIR)
     calls = []
     events = []
@@ -103,13 +104,17 @@ def test_same_model_aa(monkeypatch):
         yield Finish("stop")
 
     monkeypatch.setattr(OllamaProvider, "stream", stream)
-    config = {"baseline_model": "same", "candidate_model": "same"}
+    config = {"baseline_model": "same", **selection}
     with lab_trace.capture(lambda kind, data: events.append((kind, data))):
         report = asyncio.run(evaluate(config))
 
     assert calls == [("same", f.task) for f in fixtures for _ in range(2)]
     assert report["suite"] == "phase_1_adapter"
-    assert report["config"] == {**config, "fixtures_dir": DEFAULT_FIXTURES_DIR}
+    assert report["config"] == {
+        **config,
+        "candidate_model": "same",
+        "fixtures_dir": DEFAULT_FIXTURES_DIR,
+    }
     assert report["baseline_model"] == report["candidate_model"] == "same"
     result = report["result"]
     assert result["delta"] == 0.0
