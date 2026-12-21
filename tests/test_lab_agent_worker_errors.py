@@ -1,6 +1,7 @@
 """Exercise the private worker pipe and public failure journal without Windows or Ollama."""
 
 import json
+import os
 import sys
 import threading
 import unittest
@@ -62,6 +63,38 @@ class WorkerErrorTests(unittest.TestCase):
             job.return_value.name = "test-job"
             process.Popen.return_value = child
             return supervisor.execute(CONFIG, Settings(**SETTINGS), emit, threading.Event())
+
+    def test_raw_debug_only_inherits_stderr_for_opted_in_adapter(self):
+        for suite, value, enabled in (
+            ("phase_1_adapter", None, False),
+            ("phase_1_adapter", "true", False),
+            ("diagnostic", "1", False),
+            ("phase_1_adapter", "1", True),
+        ):
+            env = {"SYSTEMROOT": r"C:\Windows", "VIOLETT_OLLAMA_TOKEN": "private"}
+            if value is not None:
+                env["VIOLETT_DEBUG_RAW"] = value
+            settings = Settings(**request(suite=suite)["settings"])
+            with (
+                self.subTest(suite=suite, value=value),
+                patch.dict(os.environ, env, clear=True),
+                patch.object(
+                    supervisor, "sys", SimpleNamespace(platform="win32", executable="python")
+                ),
+                patch.object(supervisor, "verify_checkout"),
+                patch.object(supervisor, "subprocess") as process,
+            ):
+                process.Popen.side_effect = StopIteration
+                with self.assertRaises(StopIteration):
+                    supervisor.execute(CONFIG, settings, self.fail, threading.Event())
+                options = process.Popen.call_args.kwargs
+                self.assertNotIn("VIOLETT_OLLAMA_TOKEN", options["env"])
+                self.assertEqual(options["env"].get("VIOLETT_DEBUG_RAW"), "1" if enabled else None)
+                self.assertEqual(options["stderr"], None if enabled else process.DEVNULL)
+                self.assertEqual(options["stdout"], process.PIPE)
+                self.assertEqual(
+                    options["creationflags"], 0 if enabled else process.CREATE_NO_WINDOW
+                )
 
     def test_worker_exception_reaches_run_journal_before_failure(self):
         frame = self._failed_worker(exc=ModelError("digest_mismatch"))

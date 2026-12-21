@@ -1,6 +1,9 @@
 import asyncio
 import json
 from collections import Counter
+from contextlib import asynccontextmanager
+from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -13,12 +16,14 @@ from benchmarks.phase_1_adapter.evaluate import (
     TRAIN_FIXTURES_DIR,
     evaluate,
 )
-from violett.prime.gate import load_fixtures, score
+from violett.prime.gate import gate, load_fixtures, score
 from violett.prime.ollama import OllamaProvider
 from violett.prime.routing import ModelError
 from violett.prime.types import Finish, Message
 
 FIXTURE_SETS = (DEFAULT_FIXTURES_DIR, HELDOUT_FIXTURES_DIR, TRAIN_FIXTURES_DIR)
+BASELINE = "qwen3.5:9b"
+CANDIDATE = "violett-adapter-1:latest"
 
 
 @pytest.fixture
@@ -151,27 +156,123 @@ def test_heldout_improvement_and_original_retention_are_scored_separately(
     monkeypatch, tmp_path, unload
 ):
     original = {f.task: f.expected for f in load_fixtures(DEFAULT_FIXTURES_DIR)}
-    heldout = {f.task: f.expected for f in load_fixtures(HELDOUT_FIXTURES_DIR)}
+    fixtures = load_fixtures(HELDOUT_FIXTURES_DIR)
+    heldout = {f.task: f.expected for f in fixtures}
+    providers = []
     monkeypatch.chdir(tmp_path)
 
     async def stream(self, prompt, budget):
+        assert self.deterministic and not self.allow_thinking and not prompt.think
+        assert prompt.messages == (Message("user", prompt.text),)
         if prompt.text in original:
             yield original[prompt.text]
         else:
-            yield heldout[prompt.text] if self.model == "candidate" else "wrong"
+            assert unload.await_count == int(self.model == CANDIDATE)
+            providers.append(self)
+            yield heldout[prompt.text] if self.model == CANDIDATE else "wrong"
         yield Finish("stop")
 
     monkeypatch.setattr(OllamaProvider, "stream", stream)
-    config = {"baseline_model": "baseline", "candidate_model": "candidate"}
+    config = {"baseline_model": BASELINE, "candidate_model": CANDIDATE}
     report = asyncio.run(evaluate({**config, "fixtures_dir": HELDOUT_FIXTURES_DIR}))
+    unload.assert_awaited_once()
+    assert [p.model for p in providers] == [BASELINE] * 10 + [CANDIDATE] * 10
+    assert providers[0] is not providers[10]
     assert report["config"]["fixtures_dir"] == HELDOUT_FIXTURES_DIR
-    assert report["result"]["delta"] == 1.0
-    assert report["result"]["passed"] is True
-    assert all(t["baseline_score"] == 0 and t["candidate_score"] == 1 for t in report["traces"])
+    result = report["result"]
+    assert result["score_baseline"] == 0.0
+    assert result["score_candidate"] == result["delta"] == 1.0
+    assert result["passed"] is True
+    for fixture, row, trace in zip(fixtures, result["per_fixture"], report["traces"], strict=True):
+        assert fixture.id == row["id"] == trace["id"]
+        assert row["baseline"] == trace["baseline_score"] == 0.0
+        assert row["candidate"] == trace["candidate_score"] == 1.0
 
     retention = asyncio.run(evaluate(config))["result"]
     assert retention["score_baseline"] == retention["score_candidate"] == 1.0
     assert retention["delta"] == 0.0
+
+
+@pytest.mark.parametrize("flag", [None, "0", "true", "1"])
+def test_raw_debug_is_local_and_opt_in(monkeypatch, tmp_path, capsys, unload, flag):
+    if flag is None:
+        monkeypatch.delenv("VIOLETT_DEBUG_RAW", raising=False)
+    else:
+        monkeypatch.setenv("VIOLETT_DEBUG_RAW", flag)
+    task = "Synthetic ordering task"
+    fixture = {"id": "example", "family": "planning", "task": task, "expected": "DBAC"}
+    (tmp_path / "example.json").write_text(json.dumps(fixture), encoding="utf-8")
+
+    async def stream(self, prompt, budget):
+        yield "wrong\nanswer" if self.model == BASELINE else " DBAC\n"
+        yield Finish("stop")
+
+    monkeypatch.setattr(OllamaProvider, "stream", stream)
+    config = {
+        "baseline_model": BASELINE,
+        "candidate_model": CANDIDATE,
+        "fixtures_dir": str(tmp_path),
+    }
+    events = []
+    with lab_trace.capture(lambda kind, data: events.append((kind, data))):
+        report = asyncio.run(evaluate(config))
+
+    stdout, stderr = capsys.readouterr()
+    assert stdout == ""
+    assert task not in stderr
+    for private in (task, "wrong", "DBAC", "task_sha256"):
+        assert private not in json.dumps([events, report])
+    if flag != "1":
+        assert stderr == ""
+        return
+    first, miss, second, hit = stderr.splitlines()
+    fingerprint = sha256(task.encode()).hexdigest()
+    assert f"batch arm=baseline model={BASELINE}" in first
+    assert f"batch arm=candidate model={CANDIDATE}" in second
+    assert str(tmp_path.resolve()) in first and str(tmp_path.resolve()) in second
+    assert f"arm=baseline model={BASELINE} fixture='example' task_sha256={fingerprint}" in miss
+    assert f"arm=candidate model={CANDIDATE} fixture='example' task_sha256={fingerprint}" in hit
+    assert r"output='wrong\nanswer' score=0.0" in miss
+    assert r"output=' DBAC\n' score=1.0" in hit
+
+
+@pytest.mark.parametrize(
+    ("override", "error"),
+    [({"model": BASELINE}, "invalid_model"), ({"deterministic": False}, "invalid_provider")],
+)
+def test_candidate_context_cannot_replace_model_or_decoding(monkeypatch, unload, override, error):
+    @asynccontextmanager
+    async def context(provider):
+        if provider.model == CANDIDATE:
+            provider = replace(provider, **override)
+        yield provider, None
+
+    async def stream(self, prompt, budget):
+        assert self.model == BASELINE
+        yield "wrong"
+        yield Finish("stop")
+
+    monkeypatch.setattr(OllamaProvider, "stream", stream)
+    config = {"baseline_model": BASELINE, "candidate_model": CANDIDATE}
+    with pytest.raises(ModelError, match=error):
+        asyncio.run(evaluate(config, arm_context=context))
+    unload.assert_awaited_once()
+
+
+def test_refuses_a_gate_result_with_swapped_arms(monkeypatch, unload):
+    answers = {f.task: f.expected for f in load_fixtures(DEFAULT_FIXTURES_DIR)}
+
+    async def stream(self, prompt, budget):
+        yield answers[prompt.text] if self.model == CANDIDATE else "wrong"
+        yield Finish("stop")
+
+    def swapped(fixtures, baseline_fn, candidate_fn):
+        return gate(fixtures, candidate_fn, baseline_fn)
+
+    monkeypatch.setattr(OllamaProvider, "stream", stream)
+    monkeypatch.setattr("benchmarks.phase_1_adapter.evaluate.gate", swapped)
+    with pytest.raises(ModelError, match="invalid_adapter_report"):
+        asyncio.run(evaluate({"baseline_model": BASELINE, "candidate_model": CANDIDATE}))
 
 
 def test_incomplete_stream_is_not_scored(monkeypatch):

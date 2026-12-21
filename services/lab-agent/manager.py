@@ -295,13 +295,18 @@ class Child:
         tree = verify(root, build)
         python = local(tree / PYTHON)
         self.messages = queue.Queue()
+        env = environment(tool("git.exe", tree))
+        # Keep the local opt-in out of build commands, probes and the control pipe.
+        debug_raw = not probe and os.environ.get("VIOLETT_DEBUG_RAW") == "1"
+        if debug_raw:
+            env["VIOLETT_DEBUG_RAW"] = "1"
         self.process = subprocess.Popen(
             [python, "-I", "-B", "-u", tree / AGENT, "managed", *(["--probe"] if probe else [])],
             cwd=tree,
-            env=environment(tool("git.exe", tree)),
+            env=env,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
+            stderr=None if debug_raw else subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
         )
         try:

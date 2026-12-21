@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { modeKey } from './Navigation'
 import { useAgent, type Health, type Run, type Observation } from './agent'
+import { RemoteResults } from './RemoteResults'
 import { Tests } from './Tests'
 import { Timeline, TraceInspector } from './Trace'
 import { emptyMetadata, example, type Entry } from './library'
@@ -283,6 +284,28 @@ it.each([
 })
 
 const candidate = { candidate_model: 'violett-adapter-1', candidate_digest: '3'.repeat(64) }
+
+it('labels adapter outcomes by the recorded arm and leaves inference errors unscored', () => {
+  const adapter: Run = {
+    ...run, status: 'failed', settings: { ...settings, suite: 'phase_1_adapter', ...candidate },
+  }
+  const results = [
+    { task: 'heldout-planning-1', arm: 'candidate', status: 'succeeded', error: null },
+    { task: 'heldout-planning-1', arm: 'baseline', status: 'failed', error: 'incorrect_reasoning' },
+    { task: 'heldout-memory-1', arm: 'baseline', status: 'failed', error: 'inference_failure' },
+  ]
+  const completed = results.map((data, seq) => ({
+    seq, utc, kind: 'task_completed', data: { ...coords, ...data },
+  }))
+  const inspect = vi.fn()
+  const remote = { run: adapter, report: null, events: completed }
+  render(<RemoteResults remote={remote} inspect={inspect} details={vi.fn()} exportReport={vi.fn()} explore={vi.fn()} />)
+  expect(screen.getByRole('row', { name: /Heldout-planning-1 · candidate .* Pass/ })).toBeTruthy()
+  expect(screen.getByRole('row', { name: /Heldout-planning-1 · baseline .* Miss/ })).toBeTruthy()
+  expect(screen.getByRole('row', { name: /Heldout-memory-1 · baseline .* Unknown/ })).toBeTruthy()
+  click('Heldout-planning-1 · candidate')
+  expect(inspect).toHaveBeenCalledWith('candidate/heldout-planning-1/1')
+})
 
 it('distinguishes the Ollama default from the requested mode in model identity', () => {
   render(<Timeline events={[{

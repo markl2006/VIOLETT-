@@ -1,9 +1,12 @@
 """Compare two local Ollama models on paired, exact-answer fixtures."""
 
 import asyncio
+import os
+import sys
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, aclosing, nullcontext
 from dataclasses import asdict
+from hashlib import sha256
 from pathlib import Path
 from time import perf_counter_ns
 
@@ -68,7 +71,7 @@ async def _answer(provider: OllamaProvider, text: str) -> str:
 
 async def _call(
     provider: OllamaProvider, fixture: Fixture, arm: str, total: int
-) -> tuple[str, float]:
+) -> tuple[str, float, float]:
     fields = {
         "task": fixture.id,
         "family": fixture.family,
@@ -86,7 +89,8 @@ async def _call(
         elapsed = perf_counter_ns() - started
         error = "inference_failure"
         if output is not None:
-            error = None if score(output, fixture.expected) else "incorrect_reasoning"
+            measured = score(output, fixture.expected)
+            error = None if measured else "incorrect_reasoning"
         lab_trace.emit(
             "task_completed",
             **fields,
@@ -98,7 +102,7 @@ async def _call(
             gpu_pct=None,
             vram_mib=None,
         )
-    return output, elapsed / 1_000_000
+    return output, measured, elapsed / 1_000_000
 
 
 async def unload() -> None:
@@ -134,7 +138,8 @@ async def evaluate(
 ) -> dict:
     """Run two sequential batches and pair the answers by fixture for scoring."""
     directory = str(config.get("fixtures_dir", DEFAULT_FIXTURES_DIR))
-    fixtures = load_fixtures(fixture_path(directory))
+    source = fixture_path(directory)
+    fixtures = load_fixtures(source)
     if not fixtures or len({f.id for f in fixtures}) != len(fixtures):
         raise ValueError("Expected a nonempty fixture set with unique IDs")
 
@@ -144,32 +149,66 @@ async def evaluate(
     }
     total = 2 * len(fixtures)
     traces = [{"id": f.id, "family": f.family} for f in fixtures]
+    # Stdout is reserved for worker frames. Never let print fall back to it.
+    debug = sys.stderr if os.environ.get("VIOLETT_DEBUG_RAW") == "1" else None
 
     async def batch(arm: str) -> dict[str, str]:
-        provider = OllamaProvider(
-            _URL, models[f"{arm}_model"], allow_thinking=False, deterministic=True
-        )
+        requested = models[f"{arm}_model"]
+        provider = OllamaProvider(_URL, requested, allow_thinking=False, deterministic=True)
         context = arm_context(provider) if arm_context else nullcontext((provider, None))
         outputs = {}
         async with context as (active, check):
+            # The Agent may resolve a bare name to :latest, never retag a pinned model.
+            if active.model != requested and (
+                ":" in requested or active.model != requested + ":latest"
+            ):
+                raise ModelError("invalid_model")
+            if active.allow_thinking or not active.deterministic:
+                raise ModelError("invalid_provider")
+            if debug is not None:
+                print(
+                    f"phase_1_adapter batch arm={arm} model={active.model} "
+                    f"fixtures_dir={source.resolve()}",
+                    file=debug,
+                    flush=True,
+                )
             for fixture, trace in zip(fixtures, traces, strict=True):
-                output, elapsed = await _call(active, fixture, arm, total)
+                output, measured, elapsed = await _call(active, fixture, arm, total)
+                if debug is not None:
+                    # A fixture ID can refer to different tasks in different checkouts.
+                    print(
+                        f"phase_1_adapter arm={arm} model={active.model} fixture={fixture.id!r} "
+                        f"task_sha256={sha256(fixture.task.encode()).hexdigest()} "
+                        f"output={output!r} score={measured}",
+                        file=debug,
+                        flush=True,
+                    )
                 if check is not None:
                     await check()
                 if verify is not None:
                     await verify()
                 outputs[fixture.id] = output
                 trace[f"{arm}_latency_ms"] = elapsed
+                trace[f"{arm}_score"] = measured
         return outputs
 
     baseline_outputs = await batch("baseline")
     await unload()
     candidate_outputs = await batch("candidate")
 
-    result = gate(fixtures, lambda f: baseline_outputs[f.id], lambda f: candidate_outputs[f.id])
+    result = gate(
+        fixtures,
+        baseline_fn=lambda f: baseline_outputs[f.id],
+        candidate_fn=lambda f: candidate_outputs[f.id],
+    )
+    # Refuse a report if aggregation disagrees with the scores observed during inference.
     for trace, scores in zip(traces, result.per_fixture, strict=True):
-        trace["baseline_score"] = scores["baseline"]
-        trace["candidate_score"] = scores["candidate"]
+        if (
+            trace["id"] != scores["id"]
+            or trace["baseline_score"] != scores["baseline"]
+            or trace["candidate_score"] != scores["candidate"]
+        ):
+            raise ModelError("invalid_adapter_report")
 
     return {
         "suite": "phase_1_adapter",
