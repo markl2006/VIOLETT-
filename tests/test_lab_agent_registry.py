@@ -36,14 +36,17 @@ class PairedFixture(Fixture):
         self.tags = {model: digest, CANDIDATE + ":latest": CANDIDATE_DIGEST}
         self.resident = model
         self.operations = []
+        self.baseline_answers = {}
         self.answers = {}
-        self.probes = 0
+        self.probes = []
         self.provider = replace(self.provider, model=model)
 
     def handle(self, request):
         path = request.url.path
         if path == "/api/show":
-            self.probes += 1
+            tag = json.loads(request.content)["model"]
+            assert tag in (self.provider.model, CANDIDATE + ":latest")
+            self.probes.append(tag)
             info = super().handle(request).json()
             info["capabilities"].append("thinking")
             info["thinking"] = {"values": [False, True], "default": True}
@@ -54,7 +57,7 @@ class PairedFixture(Fixture):
             elif self.fault == "disabled":
                 info["thinking"] = {"values": [False], "default": False}
             # A real Ollama instance can reorder parameters without changing the digest.
-            info["parameters"] = f"volatile snapshot {self.probes}"
+            info["parameters"] = f"volatile snapshot {len(self.probes)}"
             info["template"] = "stable template"
             if (self.fault == "template" and len(self.chats) >= 10) or (
                 self.fault == "warm_template" and self.resident
@@ -93,8 +96,8 @@ class PairedFixture(Fixture):
             return httpx.Response(200, json={"done": True, "done_reason": "unload"})
         if path == "/api/chat":
             body = json.loads(request.content)
-            tag = body["model"].removesuffix(":local")
-            assert tag in self.tags and self.resident in (None, tag)
+            tag = body["model"]
+            assert tag == self.probes[-1] and self.resident in (None, tag)
             assert body["think"] is False
             self.resident = tag
             self.operations.append(("chat", tag))
@@ -104,11 +107,11 @@ class PairedFixture(Fixture):
                 response["done_reason"] = "length"
                 return httpx.Response(200, json=response)
             response["message"].pop("thinking", None)
-            if tag == CANDIDATE + ":latest":
-                if self.fault == "changed":
-                    self.tags[tag] = "0" * 64
-                if self.answers:
-                    response["message"]["content"] = self.answers[body["messages"][-1]["content"]]
+            if tag == CANDIDATE + ":latest" and self.fault == "changed":
+                self.tags[tag] = "0" * 64
+            answers = self.baseline_answers if tag == self.provider.model else self.answers
+            if answers:
+                response["message"]["content"] = answers[body["messages"][-1]["content"]]
             return httpx.Response(200, json=response)
         return super().handle(request)
 
@@ -237,8 +240,8 @@ class RegistryTests(unittest.TestCase):
             + [("unload", CANDIDATE + ":latest")],
         )
         self.assertEqual(report["execution_order"], "batched")
-        prompts = list(fixture.answers)
-        self.assertEqual([body["messages"][-1]["content"] for body in fixture.chats], prompts * 2)
+        prompts = [[{"role": "user", "content": task}] for task in fixture.answers]
+        self.assertEqual([body["messages"] for body in fixture.chats], prompts * 2)
         for body in fixture.chats:
             self.assertIs(body["think"], False)
             self.assertEqual(
@@ -282,13 +285,54 @@ class RegistryTests(unittest.TestCase):
                 self._measure(agent, candidate_model=model, candidate_digest=digest)
         self.assertEqual(fixture.operations, [])
 
-    def test_explicit_latest_tag_is_preserved_in_batched_report(self):
+    def test_exact_tags_keep_heldout_scores_on_the_correct_arm(self):
         tagged = CANDIDATE + ":latest"
-        agent = self._paired_agent(PairedFixture(CONFIG.model, CONFIG.digest), candidate=tagged)
-        result = self._measure(agent, candidate_model=tagged, candidate_digest=CANDIDATE_DIGEST)
-        self.assertEqual(result["run"]["status"], "succeeded")
-        self.assertEqual(result["report"]["candidate_model"], tagged)
-        self.assertEqual(result["report"]["checks"]["candidate_model"]["tag"], tagged)
+        fixture = PairedFixture(CONFIG.model, CONFIG.digest)
+        tasks = load_fixtures(adapter.HELDOUT_FIXTURES_DIR)
+        # Synthetic wins for each arm, a shared hit and shared misses.
+        scores = {
+            "heldout-memory-1": (0, 1),
+            "heldout-planning-1": (0, 1),
+            "heldout-reasoning-2": (0, 1),
+            "heldout-tools-1": (1, 0),
+            "heldout-memory-2": (1, 1),
+        }
+        expected = []
+        for task in tasks:
+            baseline, candidate = scores.get(task.id, (0, 0))
+            fixture.baseline_answers[task.task] = task.expected if baseline else "wrong"
+            fixture.answers[task.task] = task.expected if candidate else "wrong"
+            expected.append((task.id, baseline, candidate))
+
+        agent = self._paired_agent(fixture, candidate=tagged)
+        result = self._measure(
+            agent,
+            configuration="heldout",
+            candidate_model=tagged,
+            candidate_digest=CANDIDATE_DIGEST,
+        )
+        self.assertEqual(result["run"]["status"], "succeeded", result["run"])
+        report = result["report"]
+        self.assertEqual(report["baseline_model"], "qwen3.5:9b")
+        self.assertEqual(report["checks"]["model"]["tag"], "qwen3.5:9b")
+        self.assertEqual(report["candidate_model"], tagged)
+        self.assertEqual(report["checks"]["candidate_model"]["tag"], tagged)
+        # A cold probe precedes the ten per-request checks on each arm.
+        self.assertEqual(fixture.probes, [CONFIG.model] * 11 + [tagged] * 11)
+        self.assertEqual(
+            [body["model"] for body in fixture.chats], [CONFIG.model] * 10 + [tagged] * 10
+        )
+        self.assertEqual(
+            [(r["id"], r["baseline_score"], r["candidate_score"]) for r in report["traces"]],
+            expected,
+        )
+        self.assertEqual(
+            [(r["id"], r["baseline"], r["candidate"]) for r in report["result"]["per_fixture"]],
+            expected,
+        )
+        self.assertEqual(report["result"]["score_baseline"], 0.2)
+        self.assertEqual(report["result"]["score_candidate"], 0.4)
+        self.assertAlmostEqual(report["result"]["delta"], 0.2)
 
     def test_inventory_failures_do_not_produce_a_report(self):
         for fault, calls in (("baseline", 0), ("candidate", 0), ("eviction", 0), ("changed", 11)):

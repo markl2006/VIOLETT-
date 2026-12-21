@@ -179,7 +179,7 @@ class Diagnostics(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Juniper Hall", json.dumps(lab.chats[2]["messages"][:-1]))
         self.assertIn("MARBLE", json.dumps(lab.chats[3]["messages"][:-1]))
         for chat in lab.chats:
-            self.assertEqual(chat["model"], MODEL + ":local")
+            self.assertEqual(chat["model"], MODEL)
             self.assertFalse(chat["think"])
             self.assertEqual(chat["options"]["num_ctx"], 8192)
         for turn in [checks["warm"], checks["cancellation"]["foreground"]]:
@@ -460,9 +460,7 @@ class Qualification(unittest.IsolatedAsyncioTestCase):
             ),
             2,
         )
-        self.assertTrue(
-            all(c["model"] == MODEL + ":local" and not c["think"] for c in fixture.chats)
-        )
+        self.assertTrue(all(c["model"] == MODEL and not c["think"] for c in fixture.chats))
 
     async def test_missing_counts_failed_turns_and_invented_codes_stay_visible(self) -> None:
         fixture = Comparison("quality")

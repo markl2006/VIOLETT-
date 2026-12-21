@@ -42,7 +42,7 @@ $approved = Read-Host 'Approved full SHA-256 digest (64 lowercase hex digits)'
 if ($approved -cnotmatch '^[0-9a-f]{64}$') { throw 'Expected a full lowercase digest' }
 ```
 
-The [adapter](../src/violett/prime/ollama.py) uses a tagged name followed by `:local`. The reference build [Ollama v0.40.22](https://github.com/ollama/ollama/blob/v0.40.22/internal/modelref/modelref_test.go#L36-L42) enforces this on [show](https://github.com/ollama/ollama/blob/v0.40.22/server/routes.go#L1747-L1750) and [chat](https://github.com/ollama/ollama/blob/v0.40.22/server/routes.go#L2955-L2958). It supports [thinking controls](https://github.com/ollama/ollama/blob/v0.40.22/server/model_thinking.go#L57-L91). Verify equivalent behavior on the installed build. Keep the suffix and the default thinking-off policy.
+Use the exact installed tag for each approved model, including `:latest` where applicable. The [adapter](../src/violett/prime/ollama.py) sends that tag unchanged to `/api/show` and `/api/chat`. It never appends `:local`. Keep cloud features disabled on the loopback server and verify the digest for each tag. Phase 1 sends `think: false` even when the model defaults to thinking.
 
 If NVIDIA-SMI works directly but the diagnostic reports `gpu_unavailable`, use the [Windows environment probe](windows-nvml.md). It tests the controlled child environment without requesting inference.
 

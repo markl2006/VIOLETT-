@@ -153,10 +153,7 @@ def _visible(text: str) -> tuple[str, str]:
 
 
 def _parts(frame: dict[str, Any], model: str) -> tuple[str, list[Any]]:
-    reported = frame.get("model", model)
-    if not isinstance(reported, str) or reported.removesuffix(":local") != model.removesuffix(
-        ":local"
-    ):
+    if frame.get("model", model) != model:
         raise ModelError("provider_protocol")
     if type(frame.get("done")) is not bool or (not frame["done"] and frame.get("done_reason")):
         raise ModelError("provider_protocol")
@@ -214,7 +211,9 @@ class OllamaProvider:
             raise ValueError("Missing gateway token")
         if self.token and not re.fullmatch(r"[!-~]+", self.token):
             raise ValueError("Invalid gateway token")
-        if not _MODEL.fullmatch(self.model) or self.model.lower().endswith((":cloud", "-cloud")):
+        # Validate the underlying tag even when the caller explicitly supplied :local.
+        tag = self.model.removesuffix(":local")
+        if not _MODEL.fullmatch(tag) or tag.lower().endswith((":cloud", "-cloud", ":local")):
             raise ValueError("Expected an installed local Ollama model")
         if type(self.context) is not int or self.context < 1:
             raise ValueError("Invalid context window")
@@ -248,9 +247,9 @@ class OllamaProvider:
         enabled = self.allow_thinking and requested is True and advertised and capable
         return ThinkingMode(enabled, capable, default if type(default) is bool else None)
 
-    async def _preflight(self, client: httpx.AsyncClient, model: str, prompt: Inference) -> bool:
+    async def _preflight(self, client: httpx.AsyncClient, prompt: Inference) -> bool:
         # Recheck every round. A local alias can change between two requests.
-        query = {"model": model, "options": {"num_ctx": self.context}}
+        query = {"model": self.model, "options": {"num_ctx": self.context}}
         async with client.stream("POST", "/api/show", json=query) as response:
             raw = bytearray()
             async for data in _body(response, 4 * 1024 * 1024):
@@ -285,7 +284,6 @@ class OllamaProvider:
             raise ModelError("context_limit")
         if not prompt.messages:
             raise ModelError("provider_protocol")
-        model = self.model.removesuffix(":local") + ":local"
         headers = {"Accept-Encoding": "identity"}
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
@@ -294,7 +292,7 @@ class OllamaProvider:
             # Override sampling defaults embedded in the installed Modelfile.
             options.update(temperature=0, seed=42, top_p=1, top_k=1)
         body = {
-            "model": model,
+            "model": self.model,
             "messages": [_message(message) for message in prompt.messages],
             "tools": prompt.definitions,
             "stream": True,
@@ -315,12 +313,12 @@ class OllamaProvider:
             transport=self.transport,
         ) as client:
             # False must be sent at the top level. Omitting it selects the model default.
-            body["think"] = await self._preflight(client, model, prompt)
+            body["think"] = await self._preflight(client, prompt)
             async with client.stream("POST", "/api/chat", json=body) as response:
                 async for frame in _frames(response):
                     if finish:
                         raise ModelError("provider_protocol")
-                    content, proposals = _parts(frame, model)
+                    content, proposals = _parts(frame, self.model)
                     if self.deterministic and frame["message"].get("thinking"):
                         raise ModelError("unexpected_thinking")
                     if frame["done"] and self.observe_usage is not None:

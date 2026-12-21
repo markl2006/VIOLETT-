@@ -295,7 +295,7 @@ async def compare(
         or not 1 <= repeats <= 20
     ):
         raise ValueError("Use 8192, 16384 or 32768 context units and 1 to 20 repeats")
-    current = provider.model.removesuffix(":local")
+    current = provider.model
     models = {
         "configured": current if ":" in current else current + ":latest",
         "9b": "qwen3.5:9b-q4_K_M",
@@ -325,9 +325,7 @@ async def compare(
                 local = replace(provider, model=model, context=window, allow_thinking=False)
                 base = {**row, "digest": digest, "context": window}
                 try:
-                    info = await _metadata(
-                        client, "show", model=model + ":local", options={"num_ctx": window}
-                    )
+                    info = await _metadata(client, "show", model=model, options={"num_ctx": window})
                 except ModelError as exc:
                     yield {**base, "skip": exc.code}
                     continue
