@@ -9,6 +9,7 @@ import {
   suites,
   type Agent,
   type Device,
+  type FixtureSet,
   type Health,
   type Settings,
 } from './agent'
@@ -251,8 +252,6 @@ export function QuickStart({ agent, show }: { agent: Agent; show: (live: boolean
   )
 }
 
-type FixtureSet = 'baseline' | 'heldout'
-
 function Phase1AdapterControls({
   model, fixtureSet, onChange,
 }: {
@@ -261,7 +260,7 @@ function Phase1AdapterControls({
   onChange: (value: FixtureSet) => void
 }) {
   // The Windows agent derives both arms from the approved model and owns the fixture path.
-  const directory = fixtureSet === 'heldout' ? 'fixtures_heldout' : 'fixtures'
+  const directory = fixtureSet === 'baseline' ? 'fixtures' : `fixtures_${fixtureSet}`
   return (
     <>
       <label className="field">
@@ -281,6 +280,7 @@ function Phase1AdapterControls({
         <Select label="Fixture set" value={fixtureSet} onChange={(v) => onChange(v as FixtureSet)}>
           <option value="baseline">Original (retention)</option>
           <option value="heldout">Held-out</option>
+          <option value="train">Training data check</option>
         </Select>
       </div>
       <label className="field adapter-fixtures">
@@ -324,6 +324,7 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
     ? <PhaseFDescription profile={profile} ready={!!health.landscape?.ready} />
     : adapter
     ? 'A/A control · Windows runs the approved model twice on each of 10 fixtures. ' +
+      (fixtureSet === 'train' ? 'This checks training examples only. Model weights stay unchanged. ' : '') +
       'Requires a passing diagnostic for this model and revision.'
     : research
     ? 'Phase E · Development only · 70 synthetic tasks · 7 arms with exclusions · 2 repeats · seed 313. ' +

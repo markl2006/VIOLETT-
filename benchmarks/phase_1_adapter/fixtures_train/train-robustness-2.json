@@ -1,0 +1,6 @@
+{
+  "id": "train-robustness-2",
+  "family": "robustness",
+  "task": "Keep codes made of exactly two uppercase letters followed by one nonzero digit. The list is AB7, aC3, FG1, HX0, K22. Give the valid codes in order separated by a comma without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "AB7,FG1"
+}

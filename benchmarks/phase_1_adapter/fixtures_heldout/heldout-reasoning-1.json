@@ -1,6 +1,6 @@
 {
   "id": "heldout-reasoning-1",
   "family": "reasoning",
-  "task": "A bakery charges 4 dollars per muffin. In every complete group of 3 muffins, one of those 3 is free. How many dollars do you pay for 8 muffins? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "task": "Muffins cost 4 dollars each. Every third muffin is free. How many dollars do you pay for 8 muffins? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
   "expected": "24"
 }

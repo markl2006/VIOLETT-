@@ -1,6 +1,6 @@
 {
   "id": "heldout-memory-1",
   "family": "memory",
-  "task": "Lockers A, B and C contain cards numbered 27, 64 and 91 respectively. Swap the cards in A and B. Then replace the card in B with card 38. What two-digit number is now in A? Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "task": "Locker A holds card 27, B holds 64 and C holds 91. Swap the cards in A and B. Then replace the card in B with card 38. What two-digit number is now in A? Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
   "expected": "64"
 }

@@ -12,6 +12,7 @@ from .contracts import Row, Settings, require, utc
 FIXTURE_DIRS = {
     "baseline": adapter.DEFAULT_FIXTURES_DIR,
     "heldout": adapter.HELDOUT_FIXTURES_DIR,
+    "train": adapter.TRAIN_FIXTURES_DIR,
 }
 
 

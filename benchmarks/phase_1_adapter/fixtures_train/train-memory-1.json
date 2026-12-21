@@ -1,0 +1,6 @@
+{
+  "id": "train-memory-1",
+  "family": "memory",
+  "task": "When I saved a copy of my project its name was Finch. I renamed the original to Orbit and then to Sol. The copy was never renamed. What is the name of the copy? Keep the original capitalization. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "Finch"
+}

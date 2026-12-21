@@ -15,6 +15,7 @@ from .. import lab_trace
 
 DEFAULT_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures"
 HELDOUT_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_heldout"
+TRAIN_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train"
 _URL = "http://127.0.0.1:11434"
 _BUDGET = Budget(context_tokens=6144, output_tokens=2048, seconds=120)
 
@@ -22,7 +23,7 @@ _BUDGET = Budget(context_tokens=6144, output_tokens=2048, seconds=120)
 def fixture_path(directory: str) -> Path:
     """Resolve bundled sets beside this module, independent of the worker's cwd."""
     path = Path(directory)
-    if directory in (DEFAULT_FIXTURES_DIR, HELDOUT_FIXTURES_DIR):
+    if directory in (DEFAULT_FIXTURES_DIR, HELDOUT_FIXTURES_DIR, TRAIN_FIXTURES_DIR):
         return Path(__file__).with_name(path.name)
     return path
 

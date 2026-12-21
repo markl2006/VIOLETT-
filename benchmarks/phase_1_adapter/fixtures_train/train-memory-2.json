@@ -1,0 +1,6 @@
+{
+  "id": "train-memory-2",
+  "family": "memory",
+  "task": "The scoreboard shows Red 12, Blue 9 and Gold 14. Correct Red to 16, then correct Gold to 11. Give the final scores for Blue and Gold in that order, separated by a hyphen without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "9-11"
+}

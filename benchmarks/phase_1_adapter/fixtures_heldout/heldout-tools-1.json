@@ -1,6 +1,6 @@
 {
   "id": "heldout-tools-1",
   "family": "tools",
-  "task": "A shipping tool returns (name, price in dollars, delivery days) for four options. The rows are (Swift,12,1), (Fern,6,4), (Pine,8,2) and (Oak,7,3). Which option is cheapest among those that arrive in at most 2 days? Give its name with the original capitalization. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "task": "A shipping tool lists (name, price, days) as (Swift,12,1), (Fern,6,4), (Pine,8,2) and (Oak,7,3). Give the name of the cheapest option that arrives in at most 2 days. Keep the original capitalization. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
   "expected": "Pine"
 }

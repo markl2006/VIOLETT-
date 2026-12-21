@@ -235,6 +235,7 @@ it('only lists the adapter when the paired agent advertises it', async () => {
 it.each([
   ['baseline', 'benchmarks/phase_1_adapter/fixtures'],
   ['heldout', 'benchmarks/phase_1_adapter/fixtures_heldout'],
+  ['train', 'benchmarks/phase_1_adapter/fixtures_train'],
 ])('shows the approved adapter inputs and submits %s settings', async (configuration, directory) => {
   const adapter = { ...settings, suite: 'phase_1_adapter', configuration }
   const active = { ...run, settings: adapter }
@@ -248,13 +249,15 @@ it.each([
   await screen.findByText('Connected')
   click('Tests')
   change('Test suite', 'qualification')
+  expect(screen.queryByRole('option', { name: 'Training data check' })).toBeNull()
   change('Configuration', 'heldout')
   change('Repetitions', '3')
   change('Schedule seed', '72')
   change('Test suite', adapter.suite)
   expect(screen.getByRole('option', { name: 'Phase 1 adapter' })).toBeTruthy()
   expect(screen.getByLabelText<HTMLSelectElement>('Fixture set').value).toBe('baseline')
-  if (configuration === 'heldout') change('Fixture set', 'heldout')
+  if (configuration !== 'baseline') change('Fixture set', configuration)
+  expect(!!screen.queryByText(/Model weights stay unchanged/)).toBe(configuration === 'train')
   for (const [label, name, value] of [
     ['Baseline model', 'baseline_model', 'qwen3.5:9b'],
     ['Candidate model', 'candidate_model', 'qwen3.5:9b'],

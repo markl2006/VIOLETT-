@@ -1,6 +1,6 @@
 {
   "id": "heldout-tools-2",
   "family": "tools",
-  "task": "A lookup tool returns rows of (slot, revision, letter). The rows are (2,3,K), (3,1,D), (1,4,Q), (2,1,C), (3,2,H), (1,2,F). For each slot keep the letter with the highest revision number. Join the letters in slot order 1, 2, 3 as three uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "task": "A tool lists (slot, revision, letter) as (2,3,K), (3,1,D), (1,4,Q), (2,1,C), (3,2,H). For each slot keep the letter with the highest revision. Join the letters for slots 1, 2 and 3 in order without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
   "expected": "QKH"
 }

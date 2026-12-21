@@ -1,6 +1,6 @@
 {
   "id": "heldout-planning-2",
   "family": "planning",
-  "task": "A train departs at 10:12. You must reach the platform at least 7 minutes early. Walking from home to the station entrance takes 18 minutes, then walking to the platform takes 6 minutes. What is the latest time you can leave home? Use HH:MM with a leading zero if needed. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "task": "A train leaves at 10:12. You must reach the platform 7 minutes early. Walking from home to the station takes 18 minutes, then reaching the platform takes 6 more. Give the latest time to leave home in HH:MM with a leading zero. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
   "expected": "09:41"
 }

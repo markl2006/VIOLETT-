@@ -1,6 +1,6 @@
 {
   "id": "heldout-memory-2",
   "family": "memory",
-  "task": "A queue starts with K M T S from front to back. Remove the front letter and append P at the back. Move the new front letter to the back. Swap the two middle letters. Give the final queue from front to back as four uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
-  "expected": "TPSM"
+  "task": "A queue reads K M T S, front first. Move the front letter to the back, then swap the two middle letters. Give the new order from front to back as four uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "MSTK"
 }

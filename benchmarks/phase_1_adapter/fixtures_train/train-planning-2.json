@@ -1,0 +1,6 @@
+{
+  "id": "train-planning-2",
+  "family": "planning",
+  "task": "Two machines start at 14:20. Printing takes 12 minutes and cutting takes 18 minutes. Packing can start only when both machines finish. Packing takes 5 minutes. What is the earliest time packing can finish? Use HH:MM. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "14:43"
+}

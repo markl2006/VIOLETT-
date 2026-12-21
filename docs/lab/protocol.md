@@ -33,7 +33,7 @@ No supplied paths, commands, environment, model URLs or Git refs.
 
 ```ts
 type Settings = { suite: 'compatibility'|'diagnostic'|'qualification'|'ifeval'|'mmlu_pro'|'phase_1_adapter',
-  model: string, context: number, configuration: 'baseline'|'heldout',
+  model: string, context: number, configuration: 'baseline'|'heldout'|'train',
   repeats: number, seed: number }
 type Run = { id: string, status: 'running'|'cancelling'|'succeeded'|'failed'|'cancelled'|'interrupted',
   settings: Settings, utc: string, commit: string, last_seq: number, error: string|null }
@@ -65,7 +65,12 @@ The Agent maps `configuration` to a local `fixtures_dir` and records it in the r
 | Configuration | Fixture directory | Purpose |
 | --- | --- | --- |
 | `baseline` (default) | `benchmarks/phase_1_adapter/fixtures` | Original retention check |
-| `heldout` | `benchmarks/phase_1_adapter/fixtures_heldout` | Harder exact-answer tasks |
+| `heldout` | `benchmarks/phase_1_adapter/fixtures_heldout` | Held-out evaluation |
+| `train` | `benchmarks/phase_1_adapter/fixtures_train` | Check the LoRA training examples |
+
+Only the adapter accepts `train`. A Lab run scores the selected examples and
+leaves model weights unchanged. For LoRA training, load only the JSON files in
+`fixtures_train/`. Reserve `fixtures/` and `fixtures_heldout/` for evaluation.
 
 Run each set separately with context 8192, seed 313 and one repeat. Both arms use
 the same approved model for the Agent's A/A control. Identical scores produce

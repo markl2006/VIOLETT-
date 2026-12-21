@@ -36,6 +36,10 @@ class RegistryTests(unittest.TestCase):
             {"configuration": "../other"},
             {"configuration": "heldout", "seed": 72},
             {"configuration": "heldout", "repeats": 2},
+            {"configuration": "train", "seed": 72},
+            {"configuration": "train", "repeats": 2},
+            {"suite": "qualification", "configuration": "train"},
+            {"suite": "diagnostic", "configuration": "train"},
             {"repeats": 2},
         ):
             with self.subTest(override=override), self.assertRaises(Fault):
@@ -43,7 +47,11 @@ class RegistryTests(unittest.TestCase):
 
     def test_agent_rejects_unapproved_paths_before_inference(self):
         fixture = Fixture()
-        for path in ("../other", adapter.HELDOUT_FIXTURES_DIR + "/../other"):
+        for path in (
+            "../other",
+            adapter.HELDOUT_FIXTURES_DIR + "/../other",
+            adapter.TRAIN_FIXTURES_DIR + "/../fixtures_heldout",
+        ):
             with self.subTest(path=path), self.assertRaisesRegex(Fault, "invalid_request"):
                 asyncio.run(run_adapter(fixture.provider, CONFIG.digest, fixtures_dir=path))
         self.assertEqual(fixture.calls, [])
@@ -61,6 +69,7 @@ class RegistryTests(unittest.TestCase):
         for configuration, directory in (
             ("baseline", "benchmarks/phase_1_adapter/fixtures"),
             ("heldout", "benchmarks/phase_1_adapter/fixtures_heldout"),
+            ("train", "benchmarks/phase_1_adapter/fixtures_train"),
         ):
             with self.subTest(configuration=configuration):
                 self._verify_adapter_run(configuration, directory)

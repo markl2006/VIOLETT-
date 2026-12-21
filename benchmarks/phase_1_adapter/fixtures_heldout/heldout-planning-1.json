@@ -1,6 +1,6 @@
 {
   "id": "heldout-planning-1",
   "family": "planning",
-  "task": "Schedule jobs A, B, C and D once each in four slots. C must immediately follow A. D must come before A. B cannot be first or last. Give the schedule as four uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "task": "Schedule A, B, C and D once each. C must immediately follow A. D goes before A. B cannot be first or last. Give the order as four uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
   "expected": "DBAC"
 }

@@ -183,7 +183,10 @@ class Settings:
             except ValueError:
                 raise Fault("invalid_request") from None
             return settings
-        require(settings.configuration in ("baseline", "heldout"))
+        require(
+            settings.configuration in ("baseline", "heldout")
+            or (settings.suite == "phase_1_adapter" and settings.configuration == "train")
+        )
         if settings.suite in RESEARCH:
             require(
                 (settings.repeats, settings.seed, settings.configuration) == (2, 313, "baseline")

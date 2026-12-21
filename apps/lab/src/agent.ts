@@ -21,11 +21,12 @@ export const pilot = (suite?: string | null): suite is Pilot =>
 export type Benchmark = 'ifeval' | 'mmlu_pro'
 export const standardized = (suite?: string | null): suite is Benchmark =>
   suite === 'ifeval' || suite === 'mmlu_pro'
+export type FixtureSet = 'baseline' | 'heldout' | 'train'
 export type Settings = {
   suite: keyof typeof suites
   model: string
   context: number
-  configuration: 'baseline' | 'heldout' | ProfileSlug
+  configuration: FixtureSet | ProfileSlug
   repeats: number
   seed: number
 }

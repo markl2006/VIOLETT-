@@ -19,6 +19,18 @@ fn settings(suite: Suite) -> Settings {
 }
 
 #[test]
+fn training_fixtures_are_exclusive_to_the_adapter() {
+    let mut s = settings(Suite::Phase1Adapter);
+    s.configuration = "train".into();
+    assert!(s.valid());
+    s.repeats = 2;
+    assert!(!s.valid());
+    s.repeats = 1;
+    s.suite = Suite::Qualification;
+    assert!(!s.valid());
+}
+
+#[test]
 fn landscape_requires_negotiated_support_and_matching_diagnostic() {
     let mut message = json!({
         "v":1, "platform":"Windows", "python":"3.11", "commit":"c".repeat(40),
@@ -474,6 +486,7 @@ fn private_agent_contract() {
         (Suite::Diagnostic, "baseline", 1),
         (Suite::Phase1Adapter, "baseline", 1),
         (Suite::Phase1Adapter, "heldout", 1),
+        (Suite::Phase1Adapter, "train", 1),
         (Suite::Qualification, "baseline", 1),
         (Suite::Qualification, "heldout", 1),
         (Suite::Ifeval, "baseline", 1),
@@ -519,7 +532,7 @@ fn private_agent_contract() {
         let id = saved.unwrap();
         let batch = group.get_or_insert_with(|| id.clone());
         // A report batch can contain only one run of each suite.
-        if repeats == 1 && !(suite == Suite::Phase1Adapter && conf == "heldout") {
+        if repeats == 1 && (suite != Suite::Phase1Adapter || conf == "baseline") {
             db.group_run(&id, batch).unwrap();
             db.group_run(&id, batch).unwrap();
             assert!(db.group_run(&id, &"0".repeat(64)).is_err());
@@ -581,10 +594,11 @@ fn private_agent_contract() {
             );
         } else if suite == Suite::Phase1Adapter {
             let report = &loaded["remote"]["report"];
-            let fixtures_dir = if conf == "heldout" {
-                "benchmarks/phase_1_adapter/fixtures_heldout"
-            } else {
-                "benchmarks/phase_1_adapter/fixtures"
+            let fixtures_dir = match conf {
+                "baseline" => "benchmarks/phase_1_adapter/fixtures",
+                "heldout" => "benchmarks/phase_1_adapter/fixtures_heldout",
+                "train" => "benchmarks/phase_1_adapter/fixtures_train",
+                _ => unreachable!(),
             };
             assert_eq!(report["suite"], "phase_1_adapter");
             assert_eq!(

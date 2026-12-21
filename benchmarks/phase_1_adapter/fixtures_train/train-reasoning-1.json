@@ -1,0 +1,6 @@
+{
+  "id": "train-reasoning-1",
+  "family": "reasoning",
+  "task": "A ribbon is 95 cm long. Leave 5 cm unused at each end. How many complete 10 cm pieces can you cut from the rest? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "8"
+}
