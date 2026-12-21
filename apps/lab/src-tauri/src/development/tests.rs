@@ -9,16 +9,34 @@ fn state(phase: &str, target: &str) -> State {
     }
 }
 
-fn begin(root: &Path) -> Attempt {
-    Attempt::begin(
-        root,
-        &"a".repeat(40),
-        &"b".repeat(40),
-        &"c".repeat(40),
-        "qwen3.5:9b",
-        &"d".repeat(64),
-    )
+fn health() -> crate::protocol::Health {
+    serde_json::from_value(serde_json::json!({
+        "v":1, "platform":"Windows", "python":"3.11", "commit":"b".repeat(40),
+        "model":"qwen3.5:9b", "digest":"d".repeat(64), "contexts":[8192],
+        "suites":["diagnostic","phase_1_adapter"], "report_v":1
+    }))
     .unwrap()
+}
+
+fn begin(root: &Path) -> Attempt {
+    Attempt::begin(root, &"a".repeat(40), &"c".repeat(40), &health()).unwrap()
+}
+
+#[test]
+fn update_attests_both_approvals_across_restarts() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut prior = health();
+    let single = begin(dir.path());
+    assert!(single.matches_models(&prior));
+    prior.candidate_model = Some("violett-adapter-1".into());
+    prior.candidate_digest = Some("e".repeat(64));
+    assert!(!single.matches_models(&prior));
+    Attempt::begin(dir.path(), &"a".repeat(40), &"c".repeat(40), &prior).unwrap();
+    let pin = Attempt::latest(dir.path()).unwrap().unwrap();
+    assert!(pin.matches_models(&prior));
+    assert!(!pin.matches_models(&health()));
+    prior.candidate_digest = Some("f".repeat(64));
+    assert!(!pin.matches_models(&prior));
 }
 
 #[test]

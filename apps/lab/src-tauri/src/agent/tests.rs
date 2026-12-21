@@ -11,11 +11,78 @@ fn settings(suite: Suite) -> Settings {
     Settings {
         suite,
         model: "qwen3.5:9b-q4_K_M".into(),
+        candidate_model: None,
+        candidate_digest: None,
         context: 8192,
         configuration: "baseline".into(),
         seed: 313,
         repeats: 1,
     }
+}
+
+#[test]
+fn training_fixtures_are_exclusive_to_the_adapter() {
+    let mut s = settings(Suite::Phase1Adapter);
+    s.configuration = "train".into();
+    assert!(s.valid());
+    s.repeats = 2;
+    assert!(!s.valid());
+    s.repeats = 1;
+    s.suite = Suite::Qualification;
+    assert!(!s.valid());
+}
+
+#[test]
+fn adapter_candidate_must_match_the_negotiated_pair() {
+    let mut health = json!({
+        "v":1, "report_v":1, "platform":"Windows", "python":"3.11", "commit":"c".repeat(40),
+        "model":"qwen3.5:9b-q4_K_M", "digest":"d".repeat(64), "contexts":[8192],
+        "suites":["compatibility","diagnostic","qualification","phase_1_adapter"]
+    });
+    let parse = |v: &Value| serde_json::from_value::<Health>(v.clone()).unwrap();
+    let legacy = parse(&health);
+    let mut s = settings(Suite::Phase1Adapter);
+    assert!(legacy.valid() && legacy.allows(&s));
+    for key in ["candidate_model", "candidate_digest"] {
+        assert!(json!(s).get(key).is_none() && json!(legacy).get(key).is_none());
+    }
+    s.candidate_model = Some("violett-adapter-1".into());
+    assert!(!s.valid());
+    s.candidate_digest = Some("e".repeat(64));
+    assert!(s.valid() && !legacy.allows(&s));
+    health["candidate_model"] = json!(s.candidate_model);
+    assert!(!parse(&health).valid());
+    health["candidate_digest"] = json!(s.candidate_digest);
+    let approved = parse(&health);
+    assert!(approved.valid() && approved.allows(&s));
+    assert!(approved.allows(&settings(Suite::Phase1Adapter)));
+    for (key, value) in [
+        ("candidate_digest", json!("f".repeat(64))),
+        ("candidate_model", json!("other")),
+        ("suite", json!("diagnostic")),
+    ] {
+        let mut other = json!(s);
+        other[key] = value;
+        assert!(!approved.allows(&serde_json::from_value(other).unwrap()));
+    }
+    for bad in [
+        "",
+        "a/adapter",
+        "a:local",
+        "a:cloud",
+        "a-cloud",
+        "x:x:x",
+        "a:",
+        "x:.",
+        &s.model,
+    ] {
+        health["candidate_model"] = json!(bad);
+        assert!(!parse(&health).valid(), "{bad}");
+    }
+    health["candidate_model"] = json!("violett-adapter-1:q4_K_M");
+    assert!(parse(&health).valid());
+    health["candidate_digest"] = json!("E".repeat(64));
+    assert!(!parse(&health).valid());
 }
 
 #[test]
@@ -384,6 +451,78 @@ fn verify_landscape_history(db: &Archive, loaded: &Value, settings: &Settings) {
     assert!(bad.validate().is_err());
 }
 
+fn verify_adapter_comparison(link: &Link, db: &mut Archive, pin: &Expected) {
+    let health = link.health().unwrap();
+    let mut s = settings(Suite::Phase1Adapter);
+    s.configuration = "heldout".into();
+    s.candidate_model = Some("violett-adapter-1".into());
+    s.candidate_digest = Some("e".repeat(64));
+    assert!(health.allows(&s));
+    assert!(link.start(s.clone(), db, None).is_err());
+    for changed in ["candidate_model", "candidate_digest"] {
+        let mut other = json!(s);
+        other[changed] = json!("f".repeat(64));
+        let other = serde_json::from_value(other).unwrap();
+        assert!(link.start(other, db, Some(pin)).is_err());
+    }
+    let start = link.start(s.clone(), db, Some(pin)).unwrap();
+    assert_eq!(start.settings, s);
+    let mut cursor = 0;
+    let mut archived = None;
+    for _ in 0..500 {
+        let page = link.sync(db, &start.id, cursor).unwrap();
+        cursor += page.events.len() as u32;
+        if page.archived.is_some() {
+            assert_eq!(page.run.status, "succeeded", "{:?}", page.run.error);
+            archived = page.archived;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let loaded = serde_json::to_value(db.load(&archived.unwrap()).unwrap()).unwrap();
+    let remote = &loaded["remote"];
+    assert_eq!(remote["run"]["settings"], json!(s));
+    let r = &remote["report"];
+    assert_eq!(r["result"]["delta"], 1.0);
+    assert_eq!(r["result"]["passed"], true);
+    assert_eq!(r["baseline_model"], s.model);
+    assert_eq!(r["candidate_model"], "violett-adapter-1");
+    assert_eq!(r["checks"]["model"]["digest"], pin.digest);
+    assert_eq!(
+        r["checks"]["candidate_model"]["tag"],
+        "violett-adapter-1:latest"
+    );
+    assert_eq!(r["checks"]["candidate_model"]["digest"], "e".repeat(64));
+    let validate = |data| {
+        serde_json::from_value::<crate::protocol::Remote>(data)
+            .unwrap()
+            .validate()
+    };
+    validate(remote.clone()).unwrap();
+    for (field, value) in [
+        ("/report/candidate_model", json!(s.model)),
+        ("/report/config/candidate_model", json!(s.model)),
+        ("/report/checks/model/digest", json!("1".repeat(64))),
+        ("/report/checks/candidate_model/digest", json!(pin.digest)),
+        ("/events/0/data/candidate_digest", json!("1".repeat(64))),
+        ("/run/settings/candidate_digest", json!("1".repeat(64))),
+    ] {
+        let mut bad = remote.clone();
+        *bad.pointer_mut(field).unwrap() = value;
+        assert!(validate(bad).is_err(), "{field}");
+    }
+    let mut bad = remote.clone();
+    let identity = bad["events"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|e| e["kind"] == "model_identity" && e["data"]["tag"] == "violett-adapter-1:latest")
+        .unwrap();
+    identity["data"]["tag"] = json!(s.model);
+    identity["data"]["digest"] = json!(pin.digest);
+    assert!(validate(bad).is_err());
+}
+
 // This test-only HTTP client and Python fixture cannot be selected in the app.
 // No Tailscale reconfiguration, Keychain write, persistent report or live model.
 #[test]
@@ -474,6 +613,7 @@ fn private_agent_contract() {
         (Suite::Diagnostic, "baseline", 1),
         (Suite::Phase1Adapter, "baseline", 1),
         (Suite::Phase1Adapter, "heldout", 1),
+        (Suite::Phase1Adapter, "train", 1),
         (Suite::Qualification, "baseline", 1),
         (Suite::Qualification, "heldout", 1),
         (Suite::Ifeval, "baseline", 1),
@@ -519,7 +659,7 @@ fn private_agent_contract() {
         let id = saved.unwrap();
         let batch = group.get_or_insert_with(|| id.clone());
         // A report batch can contain only one run of each suite.
-        if repeats == 1 && !(suite == Suite::Phase1Adapter && conf == "heldout") {
+        if repeats == 1 && (suite != Suite::Phase1Adapter || conf == "baseline") {
             db.group_run(&id, batch).unwrap();
             db.group_run(&id, batch).unwrap();
             assert!(db.group_run(&id, &"0".repeat(64)).is_err());
@@ -581,10 +721,11 @@ fn private_agent_contract() {
             );
         } else if suite == Suite::Phase1Adapter {
             let report = &loaded["remote"]["report"];
-            let fixtures_dir = if conf == "heldout" {
-                "benchmarks/phase_1_adapter/fixtures_heldout"
-            } else {
-                "benchmarks/phase_1_adapter/fixtures"
+            let fixtures_dir = match conf {
+                "baseline" => "benchmarks/phase_1_adapter/fixtures",
+                "heldout" => "benchmarks/phase_1_adapter/fixtures_heldout",
+                "train" => "benchmarks/phase_1_adapter/fixtures_train",
+                _ => unreachable!(),
             };
             assert_eq!(report["suite"], "phase_1_adapter");
             assert_eq!(
@@ -629,6 +770,8 @@ fn private_agent_contract() {
         }
     }
     let mut db = Archive::open(dir.path()).unwrap();
+    verify_adapter_comparison(&link, &mut db, &expected);
+    count += 1;
     let start = link
         .start(settings(Suite::Compatibility), &db, None)
         .unwrap();

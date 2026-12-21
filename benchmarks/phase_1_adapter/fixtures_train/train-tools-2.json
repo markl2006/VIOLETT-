@@ -1,0 +1,6 @@
+{
+  "id": "train-tools-2",
+  "family": "tools",
+  "task": "A stopwatch tool returned {\"lap_seconds\":[35,29,41],\"void_lap\":2}. Lap numbers start at 1. What is the total time in seconds excluding the void lap? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "76"
+}

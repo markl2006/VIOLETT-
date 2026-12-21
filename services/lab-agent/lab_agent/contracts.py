@@ -2,7 +2,7 @@
 
 import json
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Literal, NotRequired, TypedDict
 
@@ -24,6 +24,7 @@ LANDSCAPE = ("ifeval", "mmlu_pro")
 RESEARCH = {"assistant_pilot": "practical", "assistant_matched": "equal_budget"}
 PILOTS = (*RESEARCH, "phase_f")
 MODELS = ("qwen3.5:9b", "qwen3.5:9b-q4_K_M")
+_LOCAL_TAG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*(?::[A-Za-z0-9_][A-Za-z0-9_.-]*)?")
 CONTEXT = 8192
 EVENT_LIMIT = 64 * 1024
 REPORT_LIMIT = 8 * 1024 * 1024
@@ -92,6 +93,11 @@ def hex_id(text: object, length: int) -> bool:
     return type(text) is str and len(text) == length and bool(re.fullmatch("[0-9a-f]+", text))
 
 
+def canonical_tag(name: str) -> str:
+    """Ollama lists an untagged local name with its default tag."""
+    return name if ":" in name else name + ":latest"
+
+
 _PRIVATE = {
     "reasoning",
     "thinking_content",
@@ -150,11 +156,46 @@ class Config:
     commit: str
     digest: str
     model: str = MODELS[0]
+    candidate_model: str | None = None
+    candidate_digest: str | None = None
 
     def __post_init__(self) -> None:
         require(hex_id(self.commit, 40), "invalid_commit")
         require(hex_id(self.digest, 64), "invalid_digest")
         require(self.model in MODELS, "invalid_model")
+        if self.candidate_model is None:
+            require(self.candidate_digest is None, "invalid_candidate_model")
+        elif self.candidate_model == self.model:
+            require(self.candidate_digest in (None, self.digest), "invalid_candidate_digest")
+            # A/A always uses the baseline approval and the original wire record.
+            object.__setattr__(self, "candidate_model", None)
+            object.__setattr__(self, "candidate_digest", None)
+        else:
+            name = self.candidate_model
+            require(
+                type(name) is str
+                and len(name) <= 128
+                and _LOCAL_TAG.fullmatch(name) is not None
+                and not name.lower().endswith((":local", ":cloud", "-cloud")),
+                "invalid_candidate_model",
+            )
+            require(hex_id(self.candidate_digest, 64), "invalid_candidate_digest")
+
+    def to_wire(self) -> Row:
+        return {key: value for key, value in asdict(self).items() if value is not None}
+
+    def resolve_candidate(
+        self, candidate_model: str | None = None, candidate_digest: str | None = None
+    ) -> tuple[str, str]:
+        """A client can select a local approval or pin it, never supply an approval."""
+        if candidate_model is None or candidate_model == self.model:
+            model, digest = self.model, self.digest
+        else:
+            if candidate_model != self.candidate_model or self.candidate_digest is None:
+                raise Fault("unapproved_candidate")
+            model, digest = candidate_model, self.candidate_digest
+        require(candidate_digest in (None, digest), "candidate_digest_mismatch")
+        return model, digest
 
 
 @dataclass(frozen=True)
@@ -165,15 +206,34 @@ class Settings:
     configuration: str
     repeats: int
     seed: int
+    candidate_model: str | None = None
+    candidate_digest: str | None = None
+
+    def to_wire(self) -> Row:
+        """Preserve the six-field representation for legacy clients and A/A replay."""
+        return {key: value for key, value in asdict(self).items() if value is not None}
 
     @classmethod
     def parse(cls, obj: Row, config: Config) -> "Settings":
-        require(type(obj) is dict and obj.keys() == cls.__annotations__.keys())
+        optional = {"candidate_model", "candidate_digest"}
+        require(
+            type(obj) is dict and obj.keys() - optional == cls.__annotations__.keys() - optional
+        )
         settings = cls(**obj)
         require(settings.suite in SUITES + LANDSCAPE + PILOTS and settings.model == config.model)
         require(type(settings.context) is int and settings.context == CONTEXT)
         require(type(settings.repeats) is int and 1 <= settings.repeats <= 5)
         require(type(settings.seed) is int and 0 <= settings.seed <= 2**31 - 1)
+        if obj.keys() & optional:
+            require(settings.suite == "phase_1_adapter" and type(settings.candidate_model) is str)
+            require("candidate_digest" not in obj or type(settings.candidate_digest) is str)
+            model, digest = config.resolve_candidate(
+                settings.candidate_model, settings.candidate_digest
+            )
+            if model == config.model:
+                settings = replace(settings, candidate_model=None, candidate_digest=None)
+            else:
+                settings = replace(settings, candidate_digest=digest)
         if settings.suite == "phase_f":
             from benchmarks.phase_f.protocol import Profile
 
@@ -183,7 +243,10 @@ class Settings:
             except ValueError:
                 raise Fault("invalid_request") from None
             return settings
-        require(settings.configuration in ("baseline", "heldout"))
+        require(
+            settings.configuration in ("baseline", "heldout")
+            or (settings.suite == "phase_1_adapter" and settings.configuration == "train")
+        )
         if settings.suite in RESEARCH:
             require(
                 (settings.repeats, settings.seed, settings.configuration) == (2, 313, "baseline")
@@ -235,6 +298,8 @@ class Health(Sample):
     commit: str
     model: str
     digest: str
+    candidate_model: NotRequired[str]
+    candidate_digest: NotRequired[str]
     contexts: list[int]
     suites: list[str]
     latest: Run | None
@@ -247,7 +312,7 @@ def new_run(name: str, settings: Settings, config: Config) -> Run:
     return Run(
         id=name,
         status="running",
-        settings=asdict(settings),
+        settings=settings.to_wire(),
         utc=utc(),
         commit=config.commit,
         last_seq=0,

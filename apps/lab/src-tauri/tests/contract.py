@@ -9,12 +9,15 @@ from lab_agent import Agent, Config, Server
 from lab_agent.development import Development
 from test_diagnostics import DIGEST, MODEL, Fixture, ram
 from test_lab_agent import MixedPerformance
+from test_lab_agent_registry import CANDIDATE, CANDIDATE_DIGEST, PairedFixture
 from test_lab_landscape import Driver, injected
 from test_qualification_v11 import Heldout
 
 from benchmarks.diagnostics import diagnose
 from benchmarks.lab_trace import capture
+from benchmarks.phase_1_adapter.evaluate import HELDOUT_FIXTURES_DIR
 from benchmarks.qualification import qualify
+from violett.prime.gate import load_fixtures
 
 
 def fixture(config, settings, emit, stop):
@@ -32,7 +35,11 @@ def fixture(config, settings, emit, stop):
             "simulations": asyncio.run(worker.simulations()),
         }
     if settings.suite == "phase_1_adapter":
-        driver = Fixture()
+        if settings.candidate_model:
+            driver = PairedFixture(MODEL, DIGEST)
+            driver.answers = {f.task: f.expected for f in load_fixtures(HELDOUT_FIXTURES_DIR)}
+        else:
+            driver = Fixture()
         client = httpx.AsyncClient
 
         def offline(**kwargs):
@@ -79,7 +86,8 @@ def fixture(config, settings, emit, stop):
 
 
 if __name__ == "__main__":
-    agent = Agent(":memory:", Config("c" * 40, DIGEST, MODEL), runner=fixture)
+    approved = Config("c" * 40, DIGEST, MODEL, CANDIDATE, CANDIDATE_DIGEST)
+    agent = Agent(":memory:", approved, runner=fixture)
     # Exercise the actual authenticated manager routes without touching a checkout.
     development = Development(
         agent, lambda target, attempt: development.publish("ready", target, attempt)

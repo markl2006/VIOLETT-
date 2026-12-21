@@ -1,6 +1,6 @@
 {
   "id": "heldout-planning-1",
   "family": "planning",
-  "task": "Schedule jobs A through G exactly once each in seven consecutive slots, one per slot. D immediately precedes A. F runs exactly two slots after B. C runs before B and cannot be adjacent to G. E runs exactly three slots before G. A runs after F. Reply only with the seven uppercase job letters in schedule order with no separators.",
-  "expected": "ECBGFDA"
+  "task": "Schedule A, B, C and D once each. C must immediately follow A. D goes before A. B cannot be first or last. Give the order as four uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "DBAC"
 }

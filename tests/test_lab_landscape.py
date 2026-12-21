@@ -7,7 +7,7 @@ import tempfile
 import threading
 import unittest
 from copy import deepcopy
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -315,7 +315,7 @@ class SmokeRuntime(unittest.TestCase):
 
 
 def request(index, suite="ifeval", **changes):
-    return {"id": f"{index:032x}", "settings": {**asdict(settings(suite)), **changes}}
+    return {"id": f"{index:032x}", "settings": {**settings(suite).to_wire(), **changes}}
 
 
 class SmokeAgent(unittest.TestCase):

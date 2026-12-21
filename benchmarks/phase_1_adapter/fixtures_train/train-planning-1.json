@@ -1,0 +1,6 @@
+{
+  "id": "train-planning-1",
+  "family": "planning",
+  "task": "Art, Film and Music each need one slot, either morning, noon or evening. Each slot holds one talk. Music must be at noon and Film must be earlier than Art. Which talk is in the morning? Preserve capitalization. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "Film"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-tools-1",
+  "family": "tools",
+  "task": "A directory tool returned {\"user\":\"mila\",\"home\":{\"zone\":\"east\"},\"work\":{\"zone\":\"west\"}}. What is the zone for Mila's work address? Give the lowercase value. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "west"
+}

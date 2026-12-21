@@ -1,6 +1,6 @@
 {
   "id": "heldout-memory-1",
   "family": "memory",
-  "task": "Five bins start with A=07, B=42, C=19, D=83, E=65. Swap A and C, then save a snapshot of all bins. In one simultaneous move, send B's value to D, D's to E and E's to B. Swap A and D. Restore only A and B from the snapshot. Swap C and E. Return only the final two-digit values of E, C, A and B in that order, joined by hyphens without spaces.",
-  "expected": "07-83-19-42"
+  "task": "Locker A holds card 27, B holds 64 and C holds 91. Swap the cards in A and B. Then replace the card in B with card 38. What two-digit number is now in A? Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "64"
 }

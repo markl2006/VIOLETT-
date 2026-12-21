@@ -6,14 +6,21 @@ from pathlib import Path
 import pytest
 
 from benchmarks import lab_trace
-from benchmarks.phase_1_adapter.evaluate import DEFAULT_FIXTURES_DIR, HELDOUT_FIXTURES_DIR, evaluate
-from violett.prime.gate import load_fixtures
+from benchmarks.phase_1_adapter.evaluate import (
+    DEFAULT_FIXTURES_DIR,
+    HELDOUT_FIXTURES_DIR,
+    TRAIN_FIXTURES_DIR,
+    evaluate,
+)
+from violett.prime.gate import load_fixtures, score
 from violett.prime.ollama import OllamaProvider
 from violett.prime.routing import ModelError
 from violett.prime.types import Finish, Message
 
+FIXTURE_SETS = (DEFAULT_FIXTURES_DIR, HELDOUT_FIXTURES_DIR, TRAIN_FIXTURES_DIR)
 
-@pytest.mark.parametrize("directory", [DEFAULT_FIXTURES_DIR, HELDOUT_FIXTURES_DIR])
+
+@pytest.mark.parametrize("directory", FIXTURE_SETS)
 def test_fixture_schema(directory):
     files = sorted(Path(directory).glob("*.json"))
     fixtures = load_fixtures(directory)
@@ -34,14 +41,57 @@ def test_fixture_schema(directory):
         assert len(fixture.expected) <= 32 and not any(c.isspace() for c in fixture.expected)
 
 
-def test_heldout_is_separate_from_retention():
-    original = load_fixtures(DEFAULT_FIXTURES_DIR)
-    heldout = load_fixtures(HELDOUT_FIXTURES_DIR)
-    assert {f.id for f in original}.isdisjoint(f.id for f in heldout)
-    assert {f.task for f in original}.isdisjoint(f.task for f in heldout)
+@pytest.mark.parametrize("directory", [HELDOUT_FIXTURES_DIR, TRAIN_FIXTURES_DIR])
+def test_exact_output_instruction(directory):
+    instruction = (
+        "Reply with ONLY the exact answer ... no explanation, no quotes, "
+        "no punctuation unless part of answer."
+    )
+    fixtures = load_fixtures(directory)
+    assert len(fixtures) == 10
+    for fixture in fixtures:
+        assert fixture.task.endswith(instruction), fixture.id
+        answer = fixture.expected
+        assert score(f" {answer}\n", answer) == 1.0
+        for extra in (f'"{answer}"', f"{answer}.", f"The answer is {answer}"):
+            assert score(extra, answer) == 0.0, fixture.id
 
 
-def test_same_model_aa(monkeypatch):
+def test_training_heldout_and_retention_are_disjoint():
+    ids, questions = set(), set()
+    for directory in FIXTURE_SETS:
+        for fixture in load_fixtures(directory):
+            # Formatting or changing the answer instruction cannot create a new example.
+            question = " ".join(fixture.task.casefold().rsplit("reply with only", 1)[0].split())
+            assert fixture.id not in ids, fixture.id
+            assert question not in questions, fixture.id
+            ids.add(fixture.id)
+            questions.add(question)
+
+
+def test_training_check_only_uses_training_examples(monkeypatch, tmp_path):
+    training = load_fixtures(TRAIN_FIXTURES_DIR)
+    answers = {f.task: f.expected for f in training}
+    monkeypatch.chdir(tmp_path)
+
+    async def stream(self, prompt, budget):
+        yield answers[prompt.text]
+        yield Finish("stop")
+
+    monkeypatch.setattr(OllamaProvider, "stream", stream)
+    config = {
+        "baseline_model": "same",
+        "candidate_model": "same",
+        "fixtures_dir": TRAIN_FIXTURES_DIR,
+    }
+    report = asyncio.run(evaluate(config))
+    assert report["config"] == config
+    assert [trace["id"] for trace in report["traces"]] == [f.id for f in training]
+    assert report["result"]["score_baseline"] == report["result"]["score_candidate"] == 1.0
+
+
+@pytest.mark.parametrize("selection", [{}, {"candidate_model": "same"}])
+def test_same_model_aa(monkeypatch, selection):
     fixtures = load_fixtures(DEFAULT_FIXTURES_DIR)
     calls = []
     events = []
@@ -54,13 +104,17 @@ def test_same_model_aa(monkeypatch):
         yield Finish("stop")
 
     monkeypatch.setattr(OllamaProvider, "stream", stream)
-    config = {"baseline_model": "same", "candidate_model": "same"}
+    config = {"baseline_model": "same", **selection}
     with lab_trace.capture(lambda kind, data: events.append((kind, data))):
         report = asyncio.run(evaluate(config))
 
     assert calls == [("same", f.task) for f in fixtures for _ in range(2)]
     assert report["suite"] == "phase_1_adapter"
-    assert report["config"] == {**config, "fixtures_dir": DEFAULT_FIXTURES_DIR}
+    assert report["config"] == {
+        **config,
+        "candidate_model": "same",
+        "fixtures_dir": DEFAULT_FIXTURES_DIR,
+    }
     assert report["baseline_model"] == report["candidate_model"] == "same"
     result = report["result"]
     assert result["delta"] == 0.0

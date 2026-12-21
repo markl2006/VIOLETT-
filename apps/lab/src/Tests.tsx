@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Activity, ArrowRight, Cpu, Link2, Monitor, Play, RefreshCw, ShieldCheck, Square } from 'lucide-react'
 import {
+  approvedCandidate,
   discover,
   message,
   pilot,
@@ -9,10 +10,11 @@ import {
   suites,
   type Agent,
   type Device,
+  type FixtureSet,
   type Health,
   type Settings,
 } from './agent'
-import { date, ExecutionStatus, fmt, Modal, Select } from './shared'
+import { date, ExecutionStatus, Facts, fmt, Modal, Select } from './shared'
 import type { Entry } from './library'
 import { eventName } from './Trace'
 import { PhaseFControls, PhaseFDescription } from './phaseF/Controls'
@@ -251,27 +253,32 @@ export function QuickStart({ agent, show }: { agent: Agent; show: (live: boolean
   )
 }
 
-type FixtureSet = 'baseline' | 'heldout'
-
 function Phase1AdapterControls({
-  model, fixtureSet, onChange,
+  model, candidate, selected, onCandidate, fixtureSet, onChange,
 }: {
   model: string
+  candidate?: string
+  selected: string
+  onCandidate: (model: string) => void
   fixtureSet: FixtureSet
   onChange: (value: FixtureSet) => void
 }) {
-  // The Windows agent derives both arms from the approved model and owns the fixture path.
-  const directory = fixtureSet === 'heldout' ? 'fixtures_heldout' : 'fixtures'
+  // The Windows agent resolves the fixture set and approves the available models.
+  const directory = fixtureSet === 'baseline' ? 'fixtures' : `fixtures_${fixtureSet}`
   return (
     <>
       <label className="field">
         Baseline model
         <input name="baseline_model" value={model} readOnly />
       </label>
-      <label className="field">
+      <div className="field">
         Candidate model
-        <input name="candidate_model" value={model} readOnly />
-      </label>
+        <Select label="Candidate model" name="candidate_model" value={selected} onChange={onCandidate}>
+          {!selected && <option value="" disabled>Select a model</option>}
+          <option value={model}>{model}</option>
+          {candidate && <option value={candidate}>{candidate}</option>}
+        </Select>
+      </div>
       <label className="field">
         Context window
         <input value="8,192 tokens" readOnly />
@@ -281,6 +288,7 @@ function Phase1AdapterControls({
         <Select label="Fixture set" value={fixtureSet} onChange={(v) => onChange(v as FixtureSet)}>
           <option value="baseline">Original (retention)</option>
           <option value="heldout">Held-out</option>
+          <option value="train">Training data check</option>
         </Select>
       </div>
       <label className="field adapter-fixtures">
@@ -295,6 +303,7 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
   const [suite, change] = useState<Settings['suite']>('diagnostic')
   const [config, configure] = useState<Settings['configuration']>('baseline')
   const [fixtureSet, setFixtureSet] = useState<FixtureSet>('baseline')
+  const [approval, setApproval] = useState<Health | null>(null)
   const [seed, setSeed] = useState('313')
   const [repeats, repeat] = useState('1')
   const [context, setContext] = useState('8192')
@@ -308,23 +317,38 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
   const phaseF = selected === 'phase_f'
   const research = pilot(selected)
   const adapter = selected === 'phase_1_adapter'
+  const candidate = approvedCandidate(health)
+  // Do not silently run A/A or accept a new digest if approvals change during selection.
+  const changed = adapter && !!approval && (
+    !candidate || approval.device !== health.device || approval.commit !== health.commit ||
+    approval.model !== health.model ||
+    approval.digest !== health.digest || approval.candidate_model !== candidate.candidate_model ||
+    approval.candidate_digest !== candidate.candidate_digest
+  )
+  const compare = adapter && !!approval && !changed
   const qualify = selected === 'qualification'
   const compatibility = selected === 'compatibility'
   const valid = !qualify || (/^\d+$/.test(seed) && Number(seed) <= 2147483647)
   const settings: Settings = {
     suite: selected,
     model: health.model,
+    ...(compare && candidate),
     context: research || phaseF || adapter ? 8192 : health.contexts.includes(+context) ? +context : health.contexts[0],
     configuration: phaseF ? encodeProfile(profile) : adapter ? fixtureSet : qualify ? config : 'baseline',
     seed: qualify ? Number(seed) : 313,
     repeats: phaseF ? profile.repeats : research ? 2 : qualify ? +repeats : 1,
   }
-  const launchable = valid && canStart(agent, selected)
+  const launchable = valid && !changed && canStart(agent, selected)
   const description = phaseF
     ? <PhaseFDescription profile={profile} ready={!!health.landscape?.ready} />
+    : changed
+    ? 'Review the current model approvals before starting.'
     : adapter
-    ? 'A/A control · Windows runs the approved model twice on each of 10 fixtures. ' +
-      'Requires a passing diagnostic for this model and revision.'
+    ? (compare
+        ? 'A/B comparison · Windows runs the baseline and candidate in sequence on each of 10 fixtures. '
+        : 'A/A control · Windows runs the approved model twice on each of 10 fixtures. ') +
+      (fixtureSet === 'train' ? 'This checks training examples only. Model weights stay unchanged. ' : '') +
+      'Requires a passing diagnostic for the baseline and revision.'
     : research
     ? 'Phase E · Development only · 70 synthetic tasks · 7 arms with exclusions · 2 repeats · seed 313. ' +
       '902 trials may occupy the GPU for hours. ' +
@@ -365,7 +389,17 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
           </Select>
         </div>
         {adapter && (
-          <Phase1AdapterControls model={settings.model} fixtureSet={fixtureSet} onChange={setFixtureSet} />
+          <Phase1AdapterControls
+            model={settings.model}
+            candidate={candidate?.candidate_model}
+            selected={changed ? '' : settings.candidate_model ?? settings.model}
+            onCandidate={(model) => {
+              if (model === health.model) setApproval(null)
+              else if (model === candidate?.candidate_model) setApproval(health)
+            }}
+            fixtureSet={fixtureSet}
+            onChange={setFixtureSet}
+          />
         )}
         {!compatibility && !adapter && (
           <>
@@ -422,7 +456,16 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
         )}
       </div>
       {!valid && <div className="notice">Use a whole number from 0 to 2,147,483,647.</div>}
-      {!compatibility && (
+      {changed && <div className="notice" role="alert">Approval changed. Select a candidate again.</div>}
+      {adapter ? (
+        <details className="digest" open>
+          <summary>Approved SHA-256 digests</summary>
+          <Facts items={[
+            ['Baseline digest', <code>{health.digest}</code>],
+            ['Candidate digest', changed ? null : <code>{settings.candidate_digest ?? health.digest}</code>],
+          ]} />
+        </details>
+      ) : !compatibility && (
         <details className="digest">
           <summary>Approved SHA-256 digest</summary>
           <code>{health.digest}</code>

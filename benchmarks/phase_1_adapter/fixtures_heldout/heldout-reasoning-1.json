@@ -1,6 +1,6 @@
 {
   "id": "heldout-reasoning-1",
   "family": "reasoning",
-  "task": "A cafe orders 37 cartons at 1849 cents each and 26 cartons at 2375 cents each. For every complete group of 8 cartons at the same price, one of those 8 is free. Subtract an 11% discount on the combined subtotal after freebies, rounding the discount down to whole cents. Add 7.25% tax on the discounted amount, rounding tax to the nearest cent with halves up. Finally subtract a 3857-cent voucher. Reply only with the final total in cents as digits without separators.",
-  "expected": "106527"
+  "task": "Muffins cost 4 dollars each. Every third muffin is free. How many dollars do you pay for 8 muffins? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "24"
 }

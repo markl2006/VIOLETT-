@@ -4,7 +4,6 @@ import json
 import sys
 import unittest
 from copy import deepcopy
-from dataclasses import asdict
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -65,7 +64,7 @@ class PhaseC(unittest.TestCase):
         self.addCleanup(agent.close)
         token = agent.pair({"code": agent.begin_pair()})
         agent.authenticate("Bearer " + token)
-        settings = asdict(self.settings)
+        settings = self.settings.to_wire()
         request = {"id": "1" * 32, "settings": settings}
         for key, value in (
             ("commit", "b" * 40),

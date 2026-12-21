@@ -21,11 +21,16 @@ export const pilot = (suite?: string | null): suite is Pilot =>
 export type Benchmark = 'ifeval' | 'mmlu_pro'
 export const standardized = (suite?: string | null): suite is Benchmark =>
   suite === 'ifeval' || suite === 'mmlu_pro'
-export type Settings = {
+export type FixtureSet = 'baseline' | 'heldout' | 'train'
+type Candidate = {
+  candidate_model: string
+  candidate_digest: string
+}
+export type Settings = Partial<Candidate> & {
   suite: keyof typeof suites
   model: string
   context: number
-  configuration: 'baseline' | 'heldout' | ProfileSlug
+  configuration: FixtureSet | ProfileSlug
   repeats: number
   seed: number
 }
@@ -40,7 +45,7 @@ export type Run = {
 }
 export type Observation = { seq: number; utc: string; kind: string; data: Record<string, unknown> }
 export type Remote = { run: Run; events: Observation[]; report: Record<string, unknown> | null }
-export type Health = {
+export type Health = Partial<Candidate> & {
   v: 1
   report_v?: 1
   device: string
@@ -81,6 +86,14 @@ export const discover = () => invoke<Device[]>('discover_agents')
 export const running = (run?: Run | null) => run?.status === 'running' || run?.status === 'cancelling'
 export const message = (e: unknown) => (typeof e === 'string' ? e : 'Unable to reach the Windows agent.')
 
+export function approvedCandidate(health: Health): Candidate | undefined {
+  const { candidate_model, candidate_digest } = health
+  if (health.report_v === 1 && candidate_model && candidate_model !== health.model &&
+      candidate_digest && /^[a-f0-9]{64}$/.test(candidate_digest)) {
+    return { candidate_model, candidate_digest }
+  }
+}
+
 type ReportTarget = Pick<Health, 'commit' | 'digest'>
 type PendingReport = {
   id: string
@@ -92,6 +105,7 @@ type PendingReport = {
 function matchesRequest(run: Run, settings: Settings, target: ReportTarget) {
   const s = run.settings
   return run.commit === target.commit && s.model === settings.model && s.suite === settings.suite &&
+    s.candidate_model === settings.candidate_model && s.candidate_digest === settings.candidate_digest &&
     s.configuration === settings.configuration && s.context === settings.context &&
     s.repeats === settings.repeats && s.seed === settings.seed
 }
@@ -263,11 +277,22 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
     start: (settings: Settings) => {
       if (!health || !checked || reporting || updating) return Promise.resolve(false)
       return act(async () => {
-        // Bind a pilot to the exact approval shown when the user clicked Run.
-        const expected = pilot(settings.suite) || settings.suite === 'phase_f' ? { commit: health.commit, digest: health.digest } : null
+        // A/B pins the baseline here and the candidate in the submitted settings.
+        const compare = settings.candidate_model !== undefined || settings.candidate_digest !== undefined
+        if (compare) {
+          const candidate = approvedCandidate(health)
+          if (settings.suite !== 'phase_1_adapter' || !candidate || settings.model !== health.model ||
+              settings.candidate_model !== candidate.candidate_model ||
+              settings.candidate_digest !== candidate.candidate_digest) {
+            throw 'Model approval changed. Check both models before starting.'
+          }
+        }
+        const expected = pilot(settings.suite) || settings.suite === 'phase_f' || compare
+          ? { commit: health.commit, digest: health.digest }
+          : null
         const run = await invoke<Run>('start_run', expected ? { settings, expected } : { settings })
-        if (expected && !matchesRequest(run, settings, expected)) {
-          throw 'The pilot receipt does not match the approved settings. Check the live run.'
+        if ((expected || settings.suite === 'phase_1_adapter') && !matchesRequest(run, settings, health)) {
+          throw 'The run receipt does not match the approved settings. Check the live run.'
         }
         update({ run, events: [], archived: null })
       })

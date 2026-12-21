@@ -132,6 +132,38 @@ match your original approval before proceeding.
 }
 ```
 
+### Optional Phase 1 candidate
+
+The command above saves the baseline alone. For a managed installation, first
+[upgrade the manager and Agent](development-windows.md#manager-maintenance)
+to a revision that supports candidate approval. To compare an installed adapter,
+stop the Agent or development manager and use the same reviewed checkout and
+PowerShell session. Obtain the candidate's full SHA-256 independently before
+checking the local inventory. The example uses `violett-adapter-1`, which
+Ollama lists as `violett-adapter-1:latest`. Both models must support the
+approved Q4_K_M profile. No model is downloaded by this command.
+
+```powershell
+. {
+  $ErrorActionPreference = 'Stop'
+  $candidate = 'violett-adapter-1'
+  $candidateDigest = Read-Host 'Independently approved full candidate SHA-256'
+  if ($candidateDigest -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid candidate digest' }
+  $installed = (Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -Method Get).models
+  $matching = @($installed | Where-Object { $_.name -ceq "${candidate}:latest" })
+  if ($matching.Count -ne 1 -or $matching[0].digest -cne $candidateDigest -or $matching[0].details.quantization_level -cne 'Q4_K_M') { throw 'Candidate mismatch' }
+  .\.venv\Scripts\python.exe -I services/lab-agent/agent.py configure --commit $revision --model $tag --digest $approved --candidate-model $candidate --candidate-digest $candidateDigest
+  if ($LASTEXITCODE -ne 0) { throw 'Review both model approvals and the checkout revision' }
+}
+```
+
+Restart the Agent or manager. In **Tests → Phase 1 adapter**, select the candidate
+and compare both displayed digests with the approvals. The default selection still
+runs A/A. Reserve Ollama exclusively for an A/B run because the Agent explicitly
+unloads resident models before switching arms. To remove candidate approval
+or roll back to a single-model Agent, repeat the baseline-only configuration
+while the Agent is stopped.
+
 ## 3. Enable private HTTPS
 
 For an existing correct Serve mapping, keep it and skip this step. Proceed

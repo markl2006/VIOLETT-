@@ -264,6 +264,30 @@ def versions(message, fields):
         raise Failure("incompatible_agent")
 
 
+def agent_identity(health, target):
+    """Bind the pairing and both local model approvals across Agent replacements."""
+    versions(health, WIRE)
+    if (
+        health.get("commit") != target
+        or not health.get("owner")
+        or not health.get("model")
+        or not isinstance(health.get("digest"), str)
+        or not re.fullmatch("[a-f0-9]{64}", health["digest"])
+    ):
+        raise Failure("agent_identity_mismatch")
+    if "candidate_model" in health or "candidate_digest" in health:
+        name = health.get("candidate_model")
+        if (
+            not isinstance(name, str)
+            or not name
+            or name == health["model"]
+            or not isinstance(health.get("candidate_digest"), str)
+            or not re.fullmatch("[a-f0-9]{64}", health["candidate_digest"])
+        ):
+            raise Failure("agent_identity_mismatch")
+    return {key: value for key, value in health.items() if key != "commit"}
+
+
 class Child:
     """The current manager retains the exclusive listener across Agent restarts."""
 
@@ -292,16 +316,7 @@ class Child:
                 attempt=status.get("attempt"),
                 **WIRE,
             )
-            health = self.receive(30)
-            versions(health, WIRE)
-            if (
-                health.pop("commit") != build["commit"]
-                or not health["owner"]
-                or not health["model"]
-                or not re.fullmatch("[a-f0-9]{64}", health["digest"])
-            ):
-                raise Failure("agent_identity_mismatch")
-            self.identity = health
+            self.identity = agent_identity(self.receive(30), build["commit"])
             # Check that this process really serves HTTP AND still requires authentication.
             with closing(http.client.HTTPConnection(*listener.getsockname(), timeout=5)) as client:
                 client.request("GET", "/v1/health", headers={"Tailscale-User-Login": "probe"})

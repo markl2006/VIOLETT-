@@ -621,6 +621,8 @@ mod tests {
             seed: 313,
             context: 8192,
             model: "qwen3.5:9b".into(),
+            candidate_model: None,
+            candidate_digest: None,
             repeats: 2,
         };
         assert!(health(&message).valid());

@@ -302,6 +302,7 @@ impl Link {
                 .header("X-Violett-Research", "1")
                 .header("X-Violett-Phase-F", "1")
                 .header("X-Violett-Phase-1-Adapter", "1")
+                .header("X-Violett-Adapter-Candidate", "1")
                 .header("X-Violett-Report", "1"),
             None => self.client.get(url),
             Some(v) => self.client.post(url).json(&v),
@@ -395,7 +396,7 @@ impl Link {
 
     pub fn start(
         &self,
-        settings: Settings,
+        mut settings: Settings,
         archive: &Archive,
         expected: Option<&Expected>,
     ) -> Result<Run> {
@@ -404,6 +405,23 @@ impl Link {
         let health = self.health()?;
         if expected.is_some_and(|e| e.commit != health.commit || e.digest != health.digest) {
             return Err("The Windows revision or model changed. Start a new report.");
+        }
+        // Normalize an explicit baseline selection to the original six A/A fields.
+        if settings.suite == crate::protocol::Suite::Phase1Adapter
+            && settings.candidate_model.as_ref() == Some(&settings.model)
+        {
+            if settings
+                .candidate_digest
+                .as_ref()
+                .is_some_and(|d| d != &health.digest)
+            {
+                return Err("The selected model digest differs from the Windows approval.");
+            }
+            settings.candidate_model = None;
+            settings.candidate_digest = None;
+        }
+        if settings.candidate_model.is_some() && expected.is_none() {
+            return Err("Comparing models requires a pinned Windows revision and baseline digest.");
         }
         if settings.suite.research() && (expected.is_none() || health.report_v != Some(1)) {
             return Err("The pilot requires a pinned Windows revision and approved model.");

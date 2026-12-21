@@ -1,0 +1,6 @@
+{
+  "id": "train-reasoning-2",
+  "family": "reasoning",
+  "task": "A red bag weighs twice as much as a blue bag. Together they weigh 33 kilograms. How many kilograms does the red bag weigh? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "22"
+}
