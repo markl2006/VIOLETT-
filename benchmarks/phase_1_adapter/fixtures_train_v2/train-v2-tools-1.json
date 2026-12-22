@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-tools-1",
+  "family": "tools",
+  "task": "A room finder returns (room, seats, hourly price) rows (Lime,6,20), (Teal,8,36), (Ash,12,32), (Pearl,10,32). Choose the cheapest room for eight people, breaking price ties by fewer unused seats. Give the room name with its original capitalization. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "Pearl"
+}

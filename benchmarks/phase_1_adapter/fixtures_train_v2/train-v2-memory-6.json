@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-memory-6",
+  "family": "memory",
+  "task": "Print jobs 12, 34, 56 and 78 are waiting in that order. Job 12 finishes and job 90 joins the end. Remove 56 temporarily. Print and remove the first waiting job, then put 56 at the end. List the waiting jobs from first to last, separated by hyphens. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "78-90-56"
+}

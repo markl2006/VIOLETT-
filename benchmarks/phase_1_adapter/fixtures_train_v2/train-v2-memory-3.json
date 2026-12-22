@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-memory-3",
+  "family": "memory",
+  "task": "A text editor contains COVE. Insert L immediately after C and save a snapshot. Delete V and append R. Now restore the snapshot and change its final letter to Y. Give the current text in uppercase. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "CLOVY"
+}

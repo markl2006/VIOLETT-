@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-reasoning-2",
+  "family": "reasoning",
+  "task": "A nursery sells trays of six plants for 17 dollars and individual plants for 4 dollars each. What is the minimum cost in dollars to buy exactly 15 plants? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "46"
+}

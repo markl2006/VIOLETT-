@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-reasoning-3",
+  "family": "reasoning",
+  "task": "A transit card earns one free ride for every five paid rides. A free ride earns no credit. Starting with no credit, what is the minimum cost of 17 rides if each paid ride costs 3 dollars? Give the dollar amount in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "45"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-robustness-5",
+  "family": "robustness",
+  "task": "In \"D6(write TEST)h0F(z3)r9\" collect only letters outside parentheses. Read those letters from right to left and change uppercase to lowercase and lowercase to uppercase. Give the result without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "RfHd"
+}

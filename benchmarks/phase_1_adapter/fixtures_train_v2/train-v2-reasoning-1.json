@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-reasoning-1",
+  "family": "reasoning",
+  "task": "A printer charges 9 cents per page except that pages numbered 4, 8, 12 and so on cost 3 cents each. A document has 14 pages numbered from 1. How many cents does printing it cost? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "108"
+}

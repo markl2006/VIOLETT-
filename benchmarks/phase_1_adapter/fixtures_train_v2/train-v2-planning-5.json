@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-planning-5",
+  "family": "planning",
+  "task": "Two robots start at 23:34. One seals five packets at four minutes each. The other packs four boxes at seven minutes each. Loading starts when both finish and takes 11 minutes. Give the finishing time of loading in 24-hour HH:MM format. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "00:13"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-robustness-2",
+  "family": "robustness",
+  "task": "A scanned code reads \"b8T{use X4}aC2{77}9p\". Ignore everything inside braces and remove the braces. Delete all lowercase letters. Move the final remaining character to the front. Give the resulting code without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "98TC2"
+}

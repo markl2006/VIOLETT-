@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-planning-6",
+  "family": "planning",
+  "task": "One worker starts at minute 0 and does four jobs back to back, one at a time. H takes 12 minutes, J takes 8, K takes 5 and L takes 10. K must finish by minute 5, H by minute 17 and L by minute 27. Give the only feasible job order as four letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "KHLJ"
+}

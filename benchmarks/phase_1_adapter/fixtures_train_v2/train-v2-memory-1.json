@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-memory-1",
+  "family": "memory",
+  "task": "A playlist runs R K N W P from first to last. Move the last two tracks to the front together, preserving their order. Then move K just before W. Give all five track letters in playback order without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "KWPRN"
+}

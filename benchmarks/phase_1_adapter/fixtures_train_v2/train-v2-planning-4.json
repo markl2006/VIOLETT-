@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-planning-4",
+  "family": "planning",
+  "task": "An editor can start an upload at 06:00, 06:15, 06:30 or 06:45. The upload takes 23 minutes, followed by 9 minutes of review. Which is the latest listed start time that allows review to finish by 07:00? Use HH:MM. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "06:15"
+}

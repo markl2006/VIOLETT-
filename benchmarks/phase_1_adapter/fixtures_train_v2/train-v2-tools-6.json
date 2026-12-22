@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-tools-6",
+  "family": "tools",
+  "task": "A history tool reports these events from oldest to newest. \"create U, create P, create C, delete U, create N, create U, delete C\" Starting from an empty store, list the surviving IDs by their most recent creation time, oldest first. Use uppercase letters without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "PNU"
+}

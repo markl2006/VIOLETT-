@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-reasoning-5",
+  "family": "reasoning",
+  "task": "There are 23 animals in a pen, all hens or rabbits. They have 72 legs in total. Each hen has two legs and each rabbit has four. How many rabbits are there? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "13"
+}

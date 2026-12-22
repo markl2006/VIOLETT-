@@ -22,14 +22,16 @@ fn settings(suite: Suite) -> Settings {
 
 #[test]
 fn training_fixtures_are_exclusive_to_the_adapter() {
-    let mut s = settings(Suite::Phase1Adapter);
-    s.configuration = "train".into();
-    assert!(s.valid());
-    s.repeats = 2;
-    assert!(!s.valid());
-    s.repeats = 1;
-    s.suite = Suite::Qualification;
-    assert!(!s.valid());
+    for configuration in ["train", "train_v2"] {
+        let mut s = settings(Suite::Phase1Adapter);
+        s.configuration = configuration.into();
+        assert!(s.valid());
+        s.repeats = 2;
+        assert!(!s.valid());
+        s.repeats = 1;
+        s.suite = Suite::Qualification;
+        assert!(!s.valid());
+    }
 }
 
 #[test]
@@ -728,6 +730,7 @@ fn private_agent_contract() {
         (Suite::Phase1Adapter, "baseline", 1),
         (Suite::Phase1Adapter, "heldout", 1),
         (Suite::Phase1Adapter, "train", 1),
+        (Suite::Phase1Adapter, "train_v2", 1),
         (Suite::Qualification, "baseline", 1),
         (Suite::Qualification, "heldout", 1),
         (Suite::Ifeval, "baseline", 1),
@@ -840,6 +843,7 @@ fn private_agent_contract() {
                 "baseline" => "benchmarks/phase_1_adapter/fixtures",
                 "heldout" => "benchmarks/phase_1_adapter/fixtures_heldout",
                 "train" => "benchmarks/phase_1_adapter/fixtures_train",
+                "train_v2" => "benchmarks/phase_1_adapter/fixtures_train_v2",
                 _ => unreachable!(),
             };
             assert_eq!(report["suite"], "phase_1_adapter");
@@ -851,7 +855,9 @@ fn private_agent_contract() {
                     "fixtures_dir": fixtures_dir
                 })
             );
-            assert_eq!(report["traces"].as_array().unwrap().len(), 10);
+            let count = if conf == "train_v2" { 30 } else { 10 };
+            assert_eq!(report["traces"].as_array().unwrap().len(), count);
+            assert_eq!(report["result"]["n_fixtures"], count);
             assert_eq!(report["result"]["delta"], 0.0);
             assert_eq!(report["result"]["passed"], false);
 

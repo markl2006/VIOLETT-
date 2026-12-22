@@ -7,6 +7,7 @@ import httpx
 import worker
 from lab_agent import Agent, Config, Server
 from lab_agent.development import Development
+from lab_agent.phase_1_adapter import FIXTURE_DIRS
 from test_diagnostics import DIGEST, MODEL, Fixture, ram
 from test_lab_agent import MixedPerformance
 from test_lab_agent_registry import CANDIDATE, CANDIDATE_DIGEST, PairedFixture
@@ -15,7 +16,6 @@ from test_qualification_v11 import Heldout
 
 from benchmarks.diagnostics import diagnose
 from benchmarks.lab_trace import capture
-from benchmarks.phase_1_adapter.evaluate import HELDOUT_FIXTURES_DIR
 from benchmarks.qualification import qualify
 from violett.prime.gate import load_fixtures
 
@@ -36,8 +36,9 @@ def fixture(config, settings, emit, stop):
         }
     if settings.suite == "phase_1_adapter":
         driver = PairedFixture(MODEL, DIGEST)
+        fixtures = load_fixtures(FIXTURE_DIRS[settings.configuration])
         if settings.candidate_model:
-            driver.answers = {f.task: f.expected for f in load_fixtures(HELDOUT_FIXTURES_DIR)}
+            driver.answers = {f.task: f.expected for f in fixtures}
         client = httpx.AsyncClient
 
         def offline(**kwargs):
@@ -48,7 +49,7 @@ def fixture(config, settings, emit, stop):
             patch("benchmarks.diagnostics._sample", driver.sample),
         ):
             report = worker.dispatch(config, settings, emit)
-        assert len(driver.chats) == 20
+        assert len(driver.chats) == 2 * len(fixtures)
         return {**report, "platform": "win32"}
     with capture(emit):
         if settings.suite == "diagnostic":

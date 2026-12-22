@@ -317,7 +317,10 @@ class Settings:
             return settings
         require(
             settings.configuration in ("baseline", "heldout")
-            or (settings.suite == "phase_1_adapter" and settings.configuration == "train")
+            or (
+                settings.suite == "phase_1_adapter"
+                and settings.configuration in ("train", "train_v2")
+            )
         )
         if settings.suite in RESEARCH:
             require(

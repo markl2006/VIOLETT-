@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-reasoning-4",
+  "family": "reasoning",
+  "task": "A store takes 25 percent off an 80-dollar lamp. It then deducts a 6-dollar coupon and charges 10 percent tax on the remaining amount. Give the final price in dollars with two decimal places and no currency symbol. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "59.40"
+}
