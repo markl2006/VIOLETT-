@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-tools-6",
+  "family": "tools",
+  "task": "A sales tool returns rows of item, units sold, price per unit and units returned as (A,6,4,1), (B,9,2,3), (C,4,5,4). Each returned unit earns a full refund. What revenue remains after all refunds? Give only the number in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "32"
+}

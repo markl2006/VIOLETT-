@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-robustness-1",
+  "family": "robustness",
+  "task": "The source filename is \"Deck.v2.Final.PDF\". Remove only the last extension including its dot, then replace every remaining dot with an underscore. Preserve letter case and do not add a new extension. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "Deck_v2_Final"
+}

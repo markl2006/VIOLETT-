@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-reasoning-2",
+  "family": "reasoning",
+  "task": "A jar contains only red and blue beads in the ratio 2 red to 3 blue. After adding 8 blue beads the ratio becomes 1 red to 2 blue. How many blue beads were in the jar before the addition? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "24"
+}

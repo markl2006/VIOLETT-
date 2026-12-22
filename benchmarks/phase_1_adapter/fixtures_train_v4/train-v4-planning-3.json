@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-planning-3",
+  "family": "planning",
+  "task": "Place scenes C, L, S, T and Y in a film, each exactly once. C must come directly after L. Y must precede C. Y and T cannot be next to each other. S must follow both C and T, with no requirement to be adjacent. Give the scene order as five uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "YLCTS"
+}

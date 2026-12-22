@@ -33,7 +33,7 @@ No supplied paths, commands, environment, model URLs or Git refs.
 
 ```ts
 type Settings = { suite: 'compatibility'|'diagnostic'|'qualification'|'ifeval'|'mmlu_pro'|'phase_1_adapter',
-  model: string, context: number, configuration: 'baseline'|'heldout'|'heldout_ext'|'train'|'train_v2',
+  model: string, context: number, configuration: 'baseline'|'heldout'|'heldout_ext'|'train'|'train_v2'|'train_v4',
   repeats: number, seed: number, candidate_model?: string, candidate_digest?: string }
 type Run = { id: string, status: 'running'|'cancelling'|'succeeded'|'failed'|'cancelled'|'interrupted',
   settings: Settings, utc: string, commit: string, last_seq: number, error: string|null }
@@ -73,12 +73,14 @@ The Agent maps `configuration` to a local `fixtures_dir` and records it in the r
 | `heldout_ext` | `benchmarks/phase_1_adapter/fixtures_heldout_ext` | Separate evaluation of 30 new examples |
 | `train` | `benchmarks/phase_1_adapter/fixtures_train` | Check the LoRA training examples |
 | `train_v2` | `benchmarks/phase_1_adapter/fixtures_train_v2` | Check 30 additional training examples |
+| `train_v4` | `benchmarks/phase_1_adapter/fixtures_train_v4` | Check the 40 examples added for adapter 5 |
 
-Only the adapter accepts `heldout_ext`, `train` and `train_v2`. A Lab run scores the
-selected examples and leaves model weights unchanged. The [training scripts](phase-1-training.md)
-use both training directories and the original smoke checks. V4 also uses
-`fixtures_train_v3` exclusively for training. Both versions exclude both held-out
-sets. Treat the smoke and training scores as checks on examples seen in training.
+Only the adapter accepts `heldout_ext`, `train`, `train_v2` and `train_v4`. A Lab run
+scores the selected examples and leaves model weights unchanged. The
+[training pipeline](../training-pipeline.md) uses the original smoke checks,
+`fixtures_train` and `fixtures_train_v2`. Adapters 4 and 5 also train on
+`fixtures_train_v3`, which has no Lab configuration. Adapter 5 adds
+`fixtures_train_v4`. All three versions exclude both held-out sets.
 
 Run each set separately with context 8192, seed 313 and one repeat. Omitting
 `candidate_model` or selecting the baseline runs A/A with the original six

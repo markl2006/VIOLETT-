@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-memory-2",
+  "family": "memory",
+  "task": "The left, middle and right bins hold 9, 4 and 2 counters respectively. Move three counters from left to middle. Empty the right bin into the left bin. Move half the counters now in the left bin into the right bin. Give the final counts in left, middle, right order separated by slashes without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "4/7/4"
+}

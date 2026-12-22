@@ -1,6 +1,6 @@
 """Train and export the Phase 1 Qwen3.5 adapter on an idle RTX 5080.
 
-See docs/lab/phase-1-training.md for the isolated PC environment. No training
+See docs/training-pipeline.md for the isolated PC environment. No training
 dependencies are imported by Lab. Run --check-only to verify the installed baseline.
 """
 
@@ -14,9 +14,8 @@ import shutil
 import subprocess
 import sys
 import time
+from hashlib import sha256
 from pathlib import Path
-
-import httpx
 
 BASE = "Qwen/Qwen3.5-9B"
 REVISION = "c202236235762e1c871ad0ccb60c8ee5ba337b9a"
@@ -34,12 +33,19 @@ def require(ok, message):
 
 
 def load_training_sets(repo, sets):
-    """Load explicit training directories. Neither CLI accepts a split override."""
+    """Load explicit training directories. No CLI accepts a split override."""
     root = repo.resolve() / "benchmarks/phase_1_adapter"
     rows = []
     for name, count in sets:
         require(
-            name in {"fixtures", "fixtures_train", "fixtures_train_v2", "fixtures_train_v3"},
+            name
+            in {
+                "fixtures",
+                "fixtures_train",
+                "fixtures_train_v2",
+                "fixtures_train_v3",
+                "fixtures_train_v4",
+            },
             f"Invalid training directory: {name}",
         )
         folder = root / name
@@ -291,27 +297,66 @@ def verify_import(base, candidate):
     require(params(base) == params(candidate), "Ollama parameters changed")
 
 
-def run(*, description, load_rows, schedule, learning_rate, epochs, target, gguf, output_dir):
-    """Use the same strict Ollama checks, masked loss, merge and export for both recipes."""
+def installed_digest(client, target):
+    """Read the unabridged Ollama manifest digest of the exact imported tag."""
+    matches = [m.get("digest") for m in api(client, "/api/tags")["models"] if m["name"] == target]
+    require(
+        len(matches) == 1
+        and isinstance(matches[0], str)
+        and re.fullmatch("[0-9a-f]{64}", matches[0]),
+        f"Missing, ambiguous or invalid Ollama digest for {target}",
+    )
+    return matches[0]
+
+
+def argument_parser(description, *, epochs=None):
     parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parent)
-    parser.add_argument("--out", type=Path, help=f"Default: runtime/{output_dir} in the repo")
     parser.add_argument(
-        "--epochs", choices=(epochs - 1, epochs, epochs + 1), type=int, default=epochs
+        "--repo",
+        type=Path,
+        default=Path(__file__).resolve().parent,
+        help="Fixture repository root (defaults to this checkout)",
+    )
+    parser.add_argument("--out", type=Path, help="Default: runtime/adapter-out-vN in the repo")
+    parser.add_argument(
+        "--epochs",
+        type=int,
+        choices=(epochs - 1, epochs, epochs + 1) if epochs else None,
+        help="Override the recipe's epoch count",
     )
     parser.add_argument("--llama-cpp", type=Path, help="llama.cpp source checkout")
     parser.add_argument("--quantizer", type=Path, help="Path to llama-quantize.exe")
     parser.add_argument("--llama-python", type=Path, default=Path(sys.executable))
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--check-only", action="store_true")
+    mode.add_argument(
+        "--check-only",
+        action="store_true",
+        help="Check fixtures and baseline prompt parity, then exit",
+    )
     mode.add_argument("--export-only", action="store_true", help="Reuse this run's saved LoRA")
-    args = parser.parse_args()
+    return parser
+
+
+def run(
+    *, description, load_rows, schedule, learning_rate, epochs, target, gguf, output_dir, args=None
+):
+    """Share the Ollama checks, masked loss, merge and export across recipes."""
+    if args is None:
+        args = argument_parser(description, epochs=epochs).parse_args()
+    if args.epochs is not None:
+        epochs = args.epochs
+    require(epochs > 0, "Epochs must be positive")
     out = (args.out or args.repo / "runtime" / output_dir).resolve()
     rows = load_rows(args.repo)
-    batches = list(schedule(rows, args.epochs))
+    batches = list(schedule(rows, epochs))
+    fingerprint = sha256(
+        json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    print(f"Training fixtures SHA-256: {fingerprint}")
     print(
-        f"{len(rows)} examples, {args.epochs} epochs, {sum(map(len, batches))} updates, LR {learning_rate}"
+        f"{len(rows)} examples, {epochs} epochs, {sum(map(len, batches))} updates, LR {learning_rate}"
     )
+    import httpx
     from transformers import AutoTokenizer
 
     tok = AutoTokenizer.from_pretrained(BASE, revision=REVISION)
@@ -361,11 +406,14 @@ def run(*, description, load_rows, schedule, learning_rate, epochs, target, gguf
         )
         _, imported = verify_prompts(client, target, tok, rows)
         verify_import(base, imported)
+        digest = installed_digest(client, target)
         print(f"Verified {target} from {out / gguf}")
+        print(f"Ollama digest for {target}: {digest}")
 
 
-def main():
+def main(args=None):
     run(
+        args=args,
         description=__doc__,
         load_rows=read_examples,
         schedule=shuffled_batches,

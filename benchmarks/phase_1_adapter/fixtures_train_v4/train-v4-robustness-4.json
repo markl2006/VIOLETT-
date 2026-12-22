@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-robustness-4",
+  "family": "robustness",
+  "task": "The list is \"oak.zip reed.txt MOSS.ZIP gold.zip.part fox.zip gray.old.zip\". Exclude filenames with more than one dot. Keep only names ending with the exact lowercase extension .zip. Give the names without extensions in input order separated by a single pipe character without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "oak|fox"
+}

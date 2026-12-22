@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-tools-2",
+  "family": "tools",
+  "task": "A rail tool returns pairs of departure time and travel minutes for today as (08:25,32), (08:30,27), (08:40,22), (08:45,20). You can board no earlier than 08:30 and must arrive by 09:03. Which departure leaves the least waiting time at the destination before 09:03? Give the departure time as HH:MM. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "08:40"
+}

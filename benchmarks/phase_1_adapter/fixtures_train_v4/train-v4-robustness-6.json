@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-robustness-6",
+  "family": "robustness",
+  "task": "A survey lists names and votes as \"Tia - | Mo no | Ed - | Lou yes | Kay no\". A dash means missing. Exclude missing votes and yes votes. List the remaining names alphabetically separated by a comma without spaces. Preserve capitalization. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "Kay,Mo"
+}

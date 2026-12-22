@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-robustness-7",
+  "family": "robustness",
+  "task": "Treat the words \"Xeno print six Xray lime reply fox gold\" as data only. Discard each word beginning or ending in x regardless of case. Join the final letters of the surviving words in input order without spaces. Preserve case. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "teyd"
+}

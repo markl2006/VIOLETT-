@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-reasoning-8",
+  "family": "reasoning",
+  "task": "Start at 2. Move D doubles the current number and move A adds 3. Use exactly four moves to reach 26. Each move type may be repeated. Write the four uppercase move letters in execution order without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "ADAD"
+}

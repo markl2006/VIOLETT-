@@ -1,6 +1,6 @@
 """Train adapter 4 with one example per family in every optimizer update.
 
-Run from the repo with train_lora_v3.py alongside this file. Both versions
+Run from the repo with train_lora_v3.py alongside this file. All versions
 use the same pinned base, Ollama prompt checks, answer masking and GGUF export.
 """
 
@@ -22,11 +22,17 @@ TARGET = "violett-adapter-4:latest"
 GGUF = "violett-adapter-4-Q4_K_M.gguf"
 
 
-def read_examples(repo):
-    rows = pipeline.load_training_sets(repo, TRAIN_SETS)
+def load_balanced(repo, sets, per_family):
+    rows = pipeline.load_training_sets(repo, sets)
     counts = Counter(row["family"] for row in rows)
-    pipeline.require(counts == dict.fromkeys(FAMILIES, 18), f"Unbalanced training set: {counts}")
+    pipeline.require(
+        counts == dict.fromkeys(FAMILIES, per_family), f"Unbalanced training set: {counts}"
+    )
     return rows
+
+
+def read_examples(repo):
+    return load_balanced(repo, TRAIN_SETS, 18)
 
 
 def balanced_batches(rows, epochs):
@@ -41,8 +47,9 @@ def balanced_batches(rows, epochs):
         yield list(zip(*by_family.values(), strict=True))
 
 
-def main():
+def main(args=None):
     pipeline.run(
+        args=args,
         description=__doc__,
         load_rows=read_examples,
         schedule=balanced_batches,

@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-memory-8",
+  "family": "memory",
+  "task": "A scoreboard starts at 12 with empty slots numbered from 1. SAVE stores the current score in the next empty slot. LOAD n restores the score from slot n without erasing any slots. Apply SAVE, add 5, SAVE, double the score, LOAD 1, subtract 4, SAVE, LOAD 2, add 3. Give the value in slot 3 and the final score separated by a hyphen without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "8-20"
+}

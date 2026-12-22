@@ -51,35 +51,17 @@ and one `<|im_end|>` token contribute to the loss. Oversize examples stop the ru
 
 ## Prepare a separate environment
 
-Use Python 3.12 x64, CUDA-capable [PyTorch](https://pytorch.org/get-started/previous-versions/),
-[bitsandbytes with sm120 support](https://huggingface.co/docs/bitsandbytes/en/installation)
-and sufficient system RAM for a BF16 CPU merge. Allow roughly 80 GB of free
-disk space for the base cache, merged checkpoint, conversion and local import.
-The first run downloads the tokenizer and weights. The Lab virtual environment
-and lockfile are independent of these training dependencies.
-
-Run in PowerShell from the repo root. These commands use a separate training
-environment and an example CUDA 12.8 wheel. Use a matching NVIDIA driver.
-Set the final two paths to your [llama.cpp source checkout and Windows binaries](https://github.com/ggml-org/llama.cpp/releases/tag/b13623).
-Use a matching source and binary release with Qwen3.5 and `--no-mtp` support.
-
-```powershell
-$envDir = Join-Path $HOME 'violett-train-v3'
-py -3.12 -m venv $envDir
-$py = Join-Path $envDir 'Scripts\python.exe'
-& $py -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cu128
-& $py -m pip install transformers==5.27.1 peft==0.22.0 accelerate bitsandbytes httpx jinja2 pillow sentencepiece protobuf gguf
-& $py -c "import torch, bitsandbytes; print(torch.cuda.get_device_name(), torch.cuda.is_bf16_supported())"
-$cpp = 'C:\llama.cpp'
-$quant = 'C:\llama-bin\llama-quantize.exe'
-```
+Follow the [Windows training pipeline](../training-pipeline.md) to match the
+deployed revision, install the pinned dependencies and cache the base. With
+the same PowerShell variables, run the v4 recipe as follows.
 
 ## Verify the prompt and run
 
 ```powershell
-& $py .\train_lora_v4.py --check-only
+$env:HF_HUB_OFFLINE = '1'
+& $py .\scripts\train_adapter.py --version 4 --check-only
 if ($LASTEXITCODE) { throw 'Prompt verification failed' }
-& $py .\train_lora_v4.py --llama-cpp $cpp --quantizer $quant
+& $py .\scripts\train_adapter.py --version 4 --llama-cpp $cpp --quantizer $quant
 ```
 
 V4 verifies all 90 examples before training and again after

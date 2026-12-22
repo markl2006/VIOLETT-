@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-memory-3",
+  "family": "memory",
+  "task": "Nell's alarm is set for 06:50 on weekdays and 08:30 on weekends. She sets all days to 07:10, then puts only Sunday back on its original setting. She moves Saturday's alarm 25 minutes earlier. Give Saturday then Sunday as HH:MM,HH:MM without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "06:45,08:30"
+}

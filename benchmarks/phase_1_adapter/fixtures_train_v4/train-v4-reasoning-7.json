@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-reasoning-7",
+  "family": "reasoning",
+  "task": "Exactly two of switches J, K, L and M are on. Exactly one of J and K is on. If L is on then K must be on. If M is on then L must be on. Give the two active switch letters in alphabetical order without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "KL"
+}

@@ -219,6 +219,7 @@ class RegistryTests(unittest.TestCase):
         for configuration, directory in (
             ("heldout", adapter.HELDOUT_FIXTURES_DIR),
             ("heldout_ext", adapter.HELDOUT_EXT_FIXTURES_DIR),
+            ("train_v4", adapter.TRAIN_V4_FIXTURES_DIR),
         ):
             with self.subTest(configuration=configuration):
                 self._verify_distinct_arms(configuration, directory)
@@ -458,6 +459,10 @@ class RegistryTests(unittest.TestCase):
             {"configuration": "train_v2", "repeats": 2},
             {"suite": "qualification", "configuration": "train_v2"},
             {"suite": "diagnostic", "configuration": "train_v2"},
+            {"configuration": "train_v4", "seed": 72},
+            {"configuration": "train_v4", "repeats": 2},
+            {"suite": "qualification", "configuration": "train_v4"},
+            {"suite": "diagnostic", "configuration": "train_v4"},
             {"repeats": 2},
         ):
             with self.subTest(override=override), self.assertRaises(Fault):
@@ -471,6 +476,7 @@ class RegistryTests(unittest.TestCase):
             adapter.HELDOUT_EXT_FIXTURES_DIR + "/../fixtures_train",
             adapter.TRAIN_FIXTURES_DIR + "/../fixtures_heldout",
             adapter.TRAIN_V2_FIXTURES_DIR + "/../fixtures_heldout",
+            adapter.TRAIN_V4_FIXTURES_DIR + "/../fixtures_heldout_ext",
         ):
             with self.subTest(path=path), self.assertRaisesRegex(Fault, "invalid_request"):
                 asyncio.run(run_adapter(fixture.provider, CONFIG.digest, fixtures_dir=path))
@@ -492,6 +498,7 @@ class RegistryTests(unittest.TestCase):
             ("heldout_ext", "benchmarks/phase_1_adapter/fixtures_heldout_ext", 30),
             ("train", "benchmarks/phase_1_adapter/fixtures_train", 10),
             ("train_v2", "benchmarks/phase_1_adapter/fixtures_train_v2", 30),
+            ("train_v4", "benchmarks/phase_1_adapter/fixtures_train_v4", 40),
         ):
             with self.subTest(configuration=configuration):
                 self._verify_adapter_run(configuration, directory, count)

@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-memory-6",
+  "family": "memory",
+  "task": "Manu teaches on Mon, Pia on Tue, Oz on Wed and Lina on Thu. Manu and Pia trade days. Lina takes over Manu's new lesson in addition to her own. Oz cancels. Give Lina's teaching days in calendar order using the three-letter labels above joined by a plus sign without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "Tue+Thu"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-tools-3",
+  "family": "tools",
+  "task": "A parking meter charges a starting fee of 125 cents plus 40 cents for every 15 minutes or fraction thereof. A car parks from 10:06 until 11:01 on the same day. Give the total in dollars with exactly two digits after the decimal point and no currency symbol. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "2.85"
+}

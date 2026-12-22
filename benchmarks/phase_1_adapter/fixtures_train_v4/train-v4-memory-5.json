@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-memory-5",
+  "family": "memory",
+  "task": "A pawn faces west at (5,4). North increases y and east increases x. Move forward two squares, turn left 90 degrees, move forward three squares, turn right 90 degrees and step backward one square. Give the final coordinates as x,y without spaces or parentheses. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "4,1"
+}

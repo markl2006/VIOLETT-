@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-reasoning-3",
+  "family": "reasoning",
+  "task": "Kofi, Rui and Sia each chose a different fruit from melon, lemon and peach. Neither Rui nor Kofi chose lemon. The person who chose peach sat opposite Kofi. Give the uppercase first letters of the fruits in Kofi, Rui, Sia order without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "MPL"
+}

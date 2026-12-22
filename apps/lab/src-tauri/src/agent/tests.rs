@@ -22,7 +22,7 @@ fn settings(suite: Suite) -> Settings {
 
 #[test]
 fn additional_fixtures_are_exclusive_to_the_adapter() {
-    for configuration in ["heldout_ext", "train", "train_v2"] {
+    for configuration in ["heldout_ext", "train", "train_v2", "train_v4"] {
         let mut s = settings(Suite::Phase1Adapter);
         s.configuration = configuration.into();
         assert!(s.valid());
@@ -732,6 +732,7 @@ fn private_agent_contract() {
         (Suite::Phase1Adapter, "heldout_ext", 1),
         (Suite::Phase1Adapter, "train", 1),
         (Suite::Phase1Adapter, "train_v2", 1),
+        (Suite::Phase1Adapter, "train_v4", 1),
         (Suite::Qualification, "baseline", 1),
         (Suite::Qualification, "heldout", 1),
         (Suite::Ifeval, "baseline", 1),
@@ -840,12 +841,13 @@ fn private_agent_contract() {
         } else if suite == Suite::Phase1Adapter {
             let report = &loaded["remote"]["report"];
             verify_adapter_batches(&loaded["remote"]);
-            let fixtures_dir = match conf {
-                "baseline" => "benchmarks/phase_1_adapter/fixtures",
-                "heldout" => "benchmarks/phase_1_adapter/fixtures_heldout",
-                "heldout_ext" => "benchmarks/phase_1_adapter/fixtures_heldout_ext",
-                "train" => "benchmarks/phase_1_adapter/fixtures_train",
-                "train_v2" => "benchmarks/phase_1_adapter/fixtures_train_v2",
+            let (fixtures_dir, count) = match conf {
+                "baseline" => ("benchmarks/phase_1_adapter/fixtures", 10),
+                "heldout" => ("benchmarks/phase_1_adapter/fixtures_heldout", 10),
+                "heldout_ext" => ("benchmarks/phase_1_adapter/fixtures_heldout_ext", 30),
+                "train" => ("benchmarks/phase_1_adapter/fixtures_train", 10),
+                "train_v2" => ("benchmarks/phase_1_adapter/fixtures_train_v2", 30),
+                "train_v4" => ("benchmarks/phase_1_adapter/fixtures_train_v4", 40),
                 _ => unreachable!(),
             };
             assert_eq!(report["suite"], "phase_1_adapter");
@@ -857,11 +859,6 @@ fn private_agent_contract() {
                     "fixtures_dir": fixtures_dir
                 })
             );
-            let count = if matches!(conf, "heldout_ext" | "train_v2") {
-                30
-            } else {
-                10
-            };
             assert_eq!(report["traces"].as_array().unwrap().len(), count);
             assert_eq!(report["result"]["n_fixtures"], count);
             assert_eq!(report["result"]["delta"], 0.0);

@@ -56,6 +56,11 @@ Read the [measurement protocol](docs/specifications/PHASE_F_EVALUATION.md),
 [paired update and Quick Check guide](docs/lab/phase-f.md). The default
 production controller and the six-stage report remain unchanged.
 
+**Phase 1 adapter** compares approved Ollama models on matched fixtures.
+Use the [RTX 5080 training pipeline](docs/training-pipeline.md) to reproduce
+adapters 3 through 5 and the [fixture guide](docs/lab/protocol.md#phase-1-adapter)
+to select a training check or a held-out evaluation in Lab.
+
 Open **Compare** to inspect two archived qualifications or the injected examples.
 **Development** reads public GitHub metadata on demand and can prepare a local
 proposal for a specific SHA. Candidate execution is disabled. See the
