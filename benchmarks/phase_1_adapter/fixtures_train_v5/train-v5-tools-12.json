@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-tools-12",
+  "family": "tools",
+  "task": "A video tool takes cut(start,end) in whole seconds. The end is excluded. Select the segment from 01:12 up to but excluding 01:37 on a minutes:seconds display. Trim another 3 seconds from the beginning and 2 from the end of this clip. Write the call using positions in the original video, with no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "cut(75,95)"
+}

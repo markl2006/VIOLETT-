@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-reasoning-2",
+  "family": "reasoning",
+  "task": "A ticket is valid only if it has a date. Any ticket with both a date and a stamp is valid. Ticket Q has a date but no stamp. Based only on these rules, answer VALID if Q must be valid, INVALID if it cannot be valid, or UNKNOWN if either is possible. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "UNKNOWN"
+}

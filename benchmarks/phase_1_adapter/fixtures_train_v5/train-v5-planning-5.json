@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-planning-5",
+  "family": "planning",
+  "task": "Picture editing and audio mixing are due to start together. Editing takes 17 minutes, followed by 5 minutes of visual effects. Mixing takes 14 minutes independently. A review begins as soon as both effects and mixing finish. By how many whole minutes can the mixer arrive late without delaying the review? Return digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "8"
+}

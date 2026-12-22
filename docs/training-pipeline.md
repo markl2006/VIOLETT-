@@ -1,6 +1,6 @@
 # Train a Phase 1 adapter on the Windows RTX 5080
 
-Use [scripts/train_adapter.py](../scripts/train_adapter.py) for v3, v4 and v5.
+Use [scripts/train_adapter.py](../scripts/train_adapter.py) for adapters 3 through 6.
 Run the following PowerShell blocks in one session on the training PC. Training
 runs outside the Lab scheduler. Keep the Agent idle, reserve the GPU for the
 trainer and use a local, cloud-disabled Ollama at `127.0.0.1:11434` with the
@@ -35,6 +35,7 @@ $counts = @{
     fixtures_train_v2 = 30
     fixtures_train_v3 = 40
     fixtures_train_v4 = 40
+    fixtures_train_v5 = 60
     fixtures_heldout = 10
     fixtures_heldout_ext = 30
 }
@@ -95,18 +96,22 @@ the cache step above. Local Ollama remains available.
 $env:HF_HUB_OFFLINE = '1'
 $env:PYTHONUTF8 = '1'
 ollama ps
-& $py .\scripts\train_adapter.py --version 5 --repo $repo --check-only
+& $py .\scripts\train_adapter.py --version 6 --repo $repo --check-only
 if ($LASTEXITCODE) { throw 'Baseline prompt verification failed' }
-& $py .\scripts\train_adapter.py --version 5 --repo $repo --llama-cpp $cpp --quantizer $quant --epochs 3
+& $py .\scripts\train_adapter.py --version 6 --repo $repo --llama-cpp $cpp --quantizer $quant
 if ($LASTEXITCODE) { throw 'Training or export failed. Inspect the last completed stage.' }
 ```
 
 The preflight requires an empty `ollama ps`. It compares every training prompt
 and used token ID against the baseline's installed renderer and GGUF vocabulary
-with `think=false`. It repeats these checks on the imported tag. The v5 training
-fixture SHA-256 for this revision is
-`a323614dbcf50fda17b9a979f0772acd78cdf7ee78ed350ff668c0fd6fb25ed8`.
-Record it with the Git revision, epoch count, Ollama version and final model digest.
+with `think=false`. It repeats these checks on the imported tag. Record the
+training fixture SHA-256 with the Git revision, epoch count, Ollama version
+and final model digest.
+
+| Recipe | Training fixture SHA-256 |
+| --- | --- |
+| v5 | `a323614dbcf50fda17b9a979f0772acd78cdf7ee78ed350ff668c0fd6fb25ed8` |
+| v6 | `b79a1a0075dc225fd46fe18cba1d69a76cb293571a4e09845105a119708927f3` |
 
 ## Recipes and outputs
 
@@ -115,24 +120,47 @@ Record it with the Git revision, epoch count, Ollama version and final model dig
 | [3](../train_lora_v3.py) | fixtures_train_v2, fixtures_train, fixtures | 50 | 4 | 0.0001 | 40 |
 | [4](../train_lora_v4.py) | v3 inputs plus fixtures_train_v3 | 90 | 2 | 0.00005 | 36 |
 | [5](../train_lora_v5.py) | v4 inputs plus fixtures_train_v4 | 130 | 3 | 0.00005 | 78 |
+| [6](../train_lora_v6.py) | v5 inputs plus fixtures_train_v5 | 190 | 2 | 0.00005 | 76 |
 
-Use `--version 3` or `--version 4` and omit `--epochs` to reproduce the older
-defaults. Each run starts from the pinned Qwen base. V4 and v5 average one
-example per family per update. V5 uses each of the 26 examples in each family
-once per epoch. Only the answer and EOS contribute to loss. LoRA uses rank 16,
-alpha 32 and dropout 0.05.
+Change `--version` in both commands and omit `--epochs` to use the selected
+recipe's defaults. Each run starts from the pinned Qwen base. Versions 4 through
+6 average one example per family per update. V6 uses each of the 38 examples in
+each family once per epoch. Two passes keep the update count close to v5 while
+reducing repetition. Only the answer and EOS contribute to loss. LoRA uses
+rank 16, alpha 32 and dropout 0.05.
 
-The default v5 output is `runtime/adapter-out-v5`. The trainer saves the LoRA,
+The default v6 output is `runtime/adapter-out-v6`. The trainer saves the LoRA,
 merges it into fresh BF16 weights, converts to F16 GGUF and quantizes to
-`violett-adapter-5-Q4_K_M.gguf`. It preserves the baseline Modelfile template
-and parameters, runs `ollama create violett-adapter-5:latest`, verifies the
+`violett-adapter-6-Q4_K_M.gguf`. It preserves the baseline Modelfile template
+and parameters, runs `ollama create violett-adapter-6:latest`, verifies the
 import and prints the full manifest digest from [Ollama's local inventory](https://docs.ollama.com/api/tags).
 It refuses to overwrite an existing tag. If conversion failed after saving the
 adapter, repeat the same command with `--export-only` and the same output directory.
 If verification failed after creation, inspect the unverified tag before retrying.
 
 Follow the [Windows candidate approval procedure](lab/setup-windows.md#optional-phase-1-candidate)
-separately. **Training data check v4** scores the 40 new examples. All versions
+separately. **Training data check v5** scores the 60 new examples. All versions
 exclude `fixtures_heldout` and `fixtures_heldout_ext`. Run those comparisons
-separately to assess generalization. The original smoke fixtures are training
-inputs, so their scores measure retention on seen examples.
+separately to track changes. The original smoke fixtures are training inputs,
+so their scores measure retention on seen examples.
+
+## What adapter 6 tests
+
+At revision `1d3f873`, adapter 5 solved 7/8 planning and 6/8 reasoning tasks
+in `fixtures_train_v4`. On `fixtures_heldout_ext` it solved 1/6 in each.
+The two extended runs agreed on every score. The sole planning success was
+the budget selection task. Both models solved the same reasoning implication.
+The ten remaining answer keys were checked independently.
+
+| Extended misses | Difference from the v4 training examples | Practice added in fixtures_train_v5 |
+| --- | --- | --- |
+| Planning 1, 3, 5 | A training chain fixes three items in order. The shorter held-out chain requires interpreting “follow” separately from “immediately after”. Longer orders combine two-way adjacency, exact gaps and exclusions. | Relative order, mirrored positions, circular seating and boundary cases |
+| Planning 2, 4 | A departure choice and a single technician's queue differ from comparing complete paths or waiting for the slower of two concurrent sequences. | Routing with required stops, bottleneck costs, parallel jobs and slack |
+| Reasoning 1, 3, 6 | A cycle wraps around, an integer total hides a fractional unit weight, and overlapping counts include a triple intersection. The earlier balance and counting problems used whole units and separate groups. | Weekday counting, simultaneous equations, ratios and set membership counts |
+| Reasoning 4, 5 | Counting true reports requires evaluating each possible outcome. Three simultaneous rewrites require preserving every symbol of the previous round. | Truth counts, conditional inference and parallel updates on sequences |
+
+Median word counts before the common answer instruction were 61 versus 57 for
+planning and 41.5 in both reasoning sets. The observed gap is consistent with
+difficulty combining familiar rules in new ways. Exact scores alone cannot
+separate a formatting miss from an incorrect computation. These results informed
+the v6 design, so reserve fresh tasks for an independent estimate of transfer.

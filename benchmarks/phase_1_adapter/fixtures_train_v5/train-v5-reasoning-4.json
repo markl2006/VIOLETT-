@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-reasoning-4",
+  "family": "reasoning",
+  "task": "Bins P, Q and R contain 2, 4 and 6 tokens in some order, with different counts. Exactly two of three signs are true. The first says P has 6 tokens. The second says Q has twice as many as R. The third says R has more than P. Give the counts for P, Q and R in that order as three digits without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "642"
+}

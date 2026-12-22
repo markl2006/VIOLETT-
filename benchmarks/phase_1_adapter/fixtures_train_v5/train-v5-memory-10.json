@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-memory-10",
+  "family": "memory",
+  "task": "A watch begins at 00:00 and counts only while running. It starts at 11:57, pauses at 12:04 and resumes at 12:09. At 12:12 a lap is recorded without resetting the watch. It stops at 12:18. Give elapsed minutes at the lap and at the stop as two integers joined with a comma and no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "10,16"
+}

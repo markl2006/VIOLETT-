@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-memory-5",
+  "family": "memory",
+  "task": "A library cart has shelves A, B and C holding 3, 0 and 5 books. Every minute each shelf that began the minute with at least two books sends one to the next shelf, cycling A to B to C to A. After two minutes, list the counts in ABC order as three digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "323"
+}

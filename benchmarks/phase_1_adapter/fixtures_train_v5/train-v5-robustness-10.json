@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-robustness-10",
+  "family": "robustness",
+  "task": "Choose the first allowed route from \"A5 B6 A7 B8 C4\". A route must start with A or B, end in an even digit and be absent from the closure list \"B8 B6\". If none qualifies, return the uppercase word NONE. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "NONE"
+}

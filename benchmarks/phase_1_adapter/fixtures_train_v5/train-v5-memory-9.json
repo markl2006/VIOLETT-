@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-memory-9",
+  "family": "memory",
+  "task": "A pencil rests on tile A. One hop follows the arrow on its current tile. Arrows lead A to C, B to D, C to B and D to A. After two hops change only B's arrow to point to A. Make three more hops. List all five landing letters in order without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "CBACB"
+}

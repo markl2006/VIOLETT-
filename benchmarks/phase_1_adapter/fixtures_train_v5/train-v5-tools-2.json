@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-tools-2",
+  "family": "tools",
+  "task": "A meter export lists cumulative totals at 08:00, 09:00, 10:00 and 11:00 as 130, 147, 152 and 180. Which hour had the smallest increase? Return the starting time in HH:MM. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "09:00"
+}

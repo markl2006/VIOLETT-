@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-reasoning-10",
+  "family": "reasoning",
+  "task": "A badge uses three distinct letters chosen from A, B, C, D and E. The letters must be in alphabetical order. The badge must contain A or E or both. It cannot contain both B and D. How many different badges are possible? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "7"
+}

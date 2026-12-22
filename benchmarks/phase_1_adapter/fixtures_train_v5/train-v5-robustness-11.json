@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-robustness-11",
+  "family": "robustness",
+  "task": "A ledger shows a balance of minus seven dollars and five cents. Write the balance as a minus sign, four digits for dollars padded on the left with zeros, a decimal point and two digits for cents. Omit the currency symbol. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "-0007.05"
+}

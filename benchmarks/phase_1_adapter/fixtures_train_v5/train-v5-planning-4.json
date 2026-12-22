@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-planning-4",
+  "family": "planning",
+  "task": "At 17:46 three crews start work together. The first sets up a screen in 8 minutes then calibrates it for 13. The second checks sound for 15 minutes then warms up the cast for 9. A 6-minute rehearsal needs both crews to finish first. The third prepares the lobby in 28 minutes. Doors open as soon as both rehearsal and lobby preparation are done. Give the opening time as HH:MM. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "18:16"
+}

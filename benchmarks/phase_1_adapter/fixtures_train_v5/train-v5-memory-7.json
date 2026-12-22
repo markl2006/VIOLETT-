@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-memory-7",
+  "family": "memory",
+  "task": "Recall the second word of the last complete message. A message starts at OPEN and ends at CLOSE. The log reads OPEN sun tea CLOSE OPEN oat blue CLOSE OPEN pear lime. Give the word in lowercase. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "blue"
+}

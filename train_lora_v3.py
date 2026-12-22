@@ -45,6 +45,7 @@ def load_training_sets(repo, sets):
                 "fixtures_train_v2",
                 "fixtures_train_v3",
                 "fixtures_train_v4",
+                "fixtures_train_v5",
             },
             f"Invalid training directory: {name}",
         )

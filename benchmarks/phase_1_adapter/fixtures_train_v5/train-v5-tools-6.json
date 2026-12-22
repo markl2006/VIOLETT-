@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-tools-6",
+  "family": "tools",
+  "task": "A logging tool was offline from 09:05 to 09:17, 09:12 to 09:24 and 09:28 to 09:31. Count each minute of downtime once, even if two intervals include it. How many minutes of logs are missing? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "22"
+}

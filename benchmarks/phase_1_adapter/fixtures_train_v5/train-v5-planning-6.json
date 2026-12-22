@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-planning-6",
+  "family": "planning",
+  "task": "Connect poles A and D using any of the following two-way links. The number after each pair is its length in meters. AB 2, BD 8, AC 5, CE 4, ED 3, AE 6, BC 7. A separate cable spans each link. Choose the route that makes the longest single cable as short as possible. Never revisit a pole. Give all pole letters in traversal order, including A and D, without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "ACED"
+}

@@ -12,6 +12,7 @@ import pytest
 import train_lora_v3 as pipeline
 import train_lora_v4 as v4
 import train_lora_v5 as v5
+import train_lora_v6 as v6
 from scripts import train_adapter
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,7 +30,13 @@ def test_help_is_standalone(tmp_path):
         assert option in result.stdout
 
 
-def test_v5_uses_only_approved_training_files_and_balances_every_update(monkeypatch):
+@pytest.mark.parametrize(
+    ("recipe", "per_family", "epochs"),
+    [(v5, 26, 3), (v6, 38, 2)],
+)
+def test_only_training_files_are_used_and_every_update_is_balanced(
+    monkeypatch, recipe, per_family, epochs
+):
     reads = Counter()
     original = Path.read_text
 
@@ -38,32 +45,36 @@ def test_v5_uses_only_approved_training_files_and_balances_every_update(monkeypa
         return original(path, *args, **kwargs)
 
     monkeypatch.setattr(Path, "read_text", track)
-    rows = v5.read_examples(ROOT)
-    assert reads == {
+    rows = recipe.read_examples(ROOT)
+    expected_reads = {
         "fixtures_train_v4": 40,
         "fixtures_train_v3": 40,
         "fixtures_train_v2": 30,
         "fixtures_train": 10,
         "fixtures": 10,
     }
-    assert len({row["task"] for row in rows}) == 130
+    if recipe is v6:
+        expected_reads["fixtures_train_v5"] = 60
+    assert reads == expected_reads
+    assert len({row["task"] for row in rows}) == sum(expected_reads.values())
     assert all(not row["id"].startswith("heldout-") for row in rows)
     families = {"memory", "planning", "reasoning", "robustness", "tools"}
-    assert Counter(r["family"] for r in rows) == dict.fromkeys(families, 26)
-    batches = list(v5.balanced_batches(rows, v5.EPOCHS))
-    assert len(batches) == 3
+    assert Counter(r["family"] for r in rows) == dict.fromkeys(families, per_family)
+    batches = list(recipe.balanced_batches(rows, recipe.EPOCHS))
+    assert len(batches) == epochs
     for epoch in batches:
-        assert len(epoch) == 26
-        assert sorted(i for group in epoch for i in group) == list(range(130))
+        assert len(epoch) == per_family
+        assert sorted(i for group in epoch for i in group) == list(range(len(rows)))
         assert all({rows[i]["family"] for i in group} == families for group in epoch)
 
 
 @pytest.mark.parametrize(
     "args",
     [
-        ["--version", "6"],
+        ["--version", "7"],
         ["--version", "5", "--epochs", "0"],
         ["--version", "5", "--fixtures-dir", "fixtures_heldout"],
+        ["--version", "6", "--fixtures-dir", "fixtures_heldout_ext"],
     ],
 )
 def test_rejects_unknown_recipe_invalid_epochs_and_split_overrides(args):
@@ -87,6 +98,7 @@ def test_refuse_missing_ambiguous_or_invalid_digest(monkeypatch, digests):
         (3, 50, 4, 1e-4),
         (4, 90, 2, 5e-5),
         (5, 130, 3, 5e-5),
+        (6, 190, 2, 5e-5),
     ],
 )
 def test_command_checks_trains_exports_and_prints_exact_digest(
@@ -97,7 +109,7 @@ def test_command_checks_trains_exports_and_prints_exact_digest(
     quantizer.touch()
     repo = tmp_path / "training checkout"
     inputs = Path("benchmarks/phase_1_adapter")
-    for folder, _ in v5.TRAIN_SETS:
+    for folder, _ in v6.TRAIN_SETS:
         shutil.copytree(ROOT / inputs / folder, repo / inputs / folder)
     out = repo / "runtime" / f"adapter-out-v{version}"
     gguf = f"violett-adapter-{version}-Q4_K_M.gguf"

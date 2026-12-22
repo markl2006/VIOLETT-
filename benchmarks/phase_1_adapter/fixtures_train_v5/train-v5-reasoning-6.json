@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-reasoning-6",
+  "family": "reasoning",
+  "task": "One large notebook and two small notebooks cost 26 credits. Two large notebooks and one small notebook cost 31 credits. Prices are fixed. How many credits would one large and one small notebook cost together? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "19"
+}

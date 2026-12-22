@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-reasoning-3",
+  "family": "reasoning",
+  "task": "Each choir member is either singing or resting tonight. If Ada sings, Basil rests. Whenever Basil rests, Chen sings. Chen is resting. Can Ada be singing? Use YES or NO. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "NO"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-tools-11",
+  "family": "tools",
+  "task": "A packing tool gives weight limits in grams. Box S holds 500, M holds 900 and L holds 1400. Pack three 275 g jars together with 80 g of padding. Use the smallest box that fits and report its remaining capacity in grams as box(letter,spare) with no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "box(L,495)"
+}

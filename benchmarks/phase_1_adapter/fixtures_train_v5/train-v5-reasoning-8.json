@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-reasoning-8",
+  "family": "reasoning",
+  "task": "Five lamps in a line start in state 10010, where 1 means lit. At every tick, a lamp lights if exactly one of its immediate neighbors was lit just before that tick. Otherwise it goes dark. Each end has only one neighbor. Give the five bits after two simultaneous updates without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "11100"
+}

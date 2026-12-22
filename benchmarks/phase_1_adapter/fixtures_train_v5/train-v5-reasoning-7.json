@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-reasoning-7",
+  "family": "reasoning",
+  "task": "Cards are printed using cyan, gold and black inks. Of 20 cards, 13 use one color each, 4 use two different colors each and 3 use all three colors. Cyan appears on 12 cards and gold on 10. How many cards include black? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "8"
+}

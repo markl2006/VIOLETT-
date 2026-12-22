@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-tools-4",
+  "family": "tools",
+  "task": "A print tool fits six labels on a sheet. There are 35 labels to print. The current sheet has two unused places. Fill those first. How many fresh sheets must be loaded? Give the exact tool call load(n) with n in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "load(6)"
+}

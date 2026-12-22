@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-robustness-9",
+  "family": "robustness",
+  "task": "Encode the text \"AAabbBBBa\" by replacing each maximal run of identical consecutive characters with the character followed by its count. Include counts of 1. Keep uppercase and lowercase distinct. Give the encoded string without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "A2a1b2B3a1"
+}

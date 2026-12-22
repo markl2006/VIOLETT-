@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-memory-6",
+  "family": "memory",
+  "task": "A playbill links the role of Pilot to Jun and Cook to Bea. The understudy list says Liv covers Jun and Paz covers Bea. The actors swap roles, then Bea is absent. Who actually performs as Pilot? Use the name as printed. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "Paz"
+}

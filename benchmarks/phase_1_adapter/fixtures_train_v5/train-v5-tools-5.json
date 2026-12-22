@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-tools-5",
+  "family": "tools",
+  "task": "A build tool marks a job ready if all its prerequisites have finished and the job itself has yet to finish. Jobs A and C are done. B requires A, D requires A and C, E requires B, and F requires C and D. Submit every currently ready job in one run(ids) call, using alphabetical IDs joined with plus signs and no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "run(B+D)"
+}

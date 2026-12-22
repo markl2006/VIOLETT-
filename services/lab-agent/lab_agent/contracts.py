@@ -319,7 +319,8 @@ class Settings:
             settings.configuration in ("baseline", "heldout")
             or (
                 settings.suite == "phase_1_adapter"
-                and settings.configuration in ("heldout_ext", "train", "train_v2", "train_v4")
+                and settings.configuration
+                in ("heldout_ext", "train", "train_v2", "train_v4", "train_v5")
             )
         )
         if settings.suite in RESEARCH:

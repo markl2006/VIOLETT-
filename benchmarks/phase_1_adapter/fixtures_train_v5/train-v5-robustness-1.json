@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-robustness-1",
+  "family": "robustness",
+  "task": "Read the serial \"7dD3QyP2xa\" from left to right, counting positions from 1. Keep every even position, including digits. Preserve case and join the kept characters without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "d3y2a"
+}

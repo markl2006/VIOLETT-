@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-tools-9",
+  "family": "tools",
+  "task": "A spreadsheet uses ordinary arithmetic. Cells A1 to A4 hold 6, 2, 9, 4. Cell B1 is A1+A3, B2 is A2*A4 and C1 is B1-B2. After A2 is edited to 5, which integer does C1 display? Include a minus sign if needed. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "-5"
+}

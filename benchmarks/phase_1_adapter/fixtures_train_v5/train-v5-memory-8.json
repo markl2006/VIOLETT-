@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-memory-8",
+  "family": "memory",
+  "task": "An empty display has three slots, numbered 1 through 3. Fill the first empty slot from the left for each arrival. Arrivals are K, D, B. D leaves, P arrives, K leaves, then D returns. Departures leave holes and nobody slides over. Read slots 1 to 3 without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "DPB"
+}

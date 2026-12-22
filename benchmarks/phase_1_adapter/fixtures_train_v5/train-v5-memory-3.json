@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-memory-3",
+  "family": "memory",
+  "task": "An editor starts in lowercase mode. The key ^ switches between lowercase and uppercase. The key # erases the last printed character without changing modes. Type a^bc#d^e. Give the visible text, preserving case. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "aBDe"
+}

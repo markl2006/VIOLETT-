@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-reasoning-12",
+  "family": "reasoning",
+  "task": "A mosaic begins with the row BRR. In each pass, insert one tile into every gap between neighboring tiles. Insert B for an equal pair and R for an unequal pair. Keep the original tiles and use only gaps present at the start of that pass. Write the entire row after two passes as uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "BRRBRRBRR"
+}

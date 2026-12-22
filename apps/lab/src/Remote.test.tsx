@@ -242,6 +242,7 @@ it.each([
   ['train', 'benchmarks/phase_1_adapter/fixtures_train', 10],
   ['train_v2', 'benchmarks/phase_1_adapter/fixtures_train_v2', 30],
   ['train_v4', 'benchmarks/phase_1_adapter/fixtures_train_v4', 40],
+  ['train_v5', 'benchmarks/phase_1_adapter/fixtures_train_v5', 60],
 ])('shows the approved adapter inputs and submits %s settings', async (configuration, directory, count) => {
   const adapter = { ...settings, suite: 'phase_1_adapter', configuration }
   const active = { ...run, settings: adapter }
@@ -350,6 +351,7 @@ it.each([
   ['heldout', 10],
   ['heldout_ext', 30],
   ['train_v4', 40],
+  ['train_v5', 60],
 ])('pins both digests for an approved %s comparison', async (configuration, count) => {
   const adapter = { ...settings, suite: 'phase_1_adapter', configuration, ...candidate }
   const active = { ...run, settings: adapter }

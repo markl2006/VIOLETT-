@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-planning-2",
+  "family": "planning",
+  "task": "Hang panels C, F, H, S and T in a straight line. H must be exactly midway between C and T, with at least one other panel in each gap between H and those two panels. F goes to the right of H. T must not touch S. Read the five letters from left to right without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "CSHFT"
+}

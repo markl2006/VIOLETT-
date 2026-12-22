@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-tools-1",
+  "family": "tools",
+  "task": "A shelf scanner gives locations as column then row, starting with column A and row 1. Its cursor is at B3. A pick is two columns to the right and one row up, where up increases the row number. Write the command pick(cell) using the destination code without quotes. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "pick(D4)"
+}

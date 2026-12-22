@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-memory-4",
+  "family": "memory",
+  "task": "At a depot, every bus arriving from Pine goes next to Vale, every bus from Vale goes next to Dune and every bus from Dune goes next to Pine. Record the destinations for arrivals from Vale, Dune and Pine, in that order. After the first arrival, change only the rule for Pine arrivals to send them to Reef. Give the three destination initials in order without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "DPR"
+}

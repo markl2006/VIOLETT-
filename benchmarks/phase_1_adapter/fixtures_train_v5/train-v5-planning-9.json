@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-planning-9",
+  "family": "planning",
+  "task": "Two identical printers start together and each handles one file at a time. Files B, G, K, L and M need 10, 9, 7, 6 and 4 minutes respectively. Print every file once without splitting it. B and G need different printers. To finish all printing as early as possible, which files go on the printer handling B? Include B and list the letters alphabetically without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "BK"
+}

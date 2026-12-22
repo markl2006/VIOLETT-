@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-planning-12",
+  "family": "planning",
+  "task": "A single camera can cover any number of complete events, one at a time. An event may start just as another ends. Event, start hour, end hour and fee are (A,9,11,6), (B,9,13,10), (C,11,14,8), (D,13,15,5), (E,14,17,8), (F,15,17,6). Choose the schedule with highest total fees. Give the event letters in chronological order as one uppercase string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "ACE"
+}

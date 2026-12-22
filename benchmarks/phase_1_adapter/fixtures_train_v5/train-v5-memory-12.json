@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-memory-12",
+  "family": "memory",
+  "task": "Runners E and F each have their own baton. A runner's first visit leaves their baton at the desk. Their next visit removes it. Visits alternate this way independently for each runner. Starting empty, the desk records E F F E E F E F F. Which baton is still there? Use its uppercase initial. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "F"
+}

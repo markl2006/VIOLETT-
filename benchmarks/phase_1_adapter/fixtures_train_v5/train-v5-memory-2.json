@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-memory-2",
+  "family": "memory",
+  "task": "A sound desk has four channels. A star marks the loudest channel heard so far. Keep the first channel in a tie. In order the readings are A 3, B 7, C 5, D 7. Which channel held the star immediately before D was heard, and which holds it now? Give the two uppercase letters without a separator. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "BB"
+}
