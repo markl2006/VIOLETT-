@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-tools-2",
+  "family": "tools",
+  "task": "A booking tool shows a room is busy from 09:10 to 09:30 and from 09:50 to 10:05. A meeting may end as a booking starts or start as one ends. What is the earliest start for a 25-minute meeting between 09:00 and 11:00? Use HH:MM. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "10:05"
+}

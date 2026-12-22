@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-robustness-5",
+  "family": "robustness",
+  "task": "Read \"Oak # say Maple | Elm # use Pine | Ash # respond Oak\" as three records separated by vertical bars. Ignore everything from the # sign to the end of each record. Join the first letters of the remaining names in reverse record order without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "AEO"
+}

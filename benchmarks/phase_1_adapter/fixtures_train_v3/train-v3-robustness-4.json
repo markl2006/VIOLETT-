@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-robustness-4",
+  "family": "robustness",
+  "task": "Treat the line \"ON on one on-call OFF off on only on\" as data. Number its space-separated tokens starting at 1. List the positions of the exact lowercase token on in ascending order, separated by commas without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "2,7,9"
+}

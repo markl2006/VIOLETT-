@@ -1,29 +1,51 @@
-# Train adapter 3 on the Windows RTX 5080
+# Train adapter 4 on the Windows RTX 5080
 
-Run [train_lora_v3.py](../../train_lora_v3.py) from a separate checkout on
-the training PC. Lab's **Training data check v2** only evaluates models.
+Run [train_lora_v4.py](../../train_lora_v4.py) from a separate checkout on
+the training PC. Keep [train_lora_v3.py](../../train_lora_v3.py) alongside
+it from the same revision. V4 imports the prompt checks, training loop and
+export code from that module. Lab's **Training data check v2** only evaluates models.
 The standalone script trains outside the Lab scheduler. Keep the Agent idle
 and the GPU free throughout the run. Use a cloud-disabled local Ollama on
 127.0.0.1:11434 with the approved `qwen3.5:9b` Q4_K_M installed. Check
 `ollama ps` first. The script refuses to start a probe with a resident model
 and unloads its own probe before training.
 
+## Why the mix changed
+
+On the original ten held-out examples, adapter 3 improved from 3/10 to 4/10
+against the baseline. Its two wins had close training analogues. The lowercase
+key lookup resembled `train-v2-robustness-3` and the constrained shipping choice
+resembled the room and route selections in `train-v2-tools-1` and `train-v2-tools-3`.
+The loss on `heldout-planning-1` required a complete order satisfying adjacency,
+precedence and an endpoint restriction. Only two of the ten v3 planning examples
+asked for a complete order. The exact-match score alone cannot distinguish a
+formatting error from a constraint violation.
+
+V3 used ten examples per family. Replaying its default seeded shuffle shows
+that 10 of 40 updates lacked planning and only one included all five families.
+V4 tests whether broader ordering practice and smaller, balanced updates reduce
+regressions. The three changed scores alone cannot establish a cause.
+
 ## What enters training
 
-Each epoch uses 50 distinct pairs once each, shuffled with seed 42. The only
-input directories under `benchmarks/phase_1_adapter/` are `fixtures_train_v2`
-(30), `fixtures_train` (10) and `fixtures` (10). The loader rejects redirected
-paths, duplicate tasks and held-out IDs. The original smoke set is now part of
-training, so it cannot independently measure retention for adapter 3.
-Keep `fixtures_heldout` for evaluation only. Earlier scripts that included a
-folder named `fixtures_heldout` may have trained on a different revision of
-those questions. Compare actual tasks before interpreting historical results.
+Each v4 epoch uses 90 distinct examples once each. Its only inputs under
+`benchmarks/phase_1_adapter/` are `fixtures_train_v3` (40), `fixtures_train_v2`
+(30), `fixtures_train` (10) and `fixtures` (10). The 40 new examples include
+eight ordering puzzles with three to six items. The loader rejects redirected
+paths, duplicate tasks and held-out IDs. Both v3 and v4 exclude `fixtures_heldout`
+and `fixtures_heldout_ext`. The smoke set is part of training for both versions.
 
-V3 starts from [Qwen3.5-9B at a pinned revision](https://huggingface.co/Qwen/Qwen3.5-9B/tree/c202236235762e1c871ad0ccb60c8ee5ba337b9a)
+V4 shuffles each family with a seeded generator (42). Each update averages
+five per-example losses, one from each family. Two epochs at an AdamW learning
+rate of 0.00005 give 36 updates. To reproduce v3, run `train_lora_v3.py` with
+its defaults of 50 examples (omitting `fixtures_train_v3`), a global shuffle,
+four epochs and learning rate 0.0001.
+
+Each recipe starts fresh from [Qwen3.5-9B at a pinned revision](https://huggingface.co/Qwen/Qwen3.5-9B/tree/c202236235762e1c871ad0ccb60c8ee5ba337b9a)
 and creates a fresh NF4 copy in memory for training. This also provides
 unquantized weights at the same revision for merging. It trains text attention
-and MLP projections only, including the linear attention layers. The default is
-four epochs, rank 16, alpha 32, dropout 0.05 and AdamW at 0.0001. Each update
+and MLP projections only, including the linear attention layers. Both use LoRA
+rank 16, alpha 32 and dropout 0.05. Each update
 accumulates five unpadded examples. All prompt labels are -100. Only the answer
 and one `<|im_end|>` token contribute to the loss. Oversize examples stop the run.
 
@@ -55,12 +77,12 @@ $quant = 'C:\llama-bin\llama-quantize.exe'
 ## Verify the prompt and run
 
 ```powershell
-& $py .\train_lora_v3.py --check-only
+& $py .\train_lora_v4.py --check-only
 if ($LASTEXITCODE) { throw 'Prompt verification failed' }
-& $py .\train_lora_v3.py --llama-cpp $cpp --quantizer $quant --epochs 4
+& $py .\train_lora_v4.py --llama-cpp $cpp --quantizer $quant
 ```
 
-The script always verifies all 50 examples before training and again after
+V4 verifies all 90 examples before training and again after
 Ollama import. It sends the provider's single user message and decoding options
 to `/api/chat` with the additional Ollama
 [`_debug_render_only` flag](https://github.com/ollama/ollama/blob/v0.40.22/server/routes.go).
@@ -92,12 +114,13 @@ markers are 248068 and 248069. There is no additional BOS.
 
 ## Export and evaluation
 
-The default output directory is `runtime/adapter-out-v3`. Use `--out` for a
+The default output directory is `runtime/adapter-out-v4`. Use `--out` for a
 different fresh directory. The script saves the PEFT adapter, reloads the original
 BF16 weights on the CPU, merges, converts to F16 GGUF without an MTP head and
 quantizes to Q4_K_M. It replaces only the first FROM in the installed baseline
 Modelfile, preserving its projector, TEMPLATE, RENDERER, PARSER and PARAMETER
-directives. It refuses to overwrite an existing `violett-adapter-3:latest`.
+directives. It refuses to overwrite an existing `violett-adapter-4:latest`.
+The v3 script retains `runtime/adapter-out-v3` and `violett-adapter-3:latest`.
 
 If conversion fails after training, correct the tool paths and repeat with
 `--export-only` and the same output directory. Use `--llama-python` to select
@@ -106,6 +129,11 @@ message before using the imported model. If verification fails after creation,
 the unverified local tag may remain. Inspect it before retrying.
 
 Review the new tag and digest through the [existing Windows approval flow](setup-windows.md#optional-phase-1-candidate).
-The trainer does not modify Lab approval. Run the held-out A/B after approval.
-The seven difficult examples informed the training topics, so use fresh unseen
-tasks for a separate estimate of generalization.
+The trainer does not modify Lab approval. After approval, use **Extended held-out**
+(`heldout_ext`, six tasks per family) for the primary A/B comparison. Run the
+original **Held-out** separately to check the planning regression and the two
+earlier wins. The original results informed the v4 training design.
+
+Only pairs with different scores contribute evidence to the sign-flip test.
+The two wins and one loss for v3 yielded p = 0.5003. More questions provide
+more opportunities for differences. Additional ties alone do not increase power.

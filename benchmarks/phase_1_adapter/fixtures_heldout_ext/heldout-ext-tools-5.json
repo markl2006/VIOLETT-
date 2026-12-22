@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-tools-5",
+  "family": "tools",
+  "task": "For this simulated tool chain, take(s,n) returns the first n characters, reverse(s) reverses the characters, and rotate(s,n) moves the first n characters to the end without changing their order. Evaluate reverse(take(rotate(\"WINDMILL\",3),5)). Give only the resulting uppercase characters. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "LLIMD"
+}

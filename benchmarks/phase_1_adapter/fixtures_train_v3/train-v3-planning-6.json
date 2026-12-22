@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-planning-6",
+  "family": "planning",
+  "task": "Load the five crates B, D, F, J and Q once each. Load D directly after J. Load B earlier than F with exactly two other crates between them. Q must be loaded before D. Write the loading order as five uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "QBJDF"
+}

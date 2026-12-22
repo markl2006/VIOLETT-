@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-robustness-4",
+  "family": "robustness",
+  "task": "For this task a valid tag contains exactly two uppercase letters followed by exactly three digits. Read left to right and return the second valid tag. Candidates separated by spaces: AC09 bR512 TK001 QR1717 AA0B3 VX043 DN819. Copy the entire tag. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "VX043"
+}

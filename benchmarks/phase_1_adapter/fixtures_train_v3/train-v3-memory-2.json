@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-memory-2",
+  "family": "memory",
+  "task": "In a notebook, Cedar is 6 and Dune is 2. Write their sum under Atlas. Replace Cedar with the value of Atlas minus 5. Then change Dune to 4. Written values stay fixed until edited. Give Atlas followed by Cedar as two digits without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "83"
+}

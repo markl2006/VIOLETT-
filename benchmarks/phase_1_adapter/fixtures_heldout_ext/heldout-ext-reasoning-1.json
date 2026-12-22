@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-reasoning-1",
+  "family": "reasoning",
+  "task": "A dial has eight positions numbered 1 through 8 clockwise. It starts at 7. Turn it three positions clockwise and then one position counterclockwise, wrapping around the dial as needed. Give the final position as a digit. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "1"
+}

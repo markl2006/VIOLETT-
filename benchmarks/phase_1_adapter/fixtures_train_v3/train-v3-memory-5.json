@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-memory-5",
+  "family": "memory",
+  "task": "A browser opens pages Reef, Sand, Boat and Shell in that order in one tab. Go back twice, go forward once, then open a new page named Coast. Go back once. Which page is visible now? Keep the name's capitalization. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "Boat"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-tools-4",
+  "family": "tools",
+  "task": "A search tool returns two pages of IDs in rank order. Page one has 31, 18, 45 and page two has 18, 52, 31, 70. Read page one first. Keep only the first occurrence of each ID. Give the fourth and fifth remaining IDs in order, separated by one hyphen. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "52-70"
+}

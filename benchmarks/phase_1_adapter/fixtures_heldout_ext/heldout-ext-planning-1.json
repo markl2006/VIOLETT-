@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-planning-1",
+  "family": "planning",
+  "task": "Schedule jobs M, F, R and S one at a time, each exactly once. S must come immediately after F. M must precede S and R must follow F. Give the order as four uppercase letters with no separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "MFSR"
+}

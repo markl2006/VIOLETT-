@@ -19,6 +19,7 @@ from .contracts import CONTEXT, Config, Row, Settings, canonical_tag, hex_id, re
 FIXTURE_DIRS = {
     "baseline": adapter.DEFAULT_FIXTURES_DIR,
     "heldout": adapter.HELDOUT_FIXTURES_DIR,
+    "heldout_ext": adapter.HELDOUT_EXT_FIXTURES_DIR,
     "train": adapter.TRAIN_FIXTURES_DIR,
     "train_v2": adapter.TRAIN_V2_FIXTURES_DIR,
 }

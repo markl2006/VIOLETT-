@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-reasoning-3",
+  "family": "reasoning",
+  "task": "Ava and Bo have 46 marbles in total. Bo gives Ava 7 marbles and now they have equal amounts. How many marbles did Bo have before the transfer? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "30"
+}

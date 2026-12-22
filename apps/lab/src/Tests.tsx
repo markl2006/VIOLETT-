@@ -288,6 +288,7 @@ function Phase1AdapterControls({
         <Select label="Fixture set" value={fixtureSet} onChange={(v) => onChange(v as FixtureSet)}>
           <option value="baseline">Original (smoke check)</option>
           <option value="heldout">Held-out</option>
+          <option value="heldout_ext">Extended held-out</option>
           <option value="train">Training data check</option>
           <option value="train_v2">Training data check v2</option>
         </Select>
@@ -340,7 +341,7 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
     repeats: phaseF ? profile.repeats : research ? 2 : qualify ? +repeats : 1,
   }
   const launchable = valid && !changed && canStart(agent, selected)
-  const fixtureCount = fixtureSet === 'train_v2' ? 30 : 10
+  const fixtureCount = fixtureSet === 'heldout_ext' || fixtureSet === 'train_v2' ? 30 : 10
   const description = phaseF
     ? <PhaseFDescription profile={profile} ready={!!health.landscape?.ready} />
     : changed

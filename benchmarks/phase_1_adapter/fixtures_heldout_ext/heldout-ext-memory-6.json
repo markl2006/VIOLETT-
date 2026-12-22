@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-memory-6",
+  "family": "memory",
+  "task": "The archive records a lead and a deputy for each project. Reed started with lead Ada and deputy Bo. Silt started with lead Cy and deputy Di. Later, Eva replaced Bo. Silt then appointed the current Reed deputy as its lead. Reed later changed its deputy to Fox. Appointments are independent once made. Di finally handed the Silt deputy role to Gus. Who ended as the Silt lead? Use the name exactly as written. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "Eva"
+}

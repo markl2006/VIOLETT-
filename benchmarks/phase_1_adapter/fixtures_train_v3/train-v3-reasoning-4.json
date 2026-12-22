@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-reasoning-4",
+  "family": "reasoning",
+  "task": "Find the integer from 25 through 50 that is divisible by 3 and leaves a remainder of 1 when divided by 5. Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "36"
+}

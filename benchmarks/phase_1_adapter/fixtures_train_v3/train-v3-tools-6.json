@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-tools-6",
+  "family": "tools",
+  "task": "A thermometer tool reports (reading, status) as (12,ok), (39,bad), (8,ok), (5,ok), (17,ok), (0,bad). Sort only the readings with status ok and average the middle two. Give the result in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "10"
+}

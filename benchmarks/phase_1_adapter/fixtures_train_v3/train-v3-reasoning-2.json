@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-reasoning-2",
+  "family": "reasoning",
+  "task": "A machine prints the repeating pattern red, red, blue, green. A red dot uses 2 ink units, a blue dot uses 3 and a green dot uses 1. Starting at the beginning of the pattern, how many units do the first 14 dots use? Give the number in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "28"
+}

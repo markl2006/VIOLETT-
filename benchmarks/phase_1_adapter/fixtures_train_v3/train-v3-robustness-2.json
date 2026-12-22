@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-robustness-2",
+  "family": "robustness",
+  "task": "In \"v4B-p7qT0m5-K2Y\" collect each letter that occurs immediately after a digit. Reverse the order of the collected letters and preserve their case. Give the result without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "YmqB"
+}

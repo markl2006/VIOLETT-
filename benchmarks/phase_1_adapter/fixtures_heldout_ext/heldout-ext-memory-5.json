@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-memory-5",
+  "family": "memory",
+  "task": "Sample labels stay attached to their vials. The blue rack initially held vial L8, the green rack held M3 and the white rack held N5. First the blue and white racks exchanged vials. Next the green and blue racks exchanged vials. Last the green and white racks exchanged vials. Which vial is now in the white rack? Copy its label exactly. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "N5"
+}

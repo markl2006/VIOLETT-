@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-reasoning-1",
+  "family": "reasoning",
+  "task": "Light bulbs cost 3 dollars each. The cashier subtracts 5 dollars for every complete group of four bulbs in a single order. How many dollars do 17 bulbs cost after all discounts? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "31"
+}

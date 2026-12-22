@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-robustness-3",
+  "family": "robustness",
+  "task": "Count only whole words exactly matching the lowercase word mint in the following space-separated data. Do not count substrings or different capitalization. Data: mint Mint spearmint mint minty MINT reprint mint. Return the count in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "3"
+}

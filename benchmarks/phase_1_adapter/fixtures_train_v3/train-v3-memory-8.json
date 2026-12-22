@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-memory-8",
+  "family": "memory",
+  "task": "The bags on a belt read K, T, L, B, R from left to right. Take L off the belt. Exchange the two bags now at the ends. Put L back immediately to the right of B. Give the final order as five letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "RTBLK"
+}

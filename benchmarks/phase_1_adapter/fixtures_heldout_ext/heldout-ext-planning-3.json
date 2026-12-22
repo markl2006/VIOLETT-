@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-planning-3",
+  "family": "planning",
+  "task": "Assign exhibits L, N, K, P and T to five consecutive slots, one per slot. Exactly one exhibit separates L and T. P is immediately after N. K is before P. T is not adjacent to N. Give the exhibits from first to last as uppercase letters without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "TKLNP"
+}

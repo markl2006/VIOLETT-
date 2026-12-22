@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-planning-2",
+  "family": "planning",
+  "task": "A courier travels from V to Q. The only one-way roads and their travel times in minutes are V to X 3, V to H 6, X to Y 7, X to H 2, H to Y 3, H to Q 8, Y to Q 4 and X to Q 15. There are no delays at stops. Give the fastest route as consecutive uppercase stop letters, including V and Q. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "VXHYQ"
+}

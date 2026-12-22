@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-robustness-5",
+  "family": "robustness",
+  "task": "Choose the badge ID in the newest APPROVED row for desk 7. A row with any other status cannot replace an approved one. Rows are listed out of order as time, desk, status, badge. 12:40,7,DRAFT,H9 | 11:20,7,APPROVED,G3 | 12:35,8,APPROVED,H4 | 12:15,7,APPROVED,G8 | 12:25,7,REJECTED,H2. All times are on the same day. Copy the ID exactly. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "G8"
+}

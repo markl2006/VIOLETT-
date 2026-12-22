@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-planning-6",
+  "family": "planning",
+  "task": "Select workshops for a budget of 14 credits. Each workshop can be taken once. Each pair gives cost then points. A (6,13), B (4,9), C (5,10), D (3,7), E (7,16), F (2,3). B and E cannot both be taken. Maximize total points without exceeding the budget. Give the selected uppercase letters in alphabetical order without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "ACD"
+}

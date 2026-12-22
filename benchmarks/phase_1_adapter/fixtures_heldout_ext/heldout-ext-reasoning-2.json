@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-reasoning-2",
+  "family": "reasoning",
+  "task": "Every ket is a boro. No boro is rusted. A particular object is rusted. Based only on these statements, is it possible that the object is a ket? Answer YES or NO. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "NO"
+}

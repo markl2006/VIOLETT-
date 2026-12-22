@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-reasoning-4",
+  "family": "reasoning",
+  "task": "Exactly one of W, X, Y and Z won the race. Exactly one of these four reports is true. Report 1 says W or X won. Report 2 says Z did not win. Report 3 says W won. Report 4 says Y or Z won. Give the winner as one uppercase letter. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "Z"
+}

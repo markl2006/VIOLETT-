@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-memory-3",
+  "family": "memory",
+  "task": "The ferry roster assigns Nia to Dawn, Teo to Dusk and Ivo to Noon. The radio call signs for Noon, Dawn and Dusk are RIME, THAW and FOG respectively. Which call sign should Teo use? Give it in uppercase. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "FOG"
+}

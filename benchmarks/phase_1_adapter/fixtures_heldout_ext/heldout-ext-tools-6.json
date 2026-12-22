@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-tools-6",
+  "family": "tools",
+  "task": "A simulated calendar tool reports free intervals today in 24-hour time. Ari is free 09:00-10:00 and 10:30-12:00. Bea is free 09:25-11:15. Cal is free 09:10-09:55 and 10:40-11:30. Book the earliest continuous 35-minute slot free for all three. A meeting may end exactly when availability ends. The mock call format is book(HH:MM,minutes). Give the exact call with no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "book(10:40,35)"
+}

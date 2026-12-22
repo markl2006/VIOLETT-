@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-planning-4",
+  "family": "planning",
+  "task": "Start at 13:40 with a cold oven and unmixed dough. The oven takes 18 minutes to preheat unattended. Mixing takes 11 minutes, followed by 12 minutes of resting. Baking takes 26 minutes and can start only after both resting and preheating finish. Allow 15 minutes of cooling after baking. You can start preheating and mixing together. With no other delays, what is the earliest time the loaf finishes cooling? Use 24-hour HH:MM format. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "14:44"
+}

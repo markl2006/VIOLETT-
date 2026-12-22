@@ -238,6 +238,7 @@ it('only lists the adapter when the paired agent advertises it', async () => {
 it.each([
   ['baseline', 'benchmarks/phase_1_adapter/fixtures'],
   ['heldout', 'benchmarks/phase_1_adapter/fixtures_heldout'],
+  ['heldout_ext', 'benchmarks/phase_1_adapter/fixtures_heldout_ext'],
   ['train', 'benchmarks/phase_1_adapter/fixtures_train'],
   ['train_v2', 'benchmarks/phase_1_adapter/fixtures_train_v2'],
 ])('shows the approved adapter inputs and submits %s settings', async (configuration, directory) => {
@@ -254,6 +255,7 @@ it.each([
   click('Tests')
   change('Test suite', 'qualification')
   expect(screen.queryByRole('option', { name: /Training data check/ })).toBeNull()
+  expect(screen.queryByRole('option', { name: 'Extended held-out' })).toBeNull()
   change('Configuration', 'heldout')
   change('Repetitions', '3')
   change('Schedule seed', '72')
@@ -265,7 +267,7 @@ it.each([
   const candidate = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Candidate model' })
   expect(candidate.name).toBe('candidate_model')
   expect([...candidate.options].map((option) => option.value)).toEqual([health.model])
-  const count = configuration === 'train_v2' ? 30 : 10
+  const count = configuration === 'heldout_ext' || configuration === 'train_v2' ? 30 : 10
   expect(screen.getByText(/A\/A control/).textContent).toContain(`Two batches of ${count} fixtures`)
   expect(screen.getAllByText(health.digest)).toHaveLength(2)
   for (const [label, name, value] of [
@@ -344,8 +346,8 @@ const paired: Health = {
   suites: [...health.suites, 'phase_1_adapter'],
 }
 
-it('offers a distinct approved candidate, shows both digests and pins the submission', async () => {
-  const adapter = { ...settings, suite: 'phase_1_adapter', configuration: 'heldout', ...candidate }
+it.each(['heldout', 'heldout_ext'])('pins both digests for an approved %s comparison', async (configuration) => {
+  const adapter = { ...settings, suite: 'phase_1_adapter', configuration, ...candidate }
   const active = { ...run, settings: adapter }
   invoke.mockImplementation(async (cmd) => {
     if (cmd === 'agent_health') return paired
@@ -362,8 +364,9 @@ it('offers a distinct approved candidate, shows both digests and pins the submis
   expect([...field.options].map((option) => option.value)).toEqual([health.model, candidate.candidate_model])
   expect(screen.getAllByText(health.digest)).toHaveLength(2)
   change('Candidate model', candidate.candidate_model)
-  change('Fixture set', 'heldout')
-  expect(screen.getByText(/A\/B comparison/)).toBeTruthy()
+  change('Fixture set', configuration)
+  const count = configuration === 'heldout_ext' ? 30 : 10
+  expect(screen.getByText(/A\/B comparison/).textContent).toContain(`All ${count} fixtures`)
   expect(screen.getByText('Baseline digest')).toBeTruthy()
   expect(screen.getByText('Candidate digest')).toBeTruthy()
   expect(screen.getByText(health.digest)).toBeTruthy()

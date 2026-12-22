@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-tools-5",
+  "family": "tools",
+  "task": "A route tool lists directed legs and times in minutes. Pier to Hill takes 7, Hill to Lake 9, Pier to Mill 12, Mill to Lake 3 and Pier to Lake 16. Each change of vehicle at Hill or Mill costs 2 extra minutes. Give the shortest total travel time from Pier to Lake in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "16"
+}
