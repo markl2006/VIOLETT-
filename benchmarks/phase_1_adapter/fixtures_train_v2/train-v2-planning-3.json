@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-planning-3",
+  "family": "planning",
+  "task": "Five speakers J, K, L, M and N each give one talk. K speaks immediately before J. M speaks immediately after L. Exactly one talk falls between N and M, with N earlier. J cannot speak second. Give the five initials in speaking order without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "NLMKJ"
+}

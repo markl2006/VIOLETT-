@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-tools-5",
+  "family": "tools",
+  "task": "An inventory tool returns {\"kits\":[{\"sku\":\"T\",\"stock\":12,\"held\":5},{\"sku\":\"S\",\"stock\":11,\"held\":8},{\"sku\":\"V\",\"stock\":9,\"held\":1}]}. Available units equal stock minus held. List the SKU letters from most to fewest available units, without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "VTS"
+}

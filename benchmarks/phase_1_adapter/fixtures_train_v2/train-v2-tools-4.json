@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-tools-4",
+  "family": "tools",
+  "task": "A backup tool reports (file, version, state) rows (A,2,ok), (B,5,failed), (A,6,failed), (B,3,ok), (A,1,ok), (B,4,ok). For each file find the highest version marked ok. Give the versions for A then B, separated by a hyphen. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "2-4"
+}

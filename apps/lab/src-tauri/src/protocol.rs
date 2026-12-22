@@ -173,7 +173,8 @@ impl Settings {
         approved(&self.model)
             && self.context == 8192
             && (matches!(self.configuration.as_str(), "baseline" | "heldout")
-                || (self.suite == Suite::Phase1Adapter && self.configuration == "train"))
+                || (self.suite == Suite::Phase1Adapter
+                    && matches!(self.configuration.as_str(), "train" | "train_v2")))
             && (1..=5).contains(&self.repeats)
             && self.seed <= i32::MAX as u32
             && (self.suite == Suite::Qualification
@@ -875,6 +876,7 @@ impl Remote {
                 "baseline" => "benchmarks/phase_1_adapter/fixtures",
                 "heldout" => "benchmarks/phase_1_adapter/fixtures_heldout",
                 "train" => "benchmarks/phase_1_adapter/fixtures_train",
+                "train_v2" => "benchmarks/phase_1_adapter/fixtures_train_v2",
                 _ => return Err(INVALID),
             };
             if !succeeded

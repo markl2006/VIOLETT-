@@ -441,6 +441,10 @@ class RegistryTests(unittest.TestCase):
             {"configuration": "train", "repeats": 2},
             {"suite": "qualification", "configuration": "train"},
             {"suite": "diagnostic", "configuration": "train"},
+            {"configuration": "train_v2", "seed": 72},
+            {"configuration": "train_v2", "repeats": 2},
+            {"suite": "qualification", "configuration": "train_v2"},
+            {"suite": "diagnostic", "configuration": "train_v2"},
             {"repeats": 2},
         ):
             with self.subTest(override=override), self.assertRaises(Fault):
@@ -452,6 +456,7 @@ class RegistryTests(unittest.TestCase):
             "../other",
             adapter.HELDOUT_FIXTURES_DIR + "/../other",
             adapter.TRAIN_FIXTURES_DIR + "/../fixtures_heldout",
+            adapter.TRAIN_V2_FIXTURES_DIR + "/../fixtures_heldout",
         ):
             with self.subTest(path=path), self.assertRaisesRegex(Fault, "invalid_request"):
                 asyncio.run(run_adapter(fixture.provider, CONFIG.digest, fixtures_dir=path))
@@ -467,15 +472,16 @@ class RegistryTests(unittest.TestCase):
                 check_artifact({"result": {key: "private"}}, True, gate_report=True)
 
     def test_dispatches_to_adapter_and_archives_completed_aa(self):
-        for configuration, directory in (
-            ("baseline", "benchmarks/phase_1_adapter/fixtures"),
-            ("heldout", "benchmarks/phase_1_adapter/fixtures_heldout"),
-            ("train", "benchmarks/phase_1_adapter/fixtures_train"),
+        for configuration, directory, count in (
+            ("baseline", "benchmarks/phase_1_adapter/fixtures", 10),
+            ("heldout", "benchmarks/phase_1_adapter/fixtures_heldout", 10),
+            ("train", "benchmarks/phase_1_adapter/fixtures_train", 10),
+            ("train_v2", "benchmarks/phase_1_adapter/fixtures_train_v2", 30),
         ):
             with self.subTest(configuration=configuration):
-                self._verify_adapter_run(configuration, directory)
+                self._verify_adapter_run(configuration, directory, count)
 
-    def _verify_adapter_run(self, configuration, directory):
+    def _verify_adapter_run(self, configuration, directory, count):
         fixture = PairedFixture(CONFIG.model, CONFIG.digest)
         client = httpx.AsyncClient
 
@@ -522,11 +528,12 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(result["run"]["status"], "succeeded", result["run"])
         self.assertEqual(result["report"]["suite"], SUITE)
         self.assertEqual(result["report"]["config"]["fixtures_dir"], directory)
+        self.assertEqual(result["report"]["result"]["n_fixtures"], count)
         self.assertEqual(
             [t["id"] for t in result["report"]["traces"]],
             sorted(path.stem for path in Path(directory).glob("*.json")),
         )
         self.assertFalse(result["report"]["result"]["passed"])
-        self.assertEqual(len(fixture.chats), 20)
+        self.assertEqual(len(fixture.chats), 2 * count)
         # Installed pins, two cold probes, then one check after every inference.
-        self.assertEqual(fixture.calls.count("/api/tags"), 23)
+        self.assertEqual(fixture.calls.count("/api/tags"), 3 + 2 * count)

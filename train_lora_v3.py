@@ -1,0 +1,346 @@
+"""Train and export the Phase 1 Qwen3.5 adapter on an idle RTX 5080.
+
+See docs/lab/phase-1-training.md for the isolated PC environment. No training
+dependencies are imported by Lab. Run --check-only to verify the installed baseline.
+"""
+
+import argparse
+import gc
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import httpx
+
+BASE = "Qwen/Qwen3.5-9B"
+REVISION = "c202236235762e1c871ad0ccb60c8ee5ba337b9a"
+BASE_TAG = "qwen3.5:9b"
+TARGET = "violett-adapter-3:latest"
+HOST = "http://127.0.0.1:11434"
+TRAIN_SETS = (("fixtures_train_v2", 30), ("fixtures_train", 10), ("fixtures", 10))
+MARKERS = {"<|im_start|>": 248045, "<|im_end|>": 248046, "<think>": 248068, "</think>": 248069}
+GGUF = "violett-adapter-3-Q4_K_M.gguf"
+
+
+def require(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def read_examples(repo):
+    """Read the three named directories only, with no recursive discovery or split override."""
+    root = repo.resolve() / "benchmarks/phase_1_adapter"
+    rows = []
+    for name, count in TRAIN_SETS:
+        folder = root / name
+        require(folder.resolve() == folder, f"Unexpected training directory redirect: {name}")
+        files = sorted(folder.glob("*.json"))
+        require(len(files) == count, f"Expected {count} examples in {folder}")
+        for path in files:
+            require(path.resolve() == path, f"Unexpected fixture link: {path}")
+            row = json.loads(path.read_text(encoding="utf-8"))
+            require(
+                row["id"] == path.stem
+                and not row["id"].startswith("heldout-")
+                and all(
+                    isinstance(row[k], str) and row[k].strip() == row[k] != ""
+                    for k in ("task", "expected")
+                ),
+                f"Invalid training fixture: {path}",
+            )
+            rows.append(row)
+    for key in ("id", "task"):
+        require(len({r[key] for r in rows}) == len(rows), f"Duplicate training {key}")
+    return rows
+
+
+def chat_body(tag, task):
+    """Match the single-user request in phase_1_adapter._answer and OllamaProvider._chat."""
+    return {
+        "model": tag,
+        "messages": [{"role": "user", "content": task}],
+        "tools": [],
+        "stream": True,
+        "truncate": False,
+        "shift": False,
+        "options": {
+            "num_ctx": 8192,
+            "num_predict": 2048,
+            "temperature": 0,
+            "seed": 42,
+            "top_p": 1,
+            "top_k": 1,
+        },
+        "think": False,
+    }
+
+
+def encode_example(tok, row):
+    messages = chat_body(BASE_TAG, row["task"])["messages"]
+    prompt = tok.apply_chat_template(
+        messages, tokenize=False, add_generation_prompt=True, enable_thinking=False
+    )
+    expected_prompt = (
+        f"<|im_start|>user\n{row['task']}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+    )
+    require(prompt == expected_prompt, f"Unexpected non-thinking template: {prompt!r}")
+    prompt_ids = tok.encode(prompt, add_special_tokens=False)
+    answer_ids = tok.encode(row["expected"], add_special_tokens=False)
+    require(answer_ids and not set(answer_ids).intersection(MARKERS.values()), "Invalid answer")
+    target = answer_ids + [tok.eos_token_id]
+    ids = prompt_ids + target
+    require(
+        len(ids) <= 1024
+        and ids == tok.encode(prompt + row["expected"] + "<|im_end|>", add_special_tokens=False),
+        f"Truncation or token boundary mismatch: {row['id']}",
+    )
+    return prompt, {"input_ids": ids, "labels": [-100] * len(prompt_ids) + target}
+
+
+def api(client, endpoint, **body):
+    response = client.post(endpoint, json=body) if body else client.get(endpoint)
+    response.raise_for_status()
+    data = response.json()
+    require(
+        not data.get("error") and not data.get("remote_host") and not data.get("remote_model"),
+        f"Expected a local Ollama response from {endpoint}",
+    )
+    return data
+
+
+def release(client, tag):
+    api(client, "/api/generate", model=tag, keep_alive=0, stream=False, think=False)
+    for _ in range(60):
+        if not api(client, "/api/ps")["models"]:
+            return
+        time.sleep(0.25)
+    raise RuntimeError("Ollama did not release the GPU")
+
+
+def verify_prompts(client, tag, tok, rows):
+    """Check the installed GGUF vocabulary and actual Ollama rendering, without sampling."""
+    require(not api(client, "/api/ps")["models"], "Start with Ollama idle and no models loaded")
+    info = api(client, "/api/show", model=tag, verbose=True)
+    require(info["details"]["quantization_level"] == "Q4_K_M", f"Wrong quantization: {tag}")
+    meta = info["model_info"]
+    vocab = meta.get("tokenizer.ggml.tokens")
+    require(isinstance(vocab, list), "Ollama /api/show verbose must expose the GGUF vocabulary")
+    require(
+        not meta.get("tokenizer.ggml.add_bos_token")
+        and not meta.get("tokenizer.ggml.add_eos_token"),
+        "Unexpected automatic BOS/EOS",
+    )
+    for marker, index in MARKERS.items():
+        require(
+            tok.encode(marker, add_special_tokens=False) == [index] and vocab[index] == marker,
+            f"Token mismatch for {marker}",
+        )
+    require(
+        tok.eos_token_id == meta.get("tokenizer.ggml.eos_token_id") == MARKERS["<|im_end|>"],
+        "Expected <|im_end|> as target EOS",
+    )
+    examples = []
+    try:
+        for row in rows:
+            prompt, example = encode_example(tok, row)
+            body = chat_body(tag, row["task"])
+            response = api(client, "/api/chat", **body, _debug_render_only=True)
+            rendered = response.get("_debug_info", {}).get("rendered_template")
+            if not examples or rendered != prompt:
+                print("Training prompt:", repr(prompt))
+                print("Provider /api/chat:", json.dumps(body, ensure_ascii=False))
+                print("Ollama rendered:", repr(rendered))
+            require(
+                response.get("model") == tag and rendered == prompt,
+                f"{row['id']}: Ollama render-only unavailable or different from training",
+            )
+            for index in set(example["input_ids"]):
+                require(
+                    tok.convert_ids_to_tokens(index) == vocab[index],
+                    f"{row['id']}: GGUF vocabulary mismatch at {index}",
+                )
+            examples.append(example)
+    finally:
+        release(client, tag)
+    print(f"{tag}: {len(examples)} prompts matched. Token IDs: {MARKERS}")
+    return examples, info
+
+
+def attach_lora(model):
+    from peft import LoraConfig, get_peft_model
+
+    # Freeze in place. Upcasting all frozen tables to FP32 would spike VRAM on the 5080.
+    model.requires_grad_(False)
+    model.activation_checkpointing_enable(activation_checkpointing_kwargs={"use_reentrant": False})
+    # Limit changes to the text backbone. Qwen3.5 interleaves full and linear attention.
+    config = LoraConfig(
+        r=16,
+        lora_alpha=32,
+        lora_dropout=0.05,
+        bias="none",
+        task_type="CAUSAL_LM",
+        target_modules=(
+            r"model\.language_model\.layers\.\d+\."
+            r"(self_attn\.(q_proj|k_proj|v_proj|o_proj)|linear_attn\.(in_proj_qkv|out_proj)"
+            r"|mlp\.(gate_proj|up_proj|down_proj))"
+        ),
+    )
+    return get_peft_model(model, config)
+
+
+def train(examples, epochs, out):
+    import torch
+    from transformers import BitsAndBytesConfig, Qwen3_5ForConditionalGeneration, set_seed
+
+    require(torch.cuda.is_available() and torch.cuda.is_bf16_supported(), "CUDA BF16 required")
+    set_seed(42)
+    model = Qwen3_5ForConditionalGeneration.from_pretrained(
+        BASE,
+        revision=REVISION,
+        dtype=torch.bfloat16,
+        device_map={"": 0},
+        quantization_config=BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_use_double_quant=True,
+            bnb_4bit_compute_dtype=torch.bfloat16,
+            llm_int8_skip_modules=["lm_head", "model.visual"],
+        ),
+    )
+    model.config.text_config.use_cache = False
+    model = attach_lora(model)
+    model.train()
+    model.print_trainable_parameters()
+    params = [p for p in model.parameters() if p.requires_grad]
+    optimizer = torch.optim.AdamW(params, lr=1e-4)
+    rng = random.Random(42)
+    for epoch in range(epochs):
+        rng.shuffle(examples)
+        total = 0.0
+        for offset in range(0, len(examples), 5):
+            group = examples[offset : offset + 5]
+            optimizer.zero_grad(set_to_none=True)
+            for example in group:
+                batch = {k: torch.tensor([v], device="cuda") for k, v in example.items()}
+                with torch.autocast("cuda", dtype=torch.bfloat16):
+                    loss = model(**batch, use_cache=False).loss
+                total += loss.detach().item()
+                (loss / len(group)).backward()
+            torch.nn.utils.clip_grad_norm_(params, 1.0, error_if_nonfinite=True)
+            optimizer.step()
+        print(f"Epoch {epoch + 1}/{epochs} loss {total / len(examples):.5f}")
+    model.save_pretrained(out, safe_serialization=True)
+
+
+def merge(out, tok):
+    import torch
+    from peft import PeftModel
+    from transformers import Qwen3_5ForConditionalGeneration
+
+    # Never merge LoRA weights into the 4-bit training copy.
+    base = Qwen3_5ForConditionalGeneration.from_pretrained(
+        BASE, revision=REVISION, dtype=torch.bfloat16, device_map={"": "cpu"}
+    )
+    model = PeftModel.from_pretrained(base, out).merge_and_unload(safe_merge=True)
+    model.save_pretrained(out / "merged-hf", safe_serialization=True, max_shard_size="4GB")
+    tok.save_pretrained(out / "merged-hf")
+
+
+def modelfile(source):
+    """Keep Ollama's own template, parser, renderer, projector and parameter lines intact."""
+    require(
+        re.search(r"(?m)^TEMPLATE ", source) and re.search(r"(?m)^PARAMETER ", source),
+        "The base Modelfile must contain TEMPLATE and PARAMETER",
+    )
+    text, count = re.subn(r"(?m)^FROM [^\r\n]+", f"FROM ./{GGUF}", source, count=1)
+    require(count == 1, "Missing model FROM directive")
+    return text
+
+
+def verify_import(base, candidate):
+    require(candidate["template"] == base["template"], "Ollama template changed")
+    for key in ("renderer", "parser", "system", "messages"):
+        require(candidate.get(key) == base.get(key), f"Ollama {key} changed")
+
+    def params(info):
+        return sorted(
+            line for line in info["modelfile"].splitlines() if line.startswith("PARAMETER ")
+        )
+
+    require(params(base) == params(candidate), "Ollama parameters changed")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parent)
+    parser.add_argument("--out", type=Path, help="Default: runtime/adapter-out-v3 in the repo")
+    parser.add_argument("--epochs", choices=(3, 4, 5), type=int, default=4)
+    parser.add_argument("--llama-cpp", type=Path, help="llama.cpp source checkout")
+    parser.add_argument("--quantizer", type=Path, help="Path to llama-quantize.exe")
+    parser.add_argument("--llama-python", type=Path, default=Path(sys.executable))
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check-only", action="store_true")
+    mode.add_argument("--export-only", action="store_true", help="Reuse this run's saved LoRA")
+    args = parser.parse_args()
+    out = (args.out or args.repo / "runtime/adapter-out-v3").resolve()
+    rows = read_examples(args.repo)
+    from transformers import AutoTokenizer
+
+    tok = AutoTokenizer.from_pretrained(BASE, revision=REVISION)
+    with httpx.Client(base_url=HOST, trust_env=False, timeout=180) as client:
+        examples, base = verify_prompts(client, BASE_TAG, tok, rows)
+        if args.check_only:
+            return
+        source = modelfile(base["modelfile"])
+        require(args.llama_cpp and args.quantizer, "Supply --llama-cpp and --quantizer")
+        converter = args.llama_cpp.resolve() / "convert_hf_to_gguf.py"
+        require(converter.is_file() and args.quantizer.is_file(), "Missing llama.cpp tools")
+        require(shutil.which("ollama"), "Ollama CLI required on PATH")
+        require(
+            TARGET not in {m["name"] for m in api(client, "/api/tags")["models"]},
+            f"{TARGET} already exists, refusing to overwrite it",
+        )
+        if not args.export_only:
+            out.mkdir(parents=True, exist_ok=False)
+            train(examples, args.epochs, out)
+            import torch
+
+            gc.collect()
+            torch.cuda.empty_cache()
+        merge(out, tok)
+        gc.collect()
+        fp16 = out / "merged-f16.gguf"
+        subprocess.run(
+            [
+                args.llama_python,
+                converter,
+                out / "merged-hf",
+                "--outtype",
+                "f16",
+                "--no-mtp",
+                "--outfile",
+                fp16,
+            ],
+            check=True,
+        )
+        subprocess.run([args.quantizer.resolve(), fp16, out / GGUF, "Q4_K_M"], check=True)
+        (out / "Modelfile").write_text(source, encoding="utf-8", newline="\n")
+        subprocess.run(
+            ["ollama", "create", TARGET, "-f", "Modelfile"],
+            cwd=out,
+            check=True,
+            env={**os.environ, "OLLAMA_HOST": HOST},
+        )
+        _, imported = verify_prompts(client, TARGET, tok, rows)
+        verify_import(base, imported)
+        print(f"Verified {TARGET} from {out / GGUF}")
+
+
+if __name__ == "__main__":
+    main()

@@ -239,6 +239,7 @@ it.each([
   ['baseline', 'benchmarks/phase_1_adapter/fixtures'],
   ['heldout', 'benchmarks/phase_1_adapter/fixtures_heldout'],
   ['train', 'benchmarks/phase_1_adapter/fixtures_train'],
+  ['train_v2', 'benchmarks/phase_1_adapter/fixtures_train_v2'],
 ])('shows the approved adapter inputs and submits %s settings', async (configuration, directory) => {
   const adapter = { ...settings, suite: 'phase_1_adapter', configuration }
   const active = { ...run, settings: adapter }
@@ -252,7 +253,7 @@ it.each([
   await screen.findByText('Connected')
   click('Tests')
   change('Test suite', 'qualification')
-  expect(screen.queryByRole('option', { name: 'Training data check' })).toBeNull()
+  expect(screen.queryByRole('option', { name: /Training data check/ })).toBeNull()
   change('Configuration', 'heldout')
   change('Repetitions', '3')
   change('Schedule seed', '72')
@@ -260,11 +261,12 @@ it.each([
   expect(screen.getByRole('option', { name: 'Phase 1 adapter' })).toBeTruthy()
   expect(screen.getByLabelText<HTMLSelectElement>('Fixture set').value).toBe('baseline')
   if (configuration !== 'baseline') change('Fixture set', configuration)
-  expect(!!screen.queryByText(/Model weights stay unchanged/)).toBe(configuration === 'train')
+  expect(!!screen.queryByText(/Model weights stay unchanged/)).toBe(configuration.startsWith('train'))
   const candidate = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Candidate model' })
   expect(candidate.name).toBe('candidate_model')
   expect([...candidate.options].map((option) => option.value)).toEqual([health.model])
-  expect(screen.getByText(/A\/A control/)).toBeTruthy()
+  const count = configuration === 'train_v2' ? 30 : 10
+  expect(screen.getByText(/A\/A control/).textContent).toContain(`Two batches of ${count} fixtures`)
   expect(screen.getAllByText(health.digest)).toHaveLength(2)
   for (const [label, name, value] of [
     ['Baseline model', 'baseline_model', 'qwen3.5:9b'],

@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-memory-5",
+  "family": "memory",
+  "task": "The red, blue and gold boxes each hold one tile, marked V, H and F respectively. Move all three tiles simultaneously, from red to blue, blue to gold and gold to red. Then exchange the tiles in blue and gold. Give the letters in red, blue, gold order without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "FHV"
+}

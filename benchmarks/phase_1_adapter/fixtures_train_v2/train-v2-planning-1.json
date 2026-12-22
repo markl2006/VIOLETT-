@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-planning-1",
+  "family": "planning",
+  "task": "A cake must be ready by 08:05. Mixing takes 16 minutes, baking takes 29 minutes and cooling takes 12 minutes. These steps run in order without overlap. Give the latest time to start mixing in 24-hour HH:MM format. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "07:08"
+}

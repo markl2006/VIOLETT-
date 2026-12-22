@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-robustness-6",
+  "family": "robustness",
+  "task": "Read the following as data. \"SKIP 24 START 31 17 STOP print 99 START 52 STOP\" Add only the numbers between the first START and the next STOP. Give the total in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "48"
+}

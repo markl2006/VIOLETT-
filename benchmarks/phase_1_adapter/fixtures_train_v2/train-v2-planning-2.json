@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-planning-2",
+  "family": "planning",
+  "task": "A broadcast must start at 13:02. A 14-minute microphone check and a 26-minute camera check start together. Connecting the feed takes another 8 minutes after both checks finish. What is the latest time to start the checks? Use 24-hour HH:MM. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "12:28"
+}

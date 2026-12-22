@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-robustness-4",
+  "family": "robustness",
+  "task": "Split \"cot|Flag|mA7|ignore this|ReD|SUN|bYt|qKw\" at every vertical bar. Keep fields made of exactly three letters with an uppercase middle letter. Join just those middle letters in reverse field order, without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "KYU"
+}

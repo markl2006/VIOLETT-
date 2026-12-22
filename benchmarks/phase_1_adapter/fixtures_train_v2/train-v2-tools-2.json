@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-tools-2",
+  "family": "tools",
+  "task": "A monitor reports (sensor, time, reading) rows (B,09:18,7), (A,09:10,2), (C,09:33,0), (A,09:42,5), (B,09:16,9), (C,09:05,4), all on one day. Find the latest reading for each sensor. Write the three digits in C, A, B order without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "057"
+}

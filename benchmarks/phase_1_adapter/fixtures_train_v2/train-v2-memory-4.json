@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-memory-4",
+  "family": "memory",
+  "task": "A display reads 80164. Shift every digit two places to the right, wrapping past the end to the start. Now exchange the first and fourth digits. Give all five digits, including any leading zero. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "04861"
+}

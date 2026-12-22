@@ -14,6 +14,7 @@ from benchmarks.phase_1_adapter.evaluate import (
     DEFAULT_FIXTURES_DIR,
     HELDOUT_FIXTURES_DIR,
     TRAIN_FIXTURES_DIR,
+    TRAIN_V2_FIXTURES_DIR,
     evaluate,
 )
 from violett.prime.gate import gate, load_fixtures, score
@@ -21,7 +22,8 @@ from violett.prime.ollama import OllamaProvider
 from violett.prime.routing import ModelError
 from violett.prime.types import Finish, Message
 
-FIXTURE_SETS = (DEFAULT_FIXTURES_DIR, HELDOUT_FIXTURES_DIR, TRAIN_FIXTURES_DIR)
+TRAINING_SETS = (TRAIN_FIXTURES_DIR, TRAIN_V2_FIXTURES_DIR)
+FIXTURE_SETS = (DEFAULT_FIXTURES_DIR, HELDOUT_FIXTURES_DIR, *TRAINING_SETS)
 BASELINE = "qwen3.5:9b"
 CANDIDATE = "violett-adapter-1:latest"
 
@@ -37,15 +39,12 @@ def unload(monkeypatch):
 def test_fixture_schema(directory):
     files = sorted(Path(directory).glob("*.json"))
     fixtures = load_fixtures(directory)
-    assert len(files) == len(fixtures) == len({f.id for f in fixtures}) == 10
-    assert len({f.task for f in fixtures}) == 10
-    assert Counter(f.family for f in fixtures) == {
-        "reasoning": 2,
-        "memory": 2,
-        "planning": 2,
-        "tools": 2,
-        "robustness": 2,
-    }
+    families = ("reasoning", "memory", "planning", "tools", "robustness")
+    per_family = 6 if directory == TRAIN_V2_FIXTURES_DIR else 2
+    count = len(families) * per_family
+    assert len(files) == len(fixtures) == len({f.id for f in fixtures}) == count
+    assert len({f.task for f in fixtures}) == count
+    assert Counter(f.family for f in fixtures) == dict.fromkeys(families, per_family)
     for path, fixture in zip(files, fixtures, strict=True):
         raw = json.loads(path.read_text(encoding="utf-8"))
         assert raw.keys() == {"id", "family", "task", "expected"}
@@ -54,15 +53,13 @@ def test_fixture_schema(directory):
         assert len(fixture.expected) <= 32 and not any(c.isspace() for c in fixture.expected)
 
 
-@pytest.mark.parametrize("directory", [HELDOUT_FIXTURES_DIR, TRAIN_FIXTURES_DIR])
+@pytest.mark.parametrize("directory", [HELDOUT_FIXTURES_DIR, *TRAINING_SETS])
 def test_exact_output_instruction(directory):
     instruction = (
         "Reply with ONLY the exact answer ... no explanation, no quotes, "
         "no punctuation unless part of answer."
     )
-    fixtures = load_fixtures(directory)
-    assert len(fixtures) == 10
-    for fixture in fixtures:
+    for fixture in load_fixtures(directory):
         assert fixture.task.endswith(instruction), fixture.id
         answer = fixture.expected
         assert score(f" {answer}\n", answer) == 1.0
@@ -82,8 +79,9 @@ def test_training_heldout_and_retention_are_disjoint():
             questions.add(question)
 
 
-def test_training_check_only_uses_training_examples(monkeypatch, tmp_path, unload):
-    training = load_fixtures(TRAIN_FIXTURES_DIR)
+@pytest.mark.parametrize("directory", TRAINING_SETS)
+def test_training_check_only_uses_training_examples(monkeypatch, tmp_path, unload, directory):
+    training = load_fixtures(directory)
     answers = {f.task: f.expected for f in training}
     monkeypatch.chdir(tmp_path)
 
@@ -95,10 +93,11 @@ def test_training_check_only_uses_training_examples(monkeypatch, tmp_path, unloa
     config = {
         "baseline_model": "same",
         "candidate_model": "same",
-        "fixtures_dir": TRAIN_FIXTURES_DIR,
+        "fixtures_dir": directory,
     }
     report = asyncio.run(evaluate(config))
     assert report["config"] == config
+    assert report["result"]["n_fixtures"] == len(training)
     assert [trace["id"] for trace in report["traces"]] == [f.id for f in training]
     assert report["result"]["score_baseline"] == report["result"]["score_candidate"] == 1.0
 

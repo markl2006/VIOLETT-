@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-tools-3",
+  "family": "tools",
+  "task": "A map tool returns (route, minutes, toll) rows (Ivy,19,4), (Rill,25,0), (Jet,22,2), (Halo,18,5). The toll budget is 2 dollars, including the limit. Give the fastest affordable route name, preserving capitalization. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "Jet"
+}

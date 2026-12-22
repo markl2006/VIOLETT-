@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-memory-2",
+  "family": "memory",
+  "task": "A stack of cards reads M S J T from top to bottom. Reverse the order of the top three cards. Insert L immediately below the new top card, then discard the bottom card. List the cards from top to bottom without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "JLSM"
+}

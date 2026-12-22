@@ -1,0 +1,6 @@
+{
+  "id": "train-v2-reasoning-6",
+  "family": "reasoning",
+  "task": "A shift lasts 98 minutes. Each batch takes 13 minutes. A 4-minute cleanup is required between consecutive batches, with no cleanup after the final batch. How many complete batches can fit at most? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "6"
+}

@@ -33,7 +33,7 @@ No supplied paths, commands, environment, model URLs or Git refs.
 
 ```ts
 type Settings = { suite: 'compatibility'|'diagnostic'|'qualification'|'ifeval'|'mmlu_pro'|'phase_1_adapter',
-  model: string, context: number, configuration: 'baseline'|'heldout'|'train',
+  model: string, context: number, configuration: 'baseline'|'heldout'|'train'|'train_v2',
   repeats: number, seed: number, candidate_model?: string, candidate_digest?: string }
 type Run = { id: string, status: 'running'|'cancelling'|'succeeded'|'failed'|'cancelled'|'interrupted',
   settings: Settings, utc: string, commit: string, last_seq: number, error: string|null }
@@ -68,13 +68,16 @@ The Agent maps `configuration` to a local `fixtures_dir` and records it in the r
 
 | Configuration | Fixture directory | Purpose |
 | --- | --- | --- |
-| `baseline` (default) | `benchmarks/phase_1_adapter/fixtures` | Original retention check |
+| `baseline` (default) | `benchmarks/phase_1_adapter/fixtures` | Original smoke check |
 | `heldout` | `benchmarks/phase_1_adapter/fixtures_heldout` | Held-out evaluation |
 | `train` | `benchmarks/phase_1_adapter/fixtures_train` | Check the LoRA training examples |
+| `train_v2` | `benchmarks/phase_1_adapter/fixtures_train_v2` | Check 30 additional training examples |
 
-Only the adapter accepts `train`. A Lab run scores the selected examples and
-leaves model weights unchanged. For LoRA training, load only the JSON files in
-`fixtures_train/`. Reserve `fixtures/` and `fixtures_heldout/` for evaluation.
+Only the adapter accepts `train` and `train_v2`. A Lab run scores the selected
+examples and leaves model weights unchanged. The [v3 training script](phase-1-training.md)
+uses both training directories and the original smoke checks. Only `heldout`
+is excluded from v3 training. Scores on the other three sets measure performance
+on training examples.
 
 Run each set separately with context 8192, seed 313 and one repeat. Omitting
 `candidate_model` or selecting the baseline runs A/A with the original six
