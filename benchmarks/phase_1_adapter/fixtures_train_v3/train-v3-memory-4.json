@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-memory-4",
+  "family": "memory",
+  "task": "A square board has top row N O and bottom row P Q, both read from left to right. Swap the top left and bottom right tiles. Rotate the whole board 90 degrees clockwise. Read the top row and then the bottom row from left to right as four letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "PQNO"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-reasoning-6",
+  "family": "reasoning",
+  "task": "A group of 54 students took at least one of three classes. There were 31 in art, 28 in music and 22 in dance. The pair counts, including students in all three, were 14 for art and music, 12 for art and dance, and 9 for music and dance. How many students took exactly two classes? Give the number in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "11"
+}

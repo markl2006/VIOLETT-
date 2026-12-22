@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-planning-4",
+  "family": "planning",
+  "task": "Type W, X, Y and Z once each to form a code. The two middle positions must hold W and Y in some order. X goes immediately after Y. What is the four-letter uppercase code? Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "ZWYX"
+}

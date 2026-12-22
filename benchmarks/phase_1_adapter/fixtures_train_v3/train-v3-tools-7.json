@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-tools-7",
+  "family": "tools",
+  "task": "A rental tool lists (bike, size, rating, distance) as (Umber,S,5,2), (Lake,M,4,1), (Clay,M,5,6), (Ice,M,5,3). Choose a size M bike with the highest rating. Break rating ties by the smallest distance. Return the bike name with original capitalization. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "Ice"
+}

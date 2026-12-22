@@ -21,7 +21,7 @@ export const pilot = (suite?: string | null): suite is Pilot =>
 export type Benchmark = 'ifeval' | 'mmlu_pro'
 export const standardized = (suite?: string | null): suite is Benchmark =>
   suite === 'ifeval' || suite === 'mmlu_pro'
-export type FixtureSet = 'baseline' | 'heldout' | 'train' | 'train_v2'
+export type FixtureSet = 'baseline' | 'heldout' | 'heldout_ext' | 'train' | 'train_v2'
 type Candidate = {
   candidate_model: string
   candidate_digest: string

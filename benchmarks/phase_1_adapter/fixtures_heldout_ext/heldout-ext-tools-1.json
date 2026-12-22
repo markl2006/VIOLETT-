@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-tools-1",
+  "family": "tools",
+  "task": "A simulated tool menu lists find_book(title) to look up a title, renew_loan(id) to extend a loan, and reserve_book(id) to join a waitlist. I already have loan ID 418 and want more time to read it. Return only the lowercase tool name including its underscore, without arguments. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "renew_loan"
+}

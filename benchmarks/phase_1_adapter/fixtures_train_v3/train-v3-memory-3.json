@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-memory-3",
+  "family": "memory",
+  "task": "A device remembers only the last three distinct callers, most recent first. An existing caller moves to the front on calling again. From an empty history the calls are P, L, N, P, T, L. Give the final three initials in display order without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "LTP"
+}

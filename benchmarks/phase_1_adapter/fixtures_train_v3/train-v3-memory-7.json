@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-memory-7",
+  "family": "memory",
+  "task": "Five lamps are numbered 1 to 5 from left to right. Initially only 2, 3 and 5 are lit. Toggle every odd-numbered lamp once. Then exchange the states of lamps 2 and 4. Write the five states in order using 1 for lit and 0 for dark without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "10010"
+}

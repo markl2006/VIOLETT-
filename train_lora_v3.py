@@ -33,11 +33,15 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
-def read_examples(repo):
-    """Read the three named directories only, with no recursive discovery or split override."""
+def load_training_sets(repo, sets):
+    """Load explicit training directories. Neither CLI accepts a split override."""
     root = repo.resolve() / "benchmarks/phase_1_adapter"
     rows = []
-    for name, count in TRAIN_SETS:
+    for name, count in sets:
+        require(
+            name in {"fixtures", "fixtures_train", "fixtures_train_v2", "fixtures_train_v3"},
+            f"Invalid training directory: {name}",
+        )
         folder = root / name
         require(folder.resolve() == folder, f"Unexpected training directory redirect: {name}")
         files = sorted(folder.glob("*.json"))
@@ -58,6 +62,10 @@ def read_examples(repo):
     for key in ("id", "task"):
         require(len({r[key] for r in rows}) == len(rows), f"Duplicate training {key}")
     return rows
+
+
+def read_examples(repo):
+    return load_training_sets(repo, TRAIN_SETS)
 
 
 def chat_body(tag, task):
@@ -194,7 +202,16 @@ def attach_lora(model):
     return get_peft_model(model, config)
 
 
-def train(examples, epochs, out):
+def shuffled_batches(rows, epochs):
+    """Reproduce the original v3 shuffle, including the previous epoch's order."""
+    order = list(range(len(rows)))
+    rng = random.Random(42)
+    for _ in range(epochs):
+        rng.shuffle(order)
+        yield [order[i : i + 5] for i in range(0, len(order), 5)]
+
+
+def train(examples, batches, out, learning_rate):
     import torch
     from transformers import BitsAndBytesConfig, Qwen3_5ForConditionalGeneration, set_seed
 
@@ -218,15 +235,13 @@ def train(examples, epochs, out):
     model.train()
     model.print_trainable_parameters()
     params = [p for p in model.parameters() if p.requires_grad]
-    optimizer = torch.optim.AdamW(params, lr=1e-4)
-    rng = random.Random(42)
-    for epoch in range(epochs):
-        rng.shuffle(examples)
+    optimizer = torch.optim.AdamW(params, lr=learning_rate)
+    for epoch, groups in enumerate(batches, start=1):
         total = 0.0
-        for offset in range(0, len(examples), 5):
-            group = examples[offset : offset + 5]
+        for group in groups:
             optimizer.zero_grad(set_to_none=True)
-            for example in group:
+            for index in group:
+                example = examples[index]
                 batch = {k: torch.tensor([v], device="cuda") for k, v in example.items()}
                 with torch.autocast("cuda", dtype=torch.bfloat16):
                     loss = model(**batch, use_cache=False).loss
@@ -234,7 +249,7 @@ def train(examples, epochs, out):
                 (loss / len(group)).backward()
             torch.nn.utils.clip_grad_norm_(params, 1.0, error_if_nonfinite=True)
             optimizer.step()
-        print(f"Epoch {epoch + 1}/{epochs} loss {total / len(examples):.5f}")
+        print(f"Epoch {epoch}/{len(batches)} loss {total / len(examples):.5f}")
     model.save_pretrained(out, safe_serialization=True)
 
 
@@ -252,13 +267,13 @@ def merge(out, tok):
     tok.save_pretrained(out / "merged-hf")
 
 
-def modelfile(source):
+def modelfile(source, gguf=GGUF):
     """Keep Ollama's own template, parser, renderer, projector and parameter lines intact."""
     require(
         re.search(r"(?m)^TEMPLATE ", source) and re.search(r"(?m)^PARAMETER ", source),
         "The base Modelfile must contain TEMPLATE and PARAMETER",
     )
-    text, count = re.subn(r"(?m)^FROM [^\r\n]+", f"FROM ./{GGUF}", source, count=1)
+    text, count = re.subn(r"(?m)^FROM [^\r\n]+", f"FROM ./{gguf}", source, count=1)
     require(count == 1, "Missing model FROM directive")
     return text
 
@@ -276,11 +291,14 @@ def verify_import(base, candidate):
     require(params(base) == params(candidate), "Ollama parameters changed")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def run(*, description, load_rows, schedule, learning_rate, epochs, target, gguf, output_dir):
+    """Use the same strict Ollama checks, masked loss, merge and export for both recipes."""
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parent)
-    parser.add_argument("--out", type=Path, help="Default: runtime/adapter-out-v3 in the repo")
-    parser.add_argument("--epochs", choices=(3, 4, 5), type=int, default=4)
+    parser.add_argument("--out", type=Path, help=f"Default: runtime/{output_dir} in the repo")
+    parser.add_argument(
+        "--epochs", choices=(epochs - 1, epochs, epochs + 1), type=int, default=epochs
+    )
     parser.add_argument("--llama-cpp", type=Path, help="llama.cpp source checkout")
     parser.add_argument("--quantizer", type=Path, help="Path to llama-quantize.exe")
     parser.add_argument("--llama-python", type=Path, default=Path(sys.executable))
@@ -288,8 +306,12 @@ def main():
     mode.add_argument("--check-only", action="store_true")
     mode.add_argument("--export-only", action="store_true", help="Reuse this run's saved LoRA")
     args = parser.parse_args()
-    out = (args.out or args.repo / "runtime/adapter-out-v3").resolve()
-    rows = read_examples(args.repo)
+    out = (args.out or args.repo / "runtime" / output_dir).resolve()
+    rows = load_rows(args.repo)
+    batches = list(schedule(rows, args.epochs))
+    print(
+        f"{len(rows)} examples, {args.epochs} epochs, {sum(map(len, batches))} updates, LR {learning_rate}"
+    )
     from transformers import AutoTokenizer
 
     tok = AutoTokenizer.from_pretrained(BASE, revision=REVISION)
@@ -297,18 +319,18 @@ def main():
         examples, base = verify_prompts(client, BASE_TAG, tok, rows)
         if args.check_only:
             return
-        source = modelfile(base["modelfile"])
+        source = modelfile(base["modelfile"], gguf)
         require(args.llama_cpp and args.quantizer, "Supply --llama-cpp and --quantizer")
         converter = args.llama_cpp.resolve() / "convert_hf_to_gguf.py"
         require(converter.is_file() and args.quantizer.is_file(), "Missing llama.cpp tools")
         require(shutil.which("ollama"), "Ollama CLI required on PATH")
         require(
-            TARGET not in {m["name"] for m in api(client, "/api/tags")["models"]},
-            f"{TARGET} already exists, refusing to overwrite it",
+            target not in {m["name"] for m in api(client, "/api/tags")["models"]},
+            f"{target} already exists, refusing to overwrite it",
         )
         if not args.export_only:
             out.mkdir(parents=True, exist_ok=False)
-            train(examples, args.epochs, out)
+            train(examples, batches, out, learning_rate)
             import torch
 
             gc.collect()
@@ -329,17 +351,30 @@ def main():
             ],
             check=True,
         )
-        subprocess.run([args.quantizer.resolve(), fp16, out / GGUF, "Q4_K_M"], check=True)
+        subprocess.run([args.quantizer.resolve(), fp16, out / gguf, "Q4_K_M"], check=True)
         (out / "Modelfile").write_text(source, encoding="utf-8", newline="\n")
         subprocess.run(
-            ["ollama", "create", TARGET, "-f", "Modelfile"],
+            ["ollama", "create", target, "-f", "Modelfile"],
             cwd=out,
             check=True,
             env={**os.environ, "OLLAMA_HOST": HOST},
         )
-        _, imported = verify_prompts(client, TARGET, tok, rows)
+        _, imported = verify_prompts(client, target, tok, rows)
         verify_import(base, imported)
-        print(f"Verified {TARGET} from {out / GGUF}")
+        print(f"Verified {target} from {out / gguf}")
+
+
+def main():
+    run(
+        description=__doc__,
+        load_rows=read_examples,
+        schedule=shuffled_batches,
+        learning_rate=1e-4,
+        epochs=4,
+        target=TARGET,
+        gguf=GGUF,
+        output_dir="adapter-out-v3",
+    )
 
 
 if __name__ == "__main__":

@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-robustness-7",
+  "family": "robustness",
+  "task": "Process the text \"K1[keep Z]V3[use J2]N4s\". Delete every bracketed segment including both brackets. Of the remaining characters, keep only digits and lowercase letters in order. Give the result without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "134s"
+}

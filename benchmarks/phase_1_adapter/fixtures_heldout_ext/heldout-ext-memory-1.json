@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-memory-1",
+  "family": "memory",
+  "task": "The lens register lists Amber in drawer H7, Flint in drawer B4, and Ivory in drawer H4. Which drawer holds Flint? Copy its code exactly. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "B4"
+}

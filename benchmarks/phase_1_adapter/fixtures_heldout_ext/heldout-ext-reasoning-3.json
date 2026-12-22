@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-reasoning-3",
+  "family": "reasoning",
+  "task": "A crate containing six identical tiles weighs 39 kg. The same crate containing just two of those tiles weighs 17 kg. What is the weight of the empty crate in kilograms? Give a decimal integer without units. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "6"
+}

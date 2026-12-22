@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-planning-7",
+  "family": "planning",
+  "task": "A camp offers cycling (C), diving (D), hiking (H), painting (P) and skating (S) on five days, one activity per day, each used once. S is first or last. H is two days after C. P is earlier than D and D earlier than H. P and S are not on consecutive days. Join the initials in day order with hyphens. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "P-C-D-H-S"
+}

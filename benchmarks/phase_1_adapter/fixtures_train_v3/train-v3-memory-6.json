@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-memory-6",
+  "family": "memory",
+  "task": "A register starts with 40 tickets. Sell 9, receive 3 returns, then sell 6. Undo the last sale only. Reserve 4 of the remaining tickets. How many unreserved tickets remain? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "30"
+}

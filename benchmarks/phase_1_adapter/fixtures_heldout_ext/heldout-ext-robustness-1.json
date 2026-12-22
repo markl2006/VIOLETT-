@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-robustness-1",
+  "family": "robustness",
+  "task": "Copy the batch code exactly, preserving case, hyphen and leading zeros. The batch code is qT-007. The carton code is QT-070. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "qT-007"
+}

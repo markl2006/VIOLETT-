@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-planning-8",
+  "family": "planning",
+  "task": "Arrange six songs A, C, D, F, M and P once each. Keep C immediately before A and F immediately before M. Play P fourth. D plays before F. Exactly one song separates C and D. Give the playlist as six uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "CADPFM"
+}

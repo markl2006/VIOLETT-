@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-reasoning-5",
+  "family": "reasoning",
+  "task": "Two bells ring together at 08:37. One rings every 9 minutes and the other every 12 minutes. At what time do they next ring together? Use 24-hour HH:MM with a leading zero if needed. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "09:13"
+}

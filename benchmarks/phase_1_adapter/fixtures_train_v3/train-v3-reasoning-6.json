@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-reasoning-6",
+  "family": "reasoning",
+  "task": "A key is in exactly one of three boxes named red, blue and gold. Exactly one of these statements is true. The key is in blue. The key is not in red. The key is not in blue. Give the color of the box containing the key in lowercase. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "red"
+}

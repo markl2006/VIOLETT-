@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-planning-5",
+  "family": "planning",
+  "task": "Run checks Z, A, C, Q, R and G once each in six consecutive slots. R runs exactly three slots after A. Q and G must be adjacent in either order. Exactly two other checks separate C and Q. Z is before C and R is before Q. Return the six uppercase letters in execution order without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "AZCRGQ"
+}

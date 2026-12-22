@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-memory-4",
+  "family": "memory",
+  "task": "Read the log in time order. At 08:10 the North and South teams reserved rooms 204 and 206 respectively. At 08:30 North moved to 310. At 09:05 South moved into 204. At 09:20 North moved to 312. At 09:40 South moved to 401. Which room did South have at 09:30? Give just the room number. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "204"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-memory-1",
+  "family": "memory",
+  "task": "A stack of cards reads V, G, N, H, J, K from top to bottom. Take off the top two cards. Put R on top. Take off the top two cards again. Give the two cards removed in this last step, top card first, without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "RN"
+}

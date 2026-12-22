@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-tools-4",
+  "family": "tools",
+  "task": "A simulated listing tool returned two pages of file records in the form (id,size). Page one: (R1,12), (R2,8), (R5,13). Page two: (R5,13), (R4,21), (R1,12). File sizes are in bytes. Count each distinct ID once across both pages. What total size should be reported? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "54"
+}

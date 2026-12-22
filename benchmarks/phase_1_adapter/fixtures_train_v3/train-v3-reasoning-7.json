@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-reasoning-7",
+  "family": "reasoning",
+  "task": "The mean of five whole numbers is 18. After replacing one number with 27 the mean is 21. Which number was removed? Give the answer in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "12"
+}

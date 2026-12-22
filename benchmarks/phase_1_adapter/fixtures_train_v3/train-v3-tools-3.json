@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-tools-3",
+  "family": "tools",
+  "task": "A directory maps IDs 17 to Leo, 42 to Inez and 68 to Kim. A ticket tool lists (owner ID, priority, state) as (68,1,closed), (17,3,open), (42,2,open). Among open tickets, the smallest number has highest priority. Give its owner's name with the original capitalization. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "Inez"
+}

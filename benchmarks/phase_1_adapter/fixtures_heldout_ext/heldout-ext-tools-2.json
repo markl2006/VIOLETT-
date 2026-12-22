@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-tools-2",
+  "family": "tools",
+  "task": "A mock tool accepts a call formatted as set_level(channel,value). The channel must be uppercase and the integer value must be between 0 and 10. Write the single call to set channel echo to seven. Use exactly the displayed function syntax with no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "set_level(ECHO,7)"
+}

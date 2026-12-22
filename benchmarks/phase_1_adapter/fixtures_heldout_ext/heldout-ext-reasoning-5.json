@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-reasoning-5",
+  "family": "reasoning",
+  "task": "Start with JH. In each round simultaneously replace every J by HK, every H by JJ and every K by H. Symbols produced in a round are first eligible for replacement in the next round. Give the uppercase string after exactly three rounds, with no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "HKHKJJJJHJJH"
+}

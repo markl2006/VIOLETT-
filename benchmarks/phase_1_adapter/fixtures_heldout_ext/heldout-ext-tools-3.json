@@ -1,0 +1,6 @@
+{
+  "id": "heldout-ext-tools-3",
+  "family": "tools",
+  "task": "The mock lookup tool returned {\"matches\":[{\"id\":\"P4\",\"region\":\"east\"},{\"id\":\"P9\",\"region\":\"west\"}]}. The next tool accepts fetch(ID,FIELD) with unquoted arguments and no spaces. The available fields are PRICE and STOCK. Write the exact call to retrieve the stock for the west match. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "fetch(P9,STOCK)"
+}

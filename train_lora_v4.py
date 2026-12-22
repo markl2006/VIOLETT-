@@ -1,0 +1,58 @@
+"""Train adapter 4 with one example per family in every optimizer update.
+
+Run from the repo with train_lora_v3.py alongside this file. Both versions
+use the same pinned base, Ollama prompt checks, answer masking and GGUF export.
+"""
+
+import random
+from collections import Counter
+
+import train_lora_v3 as pipeline
+
+FAMILIES = ("memory", "planning", "reasoning", "robustness", "tools")
+TRAIN_SETS = (
+    ("fixtures_train_v3", 40),
+    ("fixtures_train_v2", 30),
+    ("fixtures_train", 10),
+    ("fixtures", 10),
+)
+LEARNING_RATE = 5e-5
+EPOCHS = 2
+TARGET = "violett-adapter-4:latest"
+GGUF = "violett-adapter-4-Q4_K_M.gguf"
+
+
+def read_examples(repo):
+    rows = pipeline.load_training_sets(repo, TRAIN_SETS)
+    counts = Counter(row["family"] for row in rows)
+    pipeline.require(counts == dict.fromkeys(FAMILIES, 18), f"Unbalanced training set: {counts}")
+    return rows
+
+
+def balanced_batches(rows, epochs):
+    """Shuffle within each family, then pair without replacement for equal mean losses."""
+    by_family = {family: [] for family in FAMILIES}
+    for index, row in enumerate(rows):
+        by_family[row["family"]].append(index)
+    rng = random.Random(42)
+    for _ in range(epochs):
+        for indices in by_family.values():
+            rng.shuffle(indices)
+        yield list(zip(*by_family.values(), strict=True))
+
+
+def main():
+    pipeline.run(
+        description=__doc__,
+        load_rows=read_examples,
+        schedule=balanced_batches,
+        learning_rate=LEARNING_RATE,
+        epochs=EPOCHS,
+        target=TARGET,
+        gguf=GGUF,
+        output_dir="adapter-out-v4",
+    )
+
+
+if __name__ == "__main__":
+    main()

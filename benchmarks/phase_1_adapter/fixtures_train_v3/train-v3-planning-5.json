@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-planning-5",
+  "family": "planning",
+  "task": "Seat A, M, R and S in four chairs in a straight row, one person per chair. R must sit beside both A and S. M cannot sit beside A. S sits to the left of M. Give the initials from left to right without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "ARSM"
+}

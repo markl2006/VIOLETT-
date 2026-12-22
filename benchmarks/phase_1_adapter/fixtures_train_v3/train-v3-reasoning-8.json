@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-reasoning-8",
+  "family": "reasoning",
+  "task": "All 29 students attend chess or music or both. The chess club has 18 students and the music club has 17. How many students attend exactly one of these clubs? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "23"
+}

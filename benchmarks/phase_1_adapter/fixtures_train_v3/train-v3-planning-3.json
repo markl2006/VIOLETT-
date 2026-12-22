@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-planning-3",
+  "family": "planning",
+  "task": "Visit checkpoints 2, 4, 7 and 9 once each. Exactly one other checkpoint separates 2 and 4. Go to 9 immediately after 2. The route can neither start nor end at 4. Give the route as four digits without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "2947"
+}

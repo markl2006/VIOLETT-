@@ -216,15 +216,25 @@ class RegistryTests(unittest.TestCase):
                     self.assertNotIn("model_identity", [e["kind"] for e in events])
 
     def test_distinct_arms_unload_and_verify_each_model(self):
+        for configuration, directory in (
+            ("heldout", adapter.HELDOUT_FIXTURES_DIR),
+            ("heldout_ext", adapter.HELDOUT_EXT_FIXTURES_DIR),
+        ):
+            with self.subTest(configuration=configuration):
+                self._verify_distinct_arms(configuration, directory)
+
+    def _verify_distinct_arms(self, configuration, directory):
         fixture = PairedFixture(CONFIG.model, CONFIG.digest)
         fixture.tags["previous:latest"] = "4" * 64
         fixture.resident = "previous:latest"
-        fixture.answers = {f.task: f.expected for f in load_fixtures(adapter.HELDOUT_FIXTURES_DIR)}
+        fixtures = load_fixtures(directory)
+        fixture.answers = {f.task: f.expected for f in fixtures}
         agent = self._paired_agent(fixture)
-        result = self._measure(agent, configuration="heldout", candidate_model=CANDIDATE)
+        result = self._measure(agent, configuration=configuration, candidate_model=CANDIDATE)
         self.assertEqual(result["run"]["status"], "succeeded", result["run"])
         self.assertEqual(result["run"]["settings"]["candidate_digest"], CANDIDATE_DIGEST)
         report = result["report"]
+        self.assertEqual(report["config"]["fixtures_dir"], directory)
         self.assertEqual(report["baseline_model"], CONFIG.model)
         self.assertEqual(report["candidate_model"], CANDIDATE)
         self.assertEqual(report["checks"]["model"]["digest"], CONFIG.digest)
@@ -234,9 +244,9 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(
             fixture.operations,
             [("unload", "previous:latest")]
-            + [("chat", CONFIG.model)] * 10
+            + [("chat", CONFIG.model)] * len(fixtures)
             + [("unload", CONFIG.model)]
-            + [("chat", CANDIDATE + ":latest")] * 10
+            + [("chat", CANDIDATE + ":latest")] * len(fixtures)
             + [("unload", CANDIDATE + ":latest")],
         )
         self.assertEqual(report["execution_order"], "batched")
@@ -255,7 +265,6 @@ class RegistryTests(unittest.TestCase):
                     "top_k": 1,
                 },
             )
-        fixtures = load_fixtures(adapter.HELDOUT_FIXTURES_DIR)
         self.assertEqual([row["id"] for row in report["traces"]], [f.id for f in fixtures])
         self.assertTrue(
             all(
@@ -271,7 +280,7 @@ class RegistryTests(unittest.TestCase):
             [CONFIG.digest, CANDIDATE_DIGEST],
         )
         with self.assertRaisesRegex(Fault, "request_conflict"):
-            agent.start(request(result["run"]["id"], suite=SUITE, configuration="heldout"))
+            agent.start(request(result["run"]["id"], suite=SUITE, configuration=configuration))
 
     def test_client_cannot_approve_or_repin_a_model(self):
         fixture = PairedFixture(CONFIG.model, CONFIG.digest)
@@ -437,6 +446,10 @@ class RegistryTests(unittest.TestCase):
             {"configuration": "../other"},
             {"configuration": "heldout", "seed": 72},
             {"configuration": "heldout", "repeats": 2},
+            {"configuration": "heldout_ext", "seed": 72},
+            {"configuration": "heldout_ext", "repeats": 2},
+            {"suite": "qualification", "configuration": "heldout_ext"},
+            {"suite": "diagnostic", "configuration": "heldout_ext"},
             {"configuration": "train", "seed": 72},
             {"configuration": "train", "repeats": 2},
             {"suite": "qualification", "configuration": "train"},
@@ -455,6 +468,7 @@ class RegistryTests(unittest.TestCase):
         for path in (
             "../other",
             adapter.HELDOUT_FIXTURES_DIR + "/../other",
+            adapter.HELDOUT_EXT_FIXTURES_DIR + "/../fixtures_train",
             adapter.TRAIN_FIXTURES_DIR + "/../fixtures_heldout",
             adapter.TRAIN_V2_FIXTURES_DIR + "/../fixtures_heldout",
         ):
@@ -475,6 +489,7 @@ class RegistryTests(unittest.TestCase):
         for configuration, directory, count in (
             ("baseline", "benchmarks/phase_1_adapter/fixtures", 10),
             ("heldout", "benchmarks/phase_1_adapter/fixtures_heldout", 10),
+            ("heldout_ext", "benchmarks/phase_1_adapter/fixtures_heldout_ext", 30),
             ("train", "benchmarks/phase_1_adapter/fixtures_train", 10),
             ("train_v2", "benchmarks/phase_1_adapter/fixtures_train_v2", 30),
         ):

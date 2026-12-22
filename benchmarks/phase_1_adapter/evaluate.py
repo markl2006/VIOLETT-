@@ -26,6 +26,7 @@ ArmContext = Callable[[OllamaProvider], AbstractAsyncContextManager[tuple[Ollama
 
 DEFAULT_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures"
 HELDOUT_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_heldout"
+HELDOUT_EXT_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_heldout_ext"
 TRAIN_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train"
 TRAIN_V2_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train_v2"
 _URL = "http://127.0.0.1:11434"
@@ -38,6 +39,7 @@ def fixture_path(directory: str) -> Path:
     if directory in (
         DEFAULT_FIXTURES_DIR,
         HELDOUT_FIXTURES_DIR,
+        HELDOUT_EXT_FIXTURES_DIR,
         TRAIN_FIXTURES_DIR,
         TRAIN_V2_FIXTURES_DIR,
     ):

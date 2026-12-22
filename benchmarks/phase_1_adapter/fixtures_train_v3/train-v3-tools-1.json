@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-tools-1",
+  "family": "tools",
+  "task": "A catalog lists (item, grams per bag, price per bag, bags in stock) as (Rose,250,5,6), (Bay,500,8,3), (Mint,400,5,1), (Sage,200,4,9). Exclude items with fewer than two bags in stock. Give the name with the lowest price per gram, preserving capitalization. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "Bay"
+}

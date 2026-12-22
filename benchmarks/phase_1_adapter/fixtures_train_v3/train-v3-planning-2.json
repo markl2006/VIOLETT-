@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-planning-2",
+  "family": "planning",
+  "task": "A presentation uses slides L, P, T and V exactly once. There is exactly one slide between L and T. P comes before V, but P and T must not be consecutive. Give the four slide letters in order without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "PLVT"
+}

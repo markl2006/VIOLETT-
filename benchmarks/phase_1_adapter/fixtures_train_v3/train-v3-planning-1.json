@@ -1,0 +1,6 @@
+{
+  "id": "train-v3-planning-1",
+  "family": "planning",
+  "task": "Hang flags G, H and R in a row, once each. H must be next to R. G must be to the right of H. R cannot be first. Give the flag letters from left to right without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "HRG"
+}
