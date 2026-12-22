@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-memory-4",
+  "family": "memory",
+  "task": "A pen starts with black ink. Draw dot A, switch to cyan, then draw B and C. Switch to gold and recolor A with the current ink. Switch back to black and draw D. Dots keep their color until explicitly recolored. Give the first letter of each final color in A, B, C, D order in uppercase without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "GCCB"
+}

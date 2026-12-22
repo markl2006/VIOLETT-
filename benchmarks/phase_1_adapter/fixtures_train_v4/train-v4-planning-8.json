@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-planning-8",
+  "family": "planning",
+  "task": "A crane visits bays 1, 3, 4, 6 and 8 once each. Every move between consecutive bays must change the bay number by at least 3 in either direction. Visit 1 before 3 and 3 before 4. Give the bay order as five digits without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "16384"
+}

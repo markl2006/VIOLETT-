@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-planning-6",
+  "family": "planning",
+  "task": "A technician starts at 09:10 and must complete tasks A, B and C once each. They take 8, 12 and 11 minutes respectively. Only one task may run at a time and none can be split. B cannot start before 09:21. C must start at least 9 minutes after A finishes. B may run during that wait. What is the earliest time all tasks can be finished? Use HH:MM with a leading zero. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "09:44"
+}

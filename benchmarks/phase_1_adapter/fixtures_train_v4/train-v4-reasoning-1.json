@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-reasoning-1",
+  "family": "reasoning",
+  "task": "A machine adds 7 to its input, triples that sum, then subtracts 5. If the output is 52, what was the input? Give the integer in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "12"
+}

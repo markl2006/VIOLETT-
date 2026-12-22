@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-memory-1",
+  "family": "memory",
+  "task": "A tour guide stamps a card at hall K, walks through B without stamping, stamps it at J, returns to B for a stamp and then visits K again without stamping. Give the stamped hall letters in order without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "KJB"
+}

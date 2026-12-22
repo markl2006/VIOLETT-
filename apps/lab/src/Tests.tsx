@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Activity, ArrowRight, Cpu, Link2, Monitor, Play, RefreshCw, ShieldCheck, Square } from 'lucide-react'
 import {
+  adapterFixtureSets,
   approvedCandidate,
   discover,
   message,
@@ -286,11 +287,9 @@ function Phase1AdapterControls({
       <div className="field">
         Fixture set
         <Select label="Fixture set" value={fixtureSet} onChange={(v) => onChange(v as FixtureSet)}>
-          <option value="baseline">Original (smoke check)</option>
-          <option value="heldout">Held-out</option>
-          <option value="heldout_ext">Extended held-out</option>
-          <option value="train">Training data check</option>
-          <option value="train_v2">Training data check v2</option>
+          {Object.entries(adapterFixtureSets).map(([key, { label }]) => (
+            <option key={key} value={key}>{label}</option>
+          ))}
         </Select>
       </div>
       <label className="field adapter-fixtures">
@@ -341,7 +340,7 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
     repeats: phaseF ? profile.repeats : research ? 2 : qualify ? +repeats : 1,
   }
   const launchable = valid && !changed && canStart(agent, selected)
-  const fixtureCount = fixtureSet === 'heldout_ext' || fixtureSet === 'train_v2' ? 30 : 10
+  const fixtureCount = adapterFixtureSets[fixtureSet].count
   const description = phaseF
     ? <PhaseFDescription profile={profile} ready={!!health.landscape?.ready} />
     : changed
@@ -350,7 +349,7 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
     ? (compare
         ? `A/B comparison · All ${fixtureCount} fixtures on the baseline, then the candidate. `
         : `A/A control · Two batches of ${fixtureCount} fixtures on the same model. `) +
-      (fixtureSet === 'train' || fixtureSet === 'train_v2'
+      (fixtureSet.startsWith('train')
         ? 'This checks training examples only. Model weights stay unchanged. '
         : '') +
       'Requires a passing diagnostic for the baseline and revision.'

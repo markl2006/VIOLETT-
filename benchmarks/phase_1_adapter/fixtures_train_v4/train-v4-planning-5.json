@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-planning-5",
+  "family": "planning",
+  "task": "Ferries leave at 07:25, 07:45, 08:05 and 08:25. The crossing takes 14 minutes and the walk from the dock to the shuttle takes 8 minutes. Be at the shuttle stop at least 4 minutes before departure. Shuttles leave at 07:58, 08:18, 08:38 and 08:58 and take 23 minutes to reach the museum. Give the latest ferry departure that gets you to the museum by 09:03. Use HH:MM with a leading zero. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "08:05"
+}

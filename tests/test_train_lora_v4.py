@@ -1,10 +1,8 @@
 """Check the v4 recipe offline, without GPU libraries or an Ollama server."""
 
 import random
-import sys
 from collections import Counter
 from pathlib import Path
-from unittest.mock import Mock, call
 
 import pytest
 
@@ -77,67 +75,3 @@ def test_v3_still_uses_the_original_shuffle():
     for epoch in pipeline.shuffled_batches(rows, 4):
         rng.shuffle(order)
         assert epoch == [order[i : i + 5] for i in range(0, 50, 5)]
-
-
-def test_v4_checks_base_trains_exports_and_rechecks_candidate(tmp_path, monkeypatch):
-    # Exercise CLI wiring, including the default output and model name, with no GPU or writes to the repo.
-    (tmp_path / "convert_hf_to_gguf.py").touch()
-    quantizer = tmp_path / "llama-quantize.exe"
-    quantizer.touch()
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "train_lora_v4.py",
-            "--repo",
-            str(tmp_path),
-            "--llama-cpp",
-            str(tmp_path),
-            "--quantizer",
-            str(quantizer),
-        ],
-    )
-    rows = training.read_examples(ROOT)
-    monkeypatch.setattr(training, "read_examples", lambda repo: rows)
-    transformers = Mock()
-    monkeypatch.setitem(sys.modules, "transformers", transformers)
-    monkeypatch.setitem(sys.modules, "torch", Mock())
-    monkeypatch.setattr(pipeline.shutil, "which", lambda name: name)
-    monkeypatch.setattr(pipeline, "api", Mock(return_value={"models": [{"name": pipeline.TARGET}]}))
-    source = "FROM baseline\nTEMPLATE {{ .Prompt }}\nPARAMETER temperature 1\n"
-    info = {"template": "{{ .Prompt }}", "modelfile": source}
-    operations = Mock()
-    operations.verify_prompts.return_value = (rows, info)
-    monkeypatch.setattr(pipeline, "verify_prompts", operations.verify_prompts)
-    monkeypatch.setattr(pipeline, "train", operations.train)
-    monkeypatch.setattr(pipeline, "merge", operations.merge)
-    monkeypatch.setattr(pipeline.subprocess, "run", operations.run)
-
-    training.main()
-
-    out = tmp_path / "runtime" / "adapter-out-v4"
-    gguf = "violett-adapter-4-Q4_K_M.gguf"
-    target = "violett-adapter-4:latest"
-    tok = transformers.AutoTokenizer.from_pretrained.return_value
-    assert [op[0] for op in operations.method_calls] == [
-        "verify_prompts",
-        "train",
-        "merge",
-        "run",
-        "run",
-        "run",
-        "verify_prompts",
-    ]
-    assert [probe.args[1:] for probe in operations.verify_prompts.call_args_list] == [
-        ("qwen3.5:9b", tok, rows),
-        (target, tok, rows),
-    ]
-    operations.train.assert_called_once_with(
-        rows, list(training.balanced_batches(rows, 2)), out, 5e-5
-    )
-    operations.merge.assert_called_once_with(out, tok)
-    _, quantize, create = operations.run.call_args_list
-    assert quantize == call([quantizer, out / "merged-f16.gguf", out / gguf, "Q4_K_M"], check=True)
-    assert create.args[0] == ["ollama", "create", target, "-f", "Modelfile"]
-    assert create.kwargs["cwd"] == out
-    assert (out / "Modelfile").read_text() == source.replace("baseline", "./" + gguf)

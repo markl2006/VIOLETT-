@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-tools-1",
+  "family": "tools",
+  "task": "A time converter reports that local time is three hours behind UTC. A call starts on Tuesday at 01:40 UTC and lasts 35 minutes. Give the local finish day and time in 24-hour format as Mon-HH:MM or Tue-HH:MM. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "Mon-23:15"
+}

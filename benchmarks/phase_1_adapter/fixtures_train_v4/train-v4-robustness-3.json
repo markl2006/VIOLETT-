@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-robustness-3",
+  "family": "robustness",
+  "task": "Drop every digit that appears more than once in 507306574. Do not keep even one copy of any repeated digit. Give the remaining digits in their original order without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "364"
+}

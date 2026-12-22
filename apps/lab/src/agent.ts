@@ -21,7 +21,15 @@ export const pilot = (suite?: string | null): suite is Pilot =>
 export type Benchmark = 'ifeval' | 'mmlu_pro'
 export const standardized = (suite?: string | null): suite is Benchmark =>
   suite === 'ifeval' || suite === 'mmlu_pro'
-export type FixtureSet = 'baseline' | 'heldout' | 'heldout_ext' | 'train' | 'train_v2'
+export const adapterFixtureSets = {
+  baseline: { label: 'Original (smoke check)', count: 10 },
+  heldout: { label: 'Held-out', count: 10 },
+  heldout_ext: { label: 'Extended held-out', count: 30 },
+  train: { label: 'Training data check', count: 10 },
+  train_v2: { label: 'Training data check v2', count: 30 },
+  train_v4: { label: 'Training data check v4', count: 40 },
+}
+export type FixtureSet = keyof typeof adapterFixtureSets
 type Candidate = {
   candidate_model: string
   candidate_digest: string

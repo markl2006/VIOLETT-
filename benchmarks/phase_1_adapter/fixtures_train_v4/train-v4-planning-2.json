@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-planning-2",
+  "family": "planning",
+  "task": "Book guests G, K, M and T once each at 13:00, 14:00, 15:00 and 16:00, one guest per hour. G can attend only at 14:00 or 16:00. K can attend only at 13:00 or 14:00. T can attend only at 13:00 or 16:00. M needs the slot immediately before G. Give the guest initials in time order without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "TKMG"
+}

@@ -22,6 +22,7 @@ FIXTURE_DIRS = {
     "heldout_ext": adapter.HELDOUT_EXT_FIXTURES_DIR,
     "train": adapter.TRAIN_FIXTURES_DIR,
     "train_v2": adapter.TRAIN_V2_FIXTURES_DIR,
+    "train_v4": adapter.TRAIN_V4_FIXTURES_DIR,
 }
 
 

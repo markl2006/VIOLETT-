@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-robustness-5",
+  "family": "robustness",
+  "task": "Redact the reference 04-351/98 by replacing each digit except the final two digits with an uppercase X. Leave both separators in their original positions. Give the redacted reference. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "XX-XXX/98"
+}

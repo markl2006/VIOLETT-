@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-planning-7",
+  "family": "planning",
+  "task": "Six runners H, K, N, P, S and W race once each in three heats. Each heat has one red lane and one blue lane. N runs in red. P uses the same lane as N in the very next heat. W races K in the same heat. S uses the same lane color as K. H and W both run in earlier heats than S. Write the red then blue initials of each heat, joining the three pairs in heat order with hyphens. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "WK-NH-PS"
+}

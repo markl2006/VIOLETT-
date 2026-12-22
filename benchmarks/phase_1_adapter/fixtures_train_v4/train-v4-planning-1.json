@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-planning-1",
+  "family": "planning",
+  "task": "A studio records takes Q, R, T and U once each in four consecutive slots. U must be immediately after R. T must be immediately after U. U cannot be third. Give the recording order as four uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "RUTQ"
+}

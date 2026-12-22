@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-tools-5",
+  "family": "tools",
+  "task": "A scheduler runs one job at a time. Its rows list job, priority and prerequisite as (R,2,none), (H,4,none), (M,1,H), (T,5,M), (B,3,R). At each step run the available job with the highest numeric priority. A prerequisite must finish before its dependent job is available. Give the five job letters in execution order without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "HRBMT"
+}

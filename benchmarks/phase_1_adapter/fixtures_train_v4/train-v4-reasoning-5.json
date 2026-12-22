@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-reasoning-5",
+  "family": "reasoning",
+  "task": "A scale balances three mugs and two tins against one mug and five tins. Each mug weighs 120 grams. All tins weigh the same. What is the combined weight of four tins in grams? Give only the number in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "320"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-memory-7",
+  "family": "memory",
+  "task": "A photo app shows thumbnails A through F in alphabetical order. Select the second and fifth visible photos. Hide photo A. Select the third visible photo as well. Restore A at its old position. Selections stay with the photos. Give the selected letters in alphabetical order without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "BDE"
+}

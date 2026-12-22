@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-tools-7",
+  "family": "tools",
+  "task": "A print preview tool marks pages 3, 7 and 8 as blank in a ten-page file. Print all nonblank pages from 2 through 10 inclusive in ascending order. Use one print(ranges) call. Write each consecutive run as start-end and each isolated page as its number. Separate ranges with commas and use no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "print(2,4-6,9-10)"
+}

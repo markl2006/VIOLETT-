@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-reasoning-6",
+  "family": "reasoning",
+  "task": "A league has two divisions of four teams each. Each pair of teams in the same division plays twice. Each pair from different divisions plays once. How many matches are played in the entire league? Count each match once and use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "40"
+}

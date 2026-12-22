@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-reasoning-4",
+  "family": "reasoning",
+  "task": "A book has pages numbered 1 through 132 with no leading zeros. Count every occurrence of the digit 2 in those page numbers, counting a repeated digit twice. Give the total in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "34"
+}

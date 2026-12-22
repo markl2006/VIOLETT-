@@ -1,0 +1,6 @@
+{
+  "id": "train-v4-tools-4",
+  "family": "tools",
+  "task": "A drawing tool takes box(x,y,width,height) with x and y at the lower left corner. The axes increase to the right and upward. Draw a rectangle from lower left (3,2) to upper right (9,7). Write the single box call with integer arguments and no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "box(3,2,6,5)"
+}

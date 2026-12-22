@@ -236,12 +236,13 @@ it('only lists the adapter when the paired agent advertises it', async () => {
 })
 
 it.each([
-  ['baseline', 'benchmarks/phase_1_adapter/fixtures'],
-  ['heldout', 'benchmarks/phase_1_adapter/fixtures_heldout'],
-  ['heldout_ext', 'benchmarks/phase_1_adapter/fixtures_heldout_ext'],
-  ['train', 'benchmarks/phase_1_adapter/fixtures_train'],
-  ['train_v2', 'benchmarks/phase_1_adapter/fixtures_train_v2'],
-])('shows the approved adapter inputs and submits %s settings', async (configuration, directory) => {
+  ['baseline', 'benchmarks/phase_1_adapter/fixtures', 10],
+  ['heldout', 'benchmarks/phase_1_adapter/fixtures_heldout', 10],
+  ['heldout_ext', 'benchmarks/phase_1_adapter/fixtures_heldout_ext', 30],
+  ['train', 'benchmarks/phase_1_adapter/fixtures_train', 10],
+  ['train_v2', 'benchmarks/phase_1_adapter/fixtures_train_v2', 30],
+  ['train_v4', 'benchmarks/phase_1_adapter/fixtures_train_v4', 40],
+])('shows the approved adapter inputs and submits %s settings', async (configuration, directory, count) => {
   const adapter = { ...settings, suite: 'phase_1_adapter', configuration }
   const active = { ...run, settings: adapter }
   invoke.mockImplementation(async (cmd) => {
@@ -267,7 +268,6 @@ it.each([
   const candidate = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Candidate model' })
   expect(candidate.name).toBe('candidate_model')
   expect([...candidate.options].map((option) => option.value)).toEqual([health.model])
-  const count = configuration === 'heldout_ext' || configuration === 'train_v2' ? 30 : 10
   expect(screen.getByText(/A\/A control/).textContent).toContain(`Two batches of ${count} fixtures`)
   expect(screen.getAllByText(health.digest)).toHaveLength(2)
   for (const [label, name, value] of [
@@ -346,7 +346,11 @@ const paired: Health = {
   suites: [...health.suites, 'phase_1_adapter'],
 }
 
-it.each(['heldout', 'heldout_ext'])('pins both digests for an approved %s comparison', async (configuration) => {
+it.each([
+  ['heldout', 10],
+  ['heldout_ext', 30],
+  ['train_v4', 40],
+])('pins both digests for an approved %s comparison', async (configuration, count) => {
   const adapter = { ...settings, suite: 'phase_1_adapter', configuration, ...candidate }
   const active = { ...run, settings: adapter }
   invoke.mockImplementation(async (cmd) => {
@@ -365,7 +369,6 @@ it.each(['heldout', 'heldout_ext'])('pins both digests for an approved %s compar
   expect(screen.getAllByText(health.digest)).toHaveLength(2)
   change('Candidate model', candidate.candidate_model)
   change('Fixture set', configuration)
-  const count = configuration === 'heldout_ext' ? 30 : 10
   expect(screen.getByText(/A\/B comparison/).textContent).toContain(`All ${count} fixtures`)
   expect(screen.getByText('Baseline digest')).toBeTruthy()
   expect(screen.getByText('Candidate digest')).toBeTruthy()
