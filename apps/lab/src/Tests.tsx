@@ -23,7 +23,7 @@ import { defaultProfile, encodeProfile, presets } from './phaseF/profile'
 import { TrialProgress } from './phaseF/Progress'
 import { stages } from './ReportSummary'
 import { ObservationTime, useFreshHealth } from './Workstation'
-import { InlinePhase1, phase1Count, Phase1Progress } from './Phase1'
+import { InlinePhase1, phase1Count, Phase1Progress, phase1Sets } from './Phase1'
 
 function Pair({ agent }: { agent: Agent }) {
   const [devices, setDevices] = useState<Device[]>([])
@@ -286,6 +286,10 @@ function Phase1AdapterControls({
   )
 }
 
+function supportsFixtureSet(key: string, full: boolean) {
+  return full || (key !== 'train_v3' && key !== 'train_v6')
+}
+
 function FixtureControls({ full, fixtureSet, onChange }: {
   full: boolean
   fixtureSet: FixtureSet
@@ -297,7 +301,7 @@ function FixtureControls({ full, fixtureSet, onChange }: {
       <div className="field">
         Fixture set
         <Select label="Fixture set" value={fixtureSet} onChange={(v) => onChange(v as FixtureSet)}>
-          {Object.entries(adapterFixtureSets).map(([key, { label }]) => (full || key !== 'train_v3') && (
+          {Object.entries(adapterFixtureSets).map(([key, { label }]) => supportsFixtureSet(key, full) && (
             <option key={key} value={key}>{label}</option>
           ))}
         </Select>
@@ -371,7 +375,7 @@ function Configure({ health, agent, monitor, archived }: {
   }
   const needsSelection = changed || (adapter && approval === undefined)
   const identityError = full && !changed && !running(latest) && identityNotice(health, compare)
-  const singleSetReady = !adapter || ((full || fixtureSet !== 'train_v3') &&
+  const singleSetReady = !adapter || (supportsFixtureSet(fixtureSet, full) &&
     (!full || !compare || health.adapter_identity === 'verified'))
   const launchable = valid && !needsSelection && singleSetReady && canStart(agent, selected)
   const runAll = full && compare && canStart(agent, 'phase_1_adapter_full')
@@ -385,7 +389,9 @@ function Configure({ health, agent, monitor, archived }: {
     ? (compare
         ? `A/B comparison · All ${fixtureCount} fixtures on the baseline, then the candidate. `
         : `A/A control · Two batches of ${fixtureCount} fixtures on the same model. `) +
-      (fixtureSet.startsWith('train')
+      (fixtureSet === 'train_v6'
+        ? 'Adapter v8 excludes these examples from training. Model weights stay unchanged. '
+        : fixtureSet.startsWith('train')
         ? 'This checks training examples only. Model weights stay unchanged. '
         : '') +
       'Requires a passing diagnostic for the baseline and revision.'
@@ -532,7 +538,7 @@ function Configure({ health, agent, monitor, archived }: {
           </details>
           {identityError && <div className="notice" role="alert">{identityError}</div>}
           <div className="bar">
-            <p>All eight sets · {phase1Count} fixtures per model. Only the extended held-out set determines the gate.</p>
+            <p>All {phase1Sets.length} sets · {phase1Count} fixtures per model. Only the extended held-out set determines the gate.</p>
             <button className="primary" type="submit" disabled={!runAll}>
               <Play size={15} /> Run All
             </button>

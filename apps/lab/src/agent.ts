@@ -31,6 +31,7 @@ export const adapterFixtureSets = {
   train_v3: { label: 'Training data check v3', count: 40 },
   train_v4: { label: 'Training data check v4', count: 40 },
   train_v5: { label: 'Training data check v5', count: 60 },
+  train_v6: { label: 'Training data check v6', count: 50 },
 }
 export type FixtureSet = keyof typeof adapterFixtureSets
 type Candidate = {

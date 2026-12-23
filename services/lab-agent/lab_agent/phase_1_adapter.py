@@ -226,7 +226,7 @@ async def run_full(provider: OllamaProvider, approved: Config, settings: Setting
 
 
 def check_full_artifact(report: Row) -> None:
-    """Permit only the eight standalone GateResults and numeric family totals.
+    """Permit only the nine standalone GateResults and numeric family totals.
 
     In particular the family name 'reasoning' is not a general exemption from
     the private-field filter. Each child passes the original redaction policy.

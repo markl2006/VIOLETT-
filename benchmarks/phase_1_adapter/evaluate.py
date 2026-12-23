@@ -32,6 +32,7 @@ TRAIN_V2_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train_v2"
 TRAIN_V3_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train_v3"
 TRAIN_V4_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train_v4"
 TRAIN_V5_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train_v5"
+TRAIN_V6_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train_v6"
 _URL = "http://127.0.0.1:11434"
 _BUDGET = Budget(context_tokens=6144, output_tokens=2048, seconds=120)
 
@@ -48,6 +49,7 @@ def fixture_path(directory: str) -> Path:
         TRAIN_V3_FIXTURES_DIR,
         TRAIN_V4_FIXTURES_DIR,
         TRAIN_V5_FIXTURES_DIR,
+        TRAIN_V6_FIXTURES_DIR,
     ):
         return Path(__file__).with_name(path.name)
     return path

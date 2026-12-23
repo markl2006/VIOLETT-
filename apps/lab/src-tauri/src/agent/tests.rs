@@ -29,6 +29,7 @@ fn additional_fixtures_are_exclusive_to_the_adapter() {
         "train_v3",
         "train_v4",
         "train_v5",
+        "train_v6",
     ] {
         let mut s = settings(Suite::Phase1Adapter);
         s.configuration = configuration.into();
@@ -725,13 +726,15 @@ fn verify_full_comparison(link: &Link, db: &mut Archive, pin: &Expected) {
     assert_eq!(r["passed"], r["primary"]["passed"]);
     assert_eq!(r["passed"], false);
     assert_eq!(r["suites"]["train_v5"]["result"]["passed"], true);
-    assert_eq!(r["suites"].as_object().unwrap().len(), 8);
+    assert_eq!(r["suites"]["train_v6"]["result"]["n_fixtures"], 50);
+    assert_eq!(r["suites"]["train_v6"]["result"]["passed"], true);
+    assert_eq!(r["suites"].as_object().unwrap().len(), 9);
     assert!(r["checks"].get("gpu_before").is_none());
     assert_eq!(
         r["family_summary"]["reasoning"],
         json!({
-            "wins": 17, "losses": 1, "ties": 28,
-            "baseline_rate": 1.0/46.0, "candidate_rate": 17.0/46.0,
+            "wins": 27, "losses": 1, "ties": 28,
+            "baseline_rate": 1.0/56.0, "candidate_rate": 27.0/56.0,
         })
     );
     for child in r["suites"].as_object().unwrap().values() {
@@ -747,19 +750,21 @@ fn verify_full_comparison(link: &Link, db: &mut Archive, pin: &Expected) {
     validated.validate().unwrap();
     for kind in ["task_started", "task_completed"] {
         let tasks: Vec<_> = validated.events.iter().filter(|e| e.kind == kind).collect();
-        assert_eq!(tasks.len(), 460);
-        assert!(tasks.iter().all(|e| e.data["total"] == 460));
-        assert!(tasks[..230].iter().all(|e| e.data["arm"] == "baseline"));
-        assert!(tasks[230..].iter().all(|e| e.data["arm"] == "candidate"));
+        assert_eq!(tasks.len(), 560);
+        assert!(tasks.iter().all(|e| e.data["total"] == 560));
+        assert!(tasks[..280].iter().all(|e| e.data["arm"] == "baseline"));
+        assert!(tasks[280..].iter().all(|e| e.data["arm"] == "candidate"));
     }
+    verify_legacy_full_comparison(validated);
     for (path, value) in [
-        ("/primary/suite", json!("train_v5")),
-        ("/primary/n", json!(230)),
+        ("/primary/suite", json!("train_v6")),
+        ("/primary/n", json!(280)),
         ("/passed", json!(true)),
         ("/checks/candidate_model/digest", json!(pin.digest)),
         ("/suites/heldout/checks/before/residency", json!("warm")),
         ("/suites/train_v3/config/fixtures_dir", json!("other")),
         ("/suites/train_v5/traces/0/candidate_score", json!(0.0)),
+        ("/suites/train_v6/traces/0/candidate_score", json!(0.0)),
         ("/family_summary/reasoning/wins", json!(0)),
     ] {
         let mut altered = decode();
@@ -777,6 +782,38 @@ fn verify_full_comparison(link: &Link, db: &mut Archive, pin: &Expected) {
     let mut altered = decode();
     altered.report["p_value"] = json!(0.01);
     assert!(altered.validate().is_err());
+}
+
+fn verify_legacy_full_comparison(mut archived: crate::protocol::Remote) {
+    archived.report["suites"]
+        .as_object_mut()
+        .unwrap()
+        .remove("train_v6");
+    for family in archived.report["family_summary"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+    {
+        *family = json!({
+            "wins": 17, "losses": 1, "ties": 28,
+            "baseline_rate": 1.0/46.0, "candidate_rate": 17.0/46.0,
+        });
+    }
+    // An eight-set report with a nine-set journal is incomplete.
+    assert!(archived.validate().is_err());
+    archived.events.retain(|e| {
+        !e.data["task"]
+            .as_str()
+            .is_some_and(|id| id.starts_with("train-v6-"))
+    });
+    archived.run.last_seq = archived.events.len() as u32;
+    for (i, event) in archived.events.iter_mut().enumerate() {
+        event.seq = i as u32 + 1;
+        if matches!(event.kind.as_str(), "task_started" | "task_completed") {
+            event.data["total"] = json!(460);
+        }
+    }
+    archived.validate().unwrap();
 }
 
 // This test-only HTTP client and Python fixture cannot be selected in the app.
@@ -875,6 +912,7 @@ fn private_agent_contract() {
         (Suite::Phase1Adapter, "train_v3", 1),
         (Suite::Phase1Adapter, "train_v4", 1),
         (Suite::Phase1Adapter, "train_v5", 1),
+        (Suite::Phase1Adapter, "train_v6", 1),
         (Suite::Qualification, "baseline", 1),
         (Suite::Qualification, "heldout", 1),
         (Suite::Ifeval, "baseline", 1),
@@ -992,6 +1030,7 @@ fn private_agent_contract() {
                 "train_v3" => ("benchmarks/phase_1_adapter/fixtures_train_v3", 40),
                 "train_v4" => ("benchmarks/phase_1_adapter/fixtures_train_v4", 40),
                 "train_v5" => ("benchmarks/phase_1_adapter/fixtures_train_v5", 60),
+                "train_v6" => ("benchmarks/phase_1_adapter/fixtures_train_v6", 50),
                 _ => unreachable!(),
             };
             assert_eq!(report["suite"], "phase_1_adapter");

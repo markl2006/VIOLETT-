@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { App } from './App'
 import { modeKey } from './Navigation'
 import { adapterFixtureSets, useAgent, type Health, type Run, type Observation } from './agent'
+import { Phase1Results } from './Phase1'
 import { RemoteResults } from './RemoteResults'
 import { Tests } from './Tests'
 import { Timeline, TraceInspector } from './Trace'
@@ -264,6 +265,7 @@ it.each([
   change('Test suite', adapter.suite)
   expect(screen.getByRole('option', { name: 'Phase 1 adapter' })).toBeTruthy()
   expect(screen.getByLabelText<HTMLSelectElement>('Fixture set').value).toBe('baseline')
+  expect(screen.queryByRole('option', { name: 'Training data check v6' })).toBeNull()
   if (configuration !== 'baseline') change('Fixture set', configuration)
   expect(!!screen.queryByText(/Model weights stay unchanged/)).toBe(configuration.startsWith('train'))
   const candidate = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Candidate model' })
@@ -352,10 +354,9 @@ const fullHealth: Health = {
 }
 const fullSettings = { ...settings, suite: 'phase_1_adapter_full', ...candidate } as const
 
-it('submits one approved Run All job, opens the primary gate inline and exports its single archive', async () => {
-  const active = { ...run, settings: fullSettings }
+function phase1Report() {
   const result = { score_baseline: 0.3, score_candidate: 0.4, delta: 0.1, p_value: 0.125, passed: false }
-  const report = {
+  return {
     suite: fullSettings.suite, complete: true, passed: false,
     baseline_model: health.model, candidate_model: candidate.candidate_model,
     primary: { suite: 'heldout_ext', n: 30, ...result },
@@ -367,8 +368,13 @@ it('submits one approved Run All job, opens the primary gate inline and exports 
       })),
     }])),
     family_summary: Object.fromEntries(['memory', 'planning', 'reasoning', 'robustness', 'tools'].map((family) =>
-      [family, { baseline_rate: 0.5, candidate_rate: 0.5, wins: 5, losses: 5, ties: 36 }])),
+      [family, { baseline_rate: 0.5, candidate_rate: 0.5, wins: 5, losses: 5, ties: 46 }])),
   }
+}
+
+it('submits one approved Run All job, opens the primary gate inline and exports its single archive', async () => {
+  const active = { ...run, settings: fullSettings }
+  const report = phase1Report()
   let saved = false
   invoke.mockImplementation(async (cmd) => {
     if (cmd === 'agent_health') return fullHealth
@@ -388,9 +394,11 @@ it('submits one approved Run All job, opens the primary gate inline and exports 
   click('Tests')
   change('Test suite', 'phase_1_adapter')
   expect(screen.getByLabelText<HTMLSelectElement>('Candidate model').value).toBe(candidate.candidate_model)
+  expect(screen.getByText(/All 9 sets · 280 fixtures per model/)).toBeTruthy()
   fireEvent.click(screen.getByText('Debug a single fixture set'))
-  change('Fixture set', 'train_v3')
-  expect(screen.getByLabelText<HTMLInputElement>('Fixtures directory').value).toBe('benchmarks/phase_1_adapter/fixtures_train_v3')
+  change('Fixture set', 'train_v6')
+  expect(screen.getByLabelText<HTMLInputElement>('Fixtures directory').value).toBe('benchmarks/phase_1_adapter/fixtures_train_v6')
+  expect(screen.getByText(/Adapter v8 excludes these examples from training/)).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Run single set' }).classList.contains('secondary')).toBe(true)
   click('Run All')
   await screen.findByText('PRIMARY GATE')
@@ -399,7 +407,11 @@ it('submits one approved Run All job, opens the primary gate inline and exports 
   ])
   expect(screen.queryByRole('button', { name: 'View results' })).toBeNull()
   expect(screen.getByText('Did not pass')).toBeTruthy()
-  expect(screen.getAllByText('DIAGNOSTIC')).toHaveLength(7)
+  expect(screen.getAllByText('DIAGNOSTIC')).toHaveLength(8)
+  const v6 = screen.getByText('Training data check v6 · 50')
+  expect(v6.closest('summary')?.textContent).toContain('DIAGNOSTIC')
+  fireEvent.click(v6)
+  expect(within(screen.getByRole('table', { name: 'Training data check v6' })).getAllByRole('row')).toHaveLength(51)
   fireEvent.click(screen.getByText('PRIMARY'))
   const primary = screen.getByRole('table', { name: 'Extended held-out' })
   expect(within(primary).getAllByRole('row')).toHaveLength(31)
@@ -407,6 +419,24 @@ it('submits one approved Run All job, opens the primary gate inline and exports 
   expect(within(screen.getByRole('table', { name: 'Family summary' })).getAllByRole('row')).toHaveLength(6)
   click('Export')
   expect(invoke).toHaveBeenCalledWith('export_report', { id })
+})
+
+it('shows eight-set archives but withholds incomplete nine-set reports', () => {
+  const report = phase1Report()
+  delete report.suites.train_v6
+  const view = (total: number) => (
+    <Phase1Results remote={{
+      run: { ...run, settings: fullSettings, status: 'succeeded' },
+      events: [{ seq: 1, utc, kind: 'task_started', data: { total } }],
+      report,
+    }} exportReport={vi.fn()} />
+  )
+  const { rerender } = render(view(460))
+  expect(screen.getByText('PRIMARY GATE')).toBeTruthy()
+  expect(screen.getAllByText('DIAGNOSTIC')).toHaveLength(7)
+  rerender(view(560))
+  expect(screen.getByRole('alert').textContent).toContain('Scores withheld')
+  expect(screen.queryByText('PRIMARY GATE')).toBeNull()
 })
 
 it('rejects missing, mismatched or stale approvals without silently selecting the baseline', () => {
@@ -439,7 +469,7 @@ it('rejects missing, mismatched or stale approvals without silently selecting th
   expect(start).not.toHaveBeenCalled()
 })
 
-it('keeps an unapproved candidate empty and offers train_v3 only as an explicit single-set control', async () => {
+it.each(['train_v3', 'train_v6'])('keeps an unapproved candidate empty and offers %s only as an explicit single-set control', async (configuration) => {
   const { result } = renderHook(() => useAgent(false, async () => {}))
   const start = vi.fn().mockResolvedValue(true)
   const missing: Health = {
@@ -454,9 +484,9 @@ it('keeps an unapproved candidate empty and offers train_v3 only as an explicit 
   fireEvent.click(screen.getByText('Debug a single fixture set'))
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Run single set' }).disabled).toBe(true)
   change('Candidate model', health.model)
-  change('Fixture set', 'train_v3')
+  change('Fixture set', configuration)
   click('Run single set')
-  expect(start).toHaveBeenCalledWith({ ...settings, suite: 'phase_1_adapter', configuration: 'train_v3' })
+  expect(start).toHaveBeenCalledWith({ ...settings, suite: 'phase_1_adapter', configuration })
 })
 
 it('counts completed tasks separately for each arm while a full run is in progress', () => {
@@ -469,8 +499,8 @@ it('counts completed tasks separately for each arm while a full run is in progre
   }
   render(<Tests agent={{ ...result.current, health: fullHealth, checked: true, progress }}
     monitor={vi.fn()} open={vi.fn()} />)
-  expect(screen.getByText('Baseline 2/230')).toBeTruthy()
-  expect(screen.getByText('Candidate 1/230')).toBeTruthy()
+  expect(screen.getByText('Baseline 2/280')).toBeTruthy()
+  expect(screen.getByText('Candidate 1/280')).toBeTruthy()
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Run All' }).disabled).toBe(true)
 })
 

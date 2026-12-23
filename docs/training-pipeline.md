@@ -1,6 +1,6 @@
 # Train a Phase 1 adapter on the Windows RTX 5080
 
-Use [scripts/train_adapter.py](../scripts/train_adapter.py) for adapters 3 through 7.
+Use [scripts/train_adapter.py](../scripts/train_adapter.py) for adapters 3 through 8.
 Run the following PowerShell blocks in one session on the training PC. Training
 runs outside the Lab scheduler. Keep the Agent idle, reserve the GPU for the
 trainer and use a local, cloud-disabled Ollama at `127.0.0.1:11434` with the
@@ -97,11 +97,19 @@ the cache step above. Local Ollama remains available.
 $env:HF_HUB_OFFLINE = '1'
 $env:PYTHONUTF8 = '1'
 ollama ps
-& $py .\scripts\train_adapter.py --version 7 --repo $repo --check-only
+& $py .\scripts\train_adapter.py --version 8 --repo $repo --check-only
 if ($LASTEXITCODE) { throw 'Baseline prompt verification failed' }
-& $py .\scripts\train_adapter.py --version 7 --repo $repo --llama-cpp $cpp --quantizer $quant
+& $py .\scripts\train_adapter.py --version 8 --repo $repo --llama-cpp $cpp --quantizer $quant
 if ($LASTEXITCODE) { throw 'Training or export failed. Inspect the last completed stage.' }
 ```
+
+For a flat copy in `C:\violett-adapter-test`, place `train_lora_v8.py` beside
+`train_lora_v3.py`, `train_lora_v4.py` and `train_lora_v5.py` from the same
+revision. Replace `.\scripts\train_adapter.py --version 8` in each command
+with `C:\violett-adapter-test\train_lora_v8.py`. Keep `--repo $repo` pointing
+at the checkout that contains the fixtures. The flat script retains the v6
+header verbatim, so its standalone `--help` still describes adapter 6. Confirm
+the v8 run prints `180 examples, 2 epochs, 72 updates, LR 5e-05`.
 
 The preflight requires an empty `ollama ps`. It compares every training prompt
 and used token ID against the baseline's installed renderer and GGUF vocabulary
@@ -114,6 +122,7 @@ and final model digest.
 | v5 | `a323614dbcf50fda17b9a979f0772acd78cdf7ee78ed350ff668c0fd6fb25ed8` |
 | v6 | `b79a1a0075dc225fd46fe18cba1d69a76cb293571a4e09845105a119708927f3` |
 | v7 | `de4d4f6223162635f35b99d7fcd3388154c24f081558f557d0c789de28ae3094` |
+| v8 | `cce23cdf125c97af138cd94fe94909a17ae353f3960866569ed7e3f25e07a6b8` |
 
 ## Recipes and outputs
 
@@ -124,32 +133,34 @@ and final model digest.
 | [5](../train_lora_v5.py) | v4 inputs plus fixtures_train_v4 | 130 | 3 | 0.00005 | 78 |
 | [6](../train_lora_v6.py) | v5 inputs plus fixtures_train_v5 | 190 | 2 | 0.00005 | 76 |
 | [7](../benchmarks/phase_1_adapter/train_lora_v7.py) | fixtures_train and fixtures_train_v2 through fixtures_train_v6 | 230 | 2 | 0.00005 | 92 |
+| [8](../train_lora_v8.py) | fixtures_train and fixtures_train_v2 through fixtures_train_v5 | 180 | 2 | 0.00005 | 72 |
 
 Change `--version` in both commands and omit `--epochs` to use the selected
 recipe's defaults. Each run starts from the pinned Qwen base. Versions 4 through
-7 average one example per family per update. V7 uses each of the 46 examples in
+8 average one example per family per update. V8 uses each of the 36 examples in
 each family once per epoch, in a reproducible shuffle. Only the answer and EOS
 contribute to loss. LoRA uses rank 16, alpha 32 and dropout 0.05.
 
-The default v7 output is `runtime/adapter-out-v7`. The trainer saves the LoRA,
+The default v8 output is `runtime/adapter-out-v8`. The trainer saves the LoRA,
 merges it into fresh BF16 weights, converts to F16 GGUF and quantizes to
-`violett-adapter-7-Q4_K_M.gguf`. It preserves the baseline Modelfile template
-and parameters, runs `ollama create violett-adapter-7:latest`, verifies the
+`violett-adapter-8-Q4_K_M.gguf`. It preserves the baseline Modelfile template
+and parameters, runs `ollama create violett-adapter-8:latest`, verifies the
 import and prints the full manifest digest from [Ollama's local inventory](https://docs.ollama.com/api/tags).
-V7 stops if either prompt check matches anything other than 230 examples.
-Look for `violett-adapter-7:latest: 230 prompts matched` after import.
+V8 stops if either prompt check matches anything other than 180 examples.
+Look for `violett-adapter-8:latest: 180 prompts matched` after import.
 
 The trainer refuses to overwrite an existing tag. If conversion failed after saving the
 adapter, repeat the same command with `--export-only` and the same output directory.
 If verification failed after creation, inspect the unverified tag before retrying.
 
 Follow the [Windows candidate approval procedure](lab/setup-windows.md#optional-phase-1-candidate)
-separately. **Run All** checks eight existing sets, including the 60 examples
-in `fixtures_train_v5`. The 50 new examples in `fixtures_train_v6` are for
-training only. All versions exclude `fixtures_heldout` and `fixtures_heldout_ext`
-from training. Versions 3 through 6 trained on the ten smoke examples in
-`fixtures`. V7 excludes them so the retention check measures performance on
-examples unseen during fine-tuning.
+separately. **Run All** checks nine sets, with 280 fixtures per model.
+Only `heldout_ext` determines the gate. The 50 examples in `fixtures_train_v6`
+were used to train v7 and are excluded from v8. Their diagnostic scores
+measure generalization for v8 and performance on seen examples for v7.
+All versions exclude `fixtures_heldout` and `fixtures_heldout_ext`. Versions
+3 through 6 trained on the ten smoke examples in `fixtures`. V7 and v8
+exclude those examples so the retention check uses unseen data.
 
 ## What adapter 6 tests
 

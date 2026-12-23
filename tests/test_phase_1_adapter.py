@@ -19,6 +19,7 @@ from benchmarks.phase_1_adapter.evaluate import (
     TRAIN_V3_FIXTURES_DIR,
     TRAIN_V4_FIXTURES_DIR,
     TRAIN_V5_FIXTURES_DIR,
+    TRAIN_V6_FIXTURES_DIR,
     evaluate,
 )
 from violett.prime.gate import gate, load_fixtures, score
@@ -26,7 +27,6 @@ from violett.prime.ollama import OllamaProvider
 from violett.prime.routing import ModelError
 from violett.prime.types import Finish, Message
 
-TRAIN_V6_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train_v6"
 FIXTURES_PER_FAMILY = {
     DEFAULT_FIXTURES_DIR: 2,
     HELDOUT_FIXTURES_DIR: 2,
@@ -114,6 +114,7 @@ def test_training_heldout_and_retention_are_disjoint():
         TRAIN_V3_FIXTURES_DIR,
         TRAIN_V4_FIXTURES_DIR,
         TRAIN_V5_FIXTURES_DIR,
+        TRAIN_V6_FIXTURES_DIR,
         HELDOUT_EXT_FIXTURES_DIR,
     ],
 )

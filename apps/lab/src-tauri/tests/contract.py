@@ -62,7 +62,7 @@ def fixture(config, settings, emit, stop):
         )
         fixtures = [f for directory in directories for f in load_fixtures(directory)]
         if settings.suite == "phase_1_adapter_full":
-            # The primary loses despite training gains. Exercise 1/46 and 17/46
+            # The primary loses despite diagnostic gains. Exercise 1/56 and 27/56
             # family rates across Python JSON, Rust validation and archive replay.
             seen = Counter()
             for f in fixtures:

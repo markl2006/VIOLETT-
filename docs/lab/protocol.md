@@ -33,7 +33,7 @@ No supplied paths, commands, environment, model URLs or Git refs.
 
 ```ts
 type Settings = { suite: 'compatibility'|'diagnostic'|'qualification'|'ifeval'|'mmlu_pro'|'phase_1_adapter'|'phase_1_adapter_full',
-  model: string, context: number, configuration: 'baseline'|'heldout'|'heldout_ext'|'train'|'train_v2'|'train_v3'|'train_v4'|'train_v5',
+  model: string, context: number, configuration: 'baseline'|'heldout'|'heldout_ext'|'train'|'train_v2'|'train_v3'|'train_v4'|'train_v5'|'train_v6',
   repeats: number, seed: number, candidate_model?: string, candidate_digest?: string }
 type Run = { id: string, status: 'running'|'cancelling'|'succeeded'|'failed'|'cancelled'|'interrupted',
   settings: Settings, utc: string, commit: string, last_seq: number, error: string|null }
@@ -77,12 +77,16 @@ The Agent maps `configuration` to a local `fixtures_dir` and records it in the r
 | `train_v3` | `benchmarks/phase_1_adapter/fixtures_train_v3` | Check the 40 examples added for adapter 4 |
 | `train_v4` | `benchmarks/phase_1_adapter/fixtures_train_v4` | Check the 40 examples added for adapter 5 |
 | `train_v5` | `benchmarks/phase_1_adapter/fixtures_train_v5` | Check the 60 examples added for adapter 6 |
+| `train_v6` | `benchmarks/phase_1_adapter/fixtures_train_v6` | Check 50 examples used by adapter 7 and excluded from adapter 8 |
 
 ### Run All
 
-Send `X-Violett-Adapter-Full: 1` alongside both Phase 1 headers to discover
-`phase_1_adapter_full` and the `train_v3` debug option. The authenticated health
-response includes `adapter_identity`. When idle, the Agent reads local Ollama
+Send `X-Violett-Adapter-Full: 2` alongside both Phase 1 headers to discover
+`phase_1_adapter_full` and the `train_v3` and `train_v6` debug options.
+Run All requires both hosts to support the nine-set report. The Mac can
+still open earlier eight-set reports with a matching 460-call journal.
+The authenticated health response includes `adapter_identity`.
+When idle, the Agent reads local Ollama
 metadata without loading or stopping a model. Run All requires `verified`, a
 current diagnostic and a distinct approved candidate. The Mac submits the
 approved pair on the existing run route with configuration `baseline`, context
@@ -94,14 +98,14 @@ requires an empty `/api/ps`. Other residents cause `residency_not_cleared`.
 Before inference it checks both templates, quantization and context using
 `/api/show`. A missing pin or incompatible identity causes
 `model_identity_mismatch`. Both models must use the same template.
-It runs 230 baseline fixtures, stops the baseline, runs 230 candidate fixtures
+It runs 280 baseline fixtures, stops the baseline, runs 280 candidate fixtures
 and stops the candidate. Every stop boundary requires confirmed empty residency.
 
 The order within each arm is `heldout_ext`, `heldout`, `baseline`, `train`,
-`train_v2`, `train_v3`, `train_v4`, `train_v5`. The combined JSON retains
+`train_v2`, `train_v3`, `train_v4`, `train_v5`, `train_v6`. The combined JSON retains
 standalone reports under `suites` in this order. Only the 30 `heldout_ext`
 pairs determine `primary` and the top-level `passed` flag. The remaining
-seven results and the cross-set family rates and win/loss/tie counts are
+eight results and the cross-set family rates and win/loss/tie counts are
 diagnostic. Each set has a separate paired test. GPU placement checks remain
 active throughout the run. The combined export omits `gpu_before` throughout.
 
@@ -110,9 +114,9 @@ active throughout the run. The combined export omits `gpu_before` throughout.
 Only `phase_1_adapter` accepts `heldout_ext` and the `train` configurations.
 A Lab run scores the selected examples and leaves model weights unchanged.
 The [training pipeline](../training-pipeline.md) documents the training sets
-for each version. Adapter 7 excludes the original smoke checks as well as both
-held-out sets. Its new training examples in `fixtures_train_v6` are outside
-the eight evaluation sets.
+for each version. Adapters 7 and 8 both exclude the smoke checks and both
+held-out sets. Only adapter 7 trained on the 50 examples in `fixtures_train_v6`.
+For adapter 8 this diagnostic measures performance on unseen examples.
 
 Run each set separately with context 8192, seed 313 and one repeat. Omitting
 `candidate_model` or selecting the baseline runs A/A with the original six

@@ -17,6 +17,7 @@ SETS = {
     "train_v3": (adapter.TRAIN_V3_FIXTURES_DIR, 40),
     "train_v4": (adapter.TRAIN_V4_FIXTURES_DIR, 40),
     "train_v5": (adapter.TRAIN_V5_FIXTURES_DIR, 60),
+    "train_v6": (adapter.TRAIN_V6_FIXTURES_DIR, 50),
 }
 FAMILIES = {"memory", "planning", "reasoning", "robustness", "tools"}
 
