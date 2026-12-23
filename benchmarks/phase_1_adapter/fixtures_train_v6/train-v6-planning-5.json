@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-planning-5",
+  "family": "planning",
+  "task": "A machine starts at level 3. Each up command adds 2 levels and each down command subtracts 1. Reach level 8 with as few commands as possible. Order does not matter. Give the counts in the format N up M down, with single spaces and decimal digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "3 up 1 down"
+}

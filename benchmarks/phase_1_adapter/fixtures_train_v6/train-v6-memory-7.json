@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-memory-7",
+  "family": "memory",
+  "task": "On the first round collect a ruby and a pearl. On the second trade the pearl for an opal. On the third give away the ruby and pick up a pearl. List the two gems you now have in alphabetical order using lowercase names joined by a plus sign. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "opal+pearl"
+}

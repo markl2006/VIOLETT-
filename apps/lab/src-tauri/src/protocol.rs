@@ -4,6 +4,8 @@ use crate::{report, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod adapter;
+
 pub const INVALID: &str = "Invalid Windows agent response. Check the Lab versions and saved run.";
 pub const MAX_EVENTS: u32 = 16_000;
 pub const TRACE_BYTES: usize = 16 * 1024 * 1024;
@@ -77,6 +79,8 @@ pub enum Suite {
     PhaseF,
     #[serde(rename = "phase_1_adapter")]
     Phase1Adapter,
+    #[serde(rename = "phase_1_adapter_full")]
+    Phase1AdapterFull,
 }
 
 impl Suite {
@@ -89,6 +93,10 @@ impl Suite {
 
     pub fn landscape(self) -> bool {
         matches!(self, Self::Ifeval | Self::MmluPro)
+    }
+
+    fn adapter(self) -> bool {
+        matches!(self, Self::Phase1Adapter | Self::Phase1AdapterFull)
     }
 }
 
@@ -159,7 +167,8 @@ impl Settings {
             &self.model,
             self.candidate_model.as_deref(),
             self.candidate_digest.as_deref(),
-        ) || (self.candidate_model.is_some() && self.suite != Suite::Phase1Adapter)
+        ) || (self.candidate_model.is_some() && !self.suite.adapter())
+            || (self.suite == Suite::Phase1AdapterFull && self.candidate_model.is_none())
         {
             return false;
         }
@@ -173,11 +182,7 @@ impl Settings {
         approved(&self.model)
             && self.context == 8192
             && (matches!(self.configuration.as_str(), "baseline" | "heldout")
-                || (self.suite == Suite::Phase1Adapter
-                    && matches!(
-                        self.configuration.as_str(),
-                        "heldout_ext" | "train" | "train_v2" | "train_v4" | "train_v5"
-                    )))
+                || (self.suite == Suite::Phase1Adapter && adapter::allowed(&self.configuration)))
             && (1..=5).contains(&self.repeats)
             && self.seed <= i32::MAX as u32
             && (self.suite == Suite::Qualification
@@ -193,7 +198,7 @@ impl Settings {
     fn restricted(&self) -> bool {
         self.suite.landscape()
             || self.suite.research()
-            || self.suite == Suite::Phase1Adapter
+            || self.suite.adapter()
             || self.configuration == "heldout"
     }
 
@@ -208,6 +213,7 @@ impl Settings {
             Suite::AssistantMatched => "assistant_matched",
             Suite::PhaseF => "phase_f",
             Suite::Phase1Adapter => "phase_1_adapter",
+            Suite::Phase1AdapterFull => "phase_1_adapter_full",
         }
     }
 }
@@ -297,6 +303,8 @@ pub struct Health {
     pub candidate_model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub candidate_digest: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adapter_identity: Option<String>,
     contexts: Vec<u32>,
     suites: Vec<Suite>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -317,6 +325,8 @@ impl Health {
         settings.valid()
             && self.model == settings.model
             && self.supports(settings.suite)
+            && (settings.suite != Suite::Phase1AdapterFull
+                || self.adapter_identity.as_deref() == Some("verified"))
             && (settings.candidate_model.is_none()
                 || (self.report_v == Some(1)
                     && self.candidate_model == settings.candidate_model
@@ -340,6 +350,14 @@ impl Health {
                 self.candidate_digest.as_deref(),
             )
             && (self.candidate_model.is_none() || self.supports(Suite::Phase1Adapter))
+            && self
+                .adapter_identity
+                .as_deref()
+                .is_none_or(|status| match status {
+                    "verified" => self.candidate_model.is_some(),
+                    "model_identity_mismatch" | "unapproved_candidate" | "busy" => true,
+                    _ => false,
+                })
             && self.landscape.as_ref().is_none_or(|l| l.v == 1)
             && (self.suites.contains(&Suite::PhaseF) == (self.phase_f == Some(true)))
             && (self.phase_f != Some(true)
@@ -628,7 +646,7 @@ impl Remote {
                 .iter()
                 .any(|e| e.kind == "environment_validated")
             && match self.run.settings.suite {
-                Suite::Phase1Adapter => self.adapter_evidence(),
+                Suite::Phase1Adapter | Suite::Phase1AdapterFull => self.adapter_evidence(),
                 _ => self.events.iter().any(|e| e.kind == "generation_completed"),
             }
     }
@@ -675,18 +693,11 @@ impl Remote {
 
     // Reports pair scores by fixture. Journals record the actual execution order.
     fn adapter_evidence(&self) -> bool {
-        let result = &self.report["result"];
-        let (Some(traces), Some(pairs)) = (
-            self.report["traces"].as_array(),
-            result["per_fixture"].as_array(),
-        ) else {
+        let Some(rows) = adapter::rows(self) else {
             return false;
         };
-        if traces.is_empty() || traces.len() != pairs.len() || result["n_fixtures"] != traces.len()
-        {
-            return false;
-        }
         let batched = match self.report.get("execution_order") {
+            None if self.run.settings.suite == Suite::Phase1AdapterFull => true,
             None => false, // Archived workers alternated arms for each fixture.
             Some(order) if order == "batched" => true,
             _ => return false,
@@ -701,14 +712,14 @@ impl Remote {
             ("baseline", "baseline_score", "baseline_latency_ms"),
             ("candidate", "candidate_score", "candidate_latency_ms"),
         ];
-        let n = traces.len();
+        let n = rows.len();
         for call in 0..2 * n {
             let (fixture, side) = if batched {
                 (call % n, call / n)
             } else {
                 (call / 2, call % 2)
             };
-            let (trace, pair) = (&traces[fixture], &pairs[fixture]);
+            let (trace, pair) = rows[fixture];
             let (arm, score, latency) = arms[side];
             if trace["id"] != pair["id"]
                 || trace["family"] != pair["family"]
@@ -811,7 +822,10 @@ impl Remote {
                 .all(|(i, e)| e.valid(run, i as u32 + 1))
             || self.events.first().is_none_or(|e| e.kind != "run_started")
             || self.events.last().is_none_or(|e| e.kind != "run_completed")
-            || !public(r, s.restricted(), 0, s.suite == Suite::Phase1Adapter)
+            || !match s.suite {
+                Suite::Phase1AdapterFull if !r.is_null() => adapter::public_full(r),
+                _ => public(r, s.restricted(), 0, s.suite == Suite::Phase1Adapter),
+            }
         {
             return Err(INVALID);
         }
@@ -860,7 +874,7 @@ impl Remote {
             if !succeeded || !report::landscape::valid(self) {
                 return Err(INVALID);
             }
-        } else if s.suite == Suite::Phase1Adapter {
+        } else if s.suite.adapter() {
             let candidate = s.candidate_model.as_ref().unwrap_or(&s.model);
             if let Some(digest) = &s.candidate_digest {
                 let checks = &r["checks"]["candidate_model"];
@@ -875,27 +889,11 @@ impl Remote {
             } else if r["checks"].get("candidate_model").is_some() {
                 return Err(INVALID);
             }
-            let fixtures_dir = match s.configuration.as_str() {
-                "baseline" => "benchmarks/phase_1_adapter/fixtures",
-                "heldout" => "benchmarks/phase_1_adapter/fixtures_heldout",
-                "heldout_ext" => "benchmarks/phase_1_adapter/fixtures_heldout_ext",
-                "train" => "benchmarks/phase_1_adapter/fixtures_train",
-                "train_v2" => "benchmarks/phase_1_adapter/fixtures_train_v2",
-                "train_v4" => "benchmarks/phase_1_adapter/fixtures_train_v4",
-                "train_v5" => "benchmarks/phase_1_adapter/fixtures_train_v5",
-                _ => return Err(INVALID),
-            };
             if !succeeded
                 || r["suite"] != s.label()
                 || r["complete"] != true
                 || r["baseline_model"] != s.model
                 || r["candidate_model"] != *candidate
-                || r["config"]["baseline_model"] != s.model
-                || r["config"]["candidate_model"] != *candidate
-                || r["config"]["fixtures_dir"] != fixtures_dir
-                || !r["result"]["passed"].is_boolean()
-                || !r["result"]["delta"].is_number()
-                || !r["result"]["p_value"].is_number()
             {
                 return Err(INVALID);
             }

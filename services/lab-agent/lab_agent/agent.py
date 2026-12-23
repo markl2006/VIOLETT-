@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .contracts import (
+    ADAPTERS,
     CONTEXT,
     EVENT_COUNT,
     EVENT_KINDS,
@@ -346,7 +347,7 @@ class Agent:
             if settings.suite in PILOTS:
                 self.next_research_sample = 0.0
             if (
-                settings.suite in ("qualification", "phase_1_adapter")
+                settings.suite in ("qualification", *ADAPTERS)
                 or settings.suite in LANDSCAPE
                 or settings.suite in PILOTS
             ):
@@ -381,7 +382,7 @@ class Agent:
     def _execute(self, name: str, settings: Settings) -> None:
         landscape = settings.suite in LANDSCAPE
         research = settings.suite in PILOTS
-        adapter = settings.suite == "phase_1_adapter"
+        adapter = settings.suite in ADAPTERS
         restricted = landscape or research or adapter or settings.configuration == "heldout"
         evidence = set()
         adapter_events: list[tuple[str, Row]] = []
@@ -465,7 +466,12 @@ class Agent:
             if reported_error is not None:
                 raise Fault(reported_error)
             stage = "validation"
-            check_artifact(result, restricted, gate_report=adapter)
+            if settings.suite == "phase_1_adapter_full":
+                from .phase_1_adapter import check_full_artifact
+
+                check_full_artifact(result)
+            else:
+                check_artifact(result, restricted, gate_report=adapter)
             payload = encode(result)
             require(len(payload.encode("utf-8")) <= REPORT_LIMIT, "report_limit")
             require(result["platform"] == "win32", "invalid_runtime")

@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-memory-5",
+  "family": "memory",
+  "task": "A vending display starts at 20. Every press of P adds 5 and every press of Q subtracts 2. While locked it ignores both buttons. Press P, lock, press P, press Q, unlock, then press Q twice. Give the final reading in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "21"
+}

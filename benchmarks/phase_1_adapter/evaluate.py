@@ -29,6 +29,7 @@ HELDOUT_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_heldout"
 HELDOUT_EXT_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_heldout_ext"
 TRAIN_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train"
 TRAIN_V2_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train_v2"
+TRAIN_V3_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train_v3"
 TRAIN_V4_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train_v4"
 TRAIN_V5_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train_v5"
 _URL = "http://127.0.0.1:11434"
@@ -44,6 +45,7 @@ def fixture_path(directory: str) -> Path:
         HELDOUT_EXT_FIXTURES_DIR,
         TRAIN_FIXTURES_DIR,
         TRAIN_V2_FIXTURES_DIR,
+        TRAIN_V3_FIXTURES_DIR,
         TRAIN_V4_FIXTURES_DIR,
         TRAIN_V5_FIXTURES_DIR,
     ):
@@ -159,6 +161,21 @@ async def evaluate(
         "baseline_model": config["baseline_model"],
         "candidate_model": config.get("candidate_model", config["baseline_model"]),
     }
+    traces, baseline, candidate = await _batches(
+        models, fixtures, source, verify=verify, arm_context=arm_context, between=unload
+    )
+    return _report(models, directory, fixtures, traces, baseline, candidate)
+
+
+async def _batches(
+    models: dict,
+    fixtures: list[Fixture],
+    source: Path,
+    *,
+    arm_context: ArmContext | None,
+    between: Callable[[], Awaitable[None]] | None,
+    verify: Verify | None = None,
+) -> tuple[list[dict], dict[str, str], dict[str, str]]:
     total = 2 * len(fixtures)
     traces = [{"id": f.id, "family": f.family} for f in fixtures]
     # Stdout is reserved for worker frames. Never let print fall back to it.
@@ -205,9 +222,20 @@ async def evaluate(
         return outputs
 
     baseline_outputs = await batch("baseline")
-    await unload()
+    if between is not None:
+        await between()
     candidate_outputs = await batch("candidate")
+    return traces, baseline_outputs, candidate_outputs
 
+
+def _report(
+    models: dict,
+    directory: str,
+    fixtures: list[Fixture],
+    traces: list[dict],
+    baseline_outputs: dict[str, str],
+    candidate_outputs: dict[str, str],
+) -> dict:
     result = gate(
         fixtures,
         baseline_fn=lambda f: baseline_outputs[f.id],

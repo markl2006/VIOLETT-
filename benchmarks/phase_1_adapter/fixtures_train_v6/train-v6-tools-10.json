@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-tools-10",
+  "family": "tools",
+  "task": "A tool returned {\"bins\":[{\"name\":\"East\",\"used\":18,\"limit\":30},{\"name\":\"West\",\"used\":11,\"limit\":25}]}. Give the unused capacity of each bin in East then West order, with the two numbers separated by a slash and no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "12/14"
+}

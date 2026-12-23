@@ -13,13 +13,16 @@ from test_diagnostics import Fixture
 from test_lab_agent import CONFIG, DIAGNOSTIC, request
 
 from benchmarks.phase_1_adapter import evaluate as adapter
+from benchmarks.phase_1_adapter import full
 from violett.prime.gate import load_fixtures
 
 SERVICE = Path(__file__).resolve().parents[1] / "services/lab-agent"
 with patch.object(sys, "path", [str(SERVICE), *sys.path]):
     import worker
     from lab_agent import Agent
+    from lab_agent.adapter_preflight import identity_status
     from lab_agent.contracts import SUITES, Fault, Settings, check_artifact
+    from lab_agent.phase_1_adapter import check_full_artifact
     from lab_agent.phase_1_adapter import run as run_adapter
     from lab_agent.supervisor import LIMIT_SECONDS
 
@@ -65,6 +68,13 @@ class PairedFixture(Fixture):
                 info["template"] = "changed template"
             if self.fault == "context" and len(self.chats) >= 10:
                 info["model_info"]["qwen35.context_length"] = 16384
+            if tag != self.provider.model:
+                if self.fault == "candidate_template":
+                    info["template"] = "different template"
+                if self.fault == "candidate_window":
+                    info["model_info"]["qwen35.context_length"] = 4096
+                if self.fault == "candidate_quantization":
+                    info["details"]["quantization_level"] = "Q8_0"
             return httpx.Response(200, json=info)
         if path == "/api/tags":
             self.calls.append(path)
@@ -85,13 +95,17 @@ class PairedFixture(Fixture):
             return httpx.Response(200, json={"models": rows})
         if path == "/api/generate":
             body = json.loads(request.content)
-            assert body["model"] == self.resident
+            assert body["model"] in self.tags
             assert body["think"] is False
             assert body["keep_alive"] == 0 and not body.get("prompt")
-            self.operations.append(("unload", self.resident))
+            self.operations.append(("unload", body["model"]))
             if self.fault == "eviction":
                 return httpx.Response(500)
-            if self.fault != "stuck" and not (self.fault == "switch" and self.chats):
+            if (
+                body["model"] == self.resident
+                and self.fault != "stuck"
+                and not (self.fault == "switch" and self.chats)
+            ):
                 self.resident = None
             return httpx.Response(200, json={"done": True, "done_reason": "unload"})
         if path == "/api/chat":
@@ -134,6 +148,8 @@ class RegistryTests(unittest.TestCase):
                 patch("test_diagnostics.DIGEST", CONFIG.digest),
             ):
                 report = worker.dispatch(config, settings, emit)
+            for child in report.get("suites", {}).values():
+                child["platform"] = "win32"
             if tamper:
                 tamper(report)
             return {**report, "platform": "win32"}
@@ -145,13 +161,208 @@ class RegistryTests(unittest.TestCase):
         agent.worker.join(5)
         return agent
 
-    def _measure(self, agent, **changes):
-        launch = request("2" * 32, suite=SUITE, **changes)
+    def _measure(self, agent, suite=SUITE, **changes):
+        launch = request("2" * 32, suite=suite, **changes)
         launch["expected"] = {"commit": CONFIG.commit, "digest": CONFIG.digest}
         agent.start(launch)
-        agent.worker.join(5)
+        agent.worker.join(15 if suite == full.SUITE else 5)
         self.assertFalse(agent.worker.is_alive())
         return agent.result(launch["id"])
+
+    def test_full_settings_require_the_approved_pair(self):
+        self.assertIn(full.SUITE, SUITES)
+        self.assertIn(full.SUITE, LIMIT_SECONDS)
+        approved = replace(CONFIG, candidate_model=CANDIDATE, candidate_digest=CANDIDATE_DIGEST)
+        options = request(suite=full.SUITE)["settings"]
+        with self.assertRaisesRegex(Fault, "unapproved_candidate"):
+            Settings.parse(options, CONFIG)
+        settings = Settings.parse(options, approved)
+        self.assertEqual(settings.candidate_model, CANDIDATE)
+        self.assertEqual(settings.candidate_digest, CANDIDATE_DIGEST)
+        for override in (
+            {"candidate_model": CONFIG.model},
+            {"candidate_model": "unapproved:latest"},
+            {"candidate_model": CANDIDATE, "candidate_digest": "0" * 64},
+            {"configuration": "heldout"},
+            {"repeats": 2},
+            {"seed": 0},
+        ):
+            with self.subTest(override=override), self.assertRaises(Fault):
+                Settings.parse(options | override, approved)
+
+    def test_full_two_batches_eight_standalone_reports_and_one_decision(self):
+        fixture = PairedFixture(CONFIG.model, CONFIG.digest)
+        groups = full.load_sets()
+        tasks = [f for group in groups.values() for f in group]
+        # Seven diagnostic wins must not override a tie on the primary set.
+        fixture.answers = {f.task: f.expected for f in tasks}
+        fixture.baseline_answers = {
+            f.task: f.expected if f in groups["heldout_ext"] else "incorrect" for f in tasks
+        }
+        agent = self._paired_agent(fixture)
+        result = self._measure(agent, suite=full.SUITE, candidate_model=CANDIDATE)
+        self.assertEqual(result["run"]["status"], "succeeded", result["run"])
+        report = result["report"]
+        self.assertEqual(report["suite"], "phase_1_adapter_full")
+        self.assertIs(report["complete"], True)
+        self.assertEqual(
+            report["primary"],
+            {"suite": "heldout_ext", "n": 30, "delta": 0.0, "passed": False, "p_value": 1.0},
+        )
+        self.assertIs(report["passed"], report["primary"]["passed"])
+        self.assertNotIn("p_value", report)
+        self.assertEqual(
+            list(report["suites"]),
+            [
+                "heldout_ext",
+                "heldout",
+                "baseline",
+                "train",
+                "train_v2",
+                "train_v3",
+                "train_v4",
+                "train_v5",
+            ],
+        )
+        self.assertNotIn("gpu_before", json.dumps(report))
+        self.assertEqual(report["checks"]["before"], {"residency": "cold"})
+        self.assertEqual(report["checks"]["candidate_model"]["digest"], CANDIDATE_DIGEST)
+        self.assertEqual(report["checks"]["model"]["digest"], CONFIG.digest)
+        for name, child in report["suites"].items():
+            self.assertEqual(
+                child.keys(),
+                {
+                    "suite",
+                    "scope",
+                    "platform",
+                    "utc",
+                    "checks",
+                    "complete",
+                    "execution_order",
+                    "config",
+                    "baseline_model",
+                    "candidate_model",
+                    "result",
+                    "traces",
+                },
+            )
+            self.assertEqual(child["checks"], report["checks"])
+            self.assertEqual(child["suite"], SUITE)
+            self.assertEqual(child["config"]["fixtures_dir"], full.SETS[name][0])
+            self.assertEqual(child["result"]["passed"], name != "heldout_ext")
+            self.assertEqual(child["result"]["n_fixtures"], len(groups[name]))
+            for rows in (child["traces"], child["result"]["per_fixture"]):
+                self.assertEqual([row["id"] for row in rows], [f.id for f in groups[name]])
+            check_artifact(child, True, gate_report=True)
+        self.assertEqual(
+            report["family_summary"],
+            {
+                family: {
+                    "baseline_rate": 6 / 46,
+                    "candidate_rate": 1,
+                    "wins": 40,
+                    "losses": 0,
+                    "ties": 6,
+                }
+                for family in full.FAMILIES
+            },
+        )
+        candidate = CANDIDATE + ":latest"
+        self.assertEqual(
+            fixture.operations,
+            [("unload", CONFIG.model), ("unload", candidate)]
+            + [("chat", CONFIG.model)] * 230
+            + [("unload", CONFIG.model)]
+            + [("chat", candidate)] * 230
+            + [("unload", candidate)],
+        )
+        self.assertEqual(
+            [body["messages"][0]["content"] for body in fixture.chats], [f.task for f in tasks] * 2
+        )
+        for body in fixture.chats:
+            self.assertIs(body["think"], False)
+            self.assertEqual(
+                body["options"],
+                {
+                    "num_ctx": 8192,
+                    "num_predict": 2048,
+                    "temperature": 0,
+                    "seed": 42,
+                    "top_p": 1,
+                    "top_k": 1,
+                },
+            )
+        self.assertIsNone(fixture.resident)
+        report["suites"]["baseline"]["result"]["response"] = "private"
+        with self.assertRaisesRegex(Fault, "restricted_artifact"):
+            check_full_artifact(report)
+        del report["suites"]["baseline"]["result"]["response"]
+        report["family_summary"]["reasoning"]["wins"] = "private"
+        with self.assertRaisesRegex(Fault, "restricted_artifact"):
+            check_full_artifact(report)
+
+    def test_full_primary_passes_without_diagnostic_gains(self):
+        fixture = PairedFixture(CONFIG.model, CONFIG.digest)
+        groups = full.load_sets()
+        fixture.answers = {
+            f.task: f.expected if name == "heldout_ext" else "incorrect"
+            for name, group in groups.items()
+            for f in group
+        }
+        fixture.baseline_answers = dict.fromkeys(fixture.answers, "incorrect")
+        result = self._measure(self._paired_agent(fixture), suite=full.SUITE)
+        self.assertEqual(result["run"]["status"], "succeeded", result["run"])
+        report = result["report"]
+        self.assertIs(report["passed"], True)
+        self.assertIs(report["primary"]["passed"], True)
+        self.assertEqual(report["primary"]["delta"], 1.0)
+        self.assertLess(report["primary"]["p_value"], 0.05)
+        self.assertFalse(report["suites"]["train_v5"]["result"]["passed"])
+
+    def test_full_identity_probe_is_read_only_and_rechecked_before_first_task(self):
+        client = httpx.AsyncClient
+        for fault in (
+            "digest",
+            "tag",
+            "candidate_template",
+            "candidate_quantization",
+            "candidate_window",
+        ):
+            with self.subTest(fault=fault):
+                fixture = PairedFixture(CONFIG.model, CONFIG.digest)
+                agent = self._paired_agent(fixture)
+                with patch(
+                    "httpx.AsyncClient",
+                    lambda fixture=fixture, **kwargs: client(
+                        **kwargs, transport=fixture.provider.transport
+                    ),
+                ):
+                    self.assertEqual(identity_status(agent.config), "verified")
+                    fixture.fault = fault
+                    if fault == "digest":
+                        fixture.tags[CANDIDATE + ":latest"] = "0" * 64
+                    if fault == "tag":
+                        fixture.tags["other:latest"] = fixture.tags.pop(CANDIDATE + ":latest")
+                    self.assertEqual(identity_status(agent.config), "model_identity_mismatch")
+                    self.assertEqual(fixture.operations, [])
+                result = self._measure(agent, suite=full.SUITE)
+                self.assertEqual(result["run"]["error"], "model_identity_mismatch")
+                self.assertIsNone(result["report"])
+                self.assertEqual(fixture.chats, [])
+
+    def test_full_refuses_uncleared_residency_at_start_or_between_arms(self):
+        for fault, expected_chats in (("stuck", 0), ("other", 0), ("switch", 230)):
+            with self.subTest(fault=fault), patch("lab_agent.adapter_preflight.asyncio.sleep"):
+                fixture = PairedFixture(CONFIG.model, CONFIG.digest)
+                fixture.fault = fault
+                if fault == "other":
+                    fixture.tags["other:latest"] = "0" * 64
+                    fixture.resident = "other:latest"
+                result = self._measure(self._paired_agent(fixture), suite=full.SUITE)
+                self.assertEqual(result["run"]["error"], "residency_not_cleared")
+                self.assertIsNone(result["report"])
+                self.assertEqual(len(fixture.chats), expected_chats)
+                self.assertNotIn(("unload", "other:latest"), fixture.operations)
 
     def test_approved_candidate_is_opt_in_and_aa_uses_two_cold_batches(self):
         for choice in ({}, {"candidate_model": CONFIG.model, "candidate_digest": CONFIG.digest}):
@@ -454,7 +665,14 @@ class RegistryTests(unittest.TestCase):
                 Settings.parse(options | override, CONFIG)
 
     def test_adapter_only_sets_keep_fixed_settings(self):
-        for configuration in ("heldout_ext", "train", "train_v2", "train_v4", "train_v5"):
+        for configuration in (
+            "heldout_ext",
+            "train",
+            "train_v2",
+            "train_v3",
+            "train_v4",
+            "train_v5",
+        ):
             options = request(suite=SUITE, configuration=configuration)["settings"]
             for override in (
                 {"seed": 72},
@@ -499,6 +717,7 @@ class RegistryTests(unittest.TestCase):
             ("heldout_ext", "benchmarks/phase_1_adapter/fixtures_heldout_ext", 30),
             ("train", "benchmarks/phase_1_adapter/fixtures_train", 10),
             ("train_v2", "benchmarks/phase_1_adapter/fixtures_train_v2", 30),
+            ("train_v3", "benchmarks/phase_1_adapter/fixtures_train_v3", 40),
             ("train_v4", "benchmarks/phase_1_adapter/fixtures_train_v4", 40),
             ("train_v5", "benchmarks/phase_1_adapter/fixtures_train_v5", 60),
         ):

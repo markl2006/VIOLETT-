@@ -1,0 +1,168 @@
+import { Download } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { adapterFixtureSets, type FixtureSet, type Observation, type Remote } from './agent'
+import { library } from './library'
+import { date, fmt } from './shared'
+import { number, object, text } from './Trace'
+
+const sets: FixtureSet[] = ['heldout_ext', 'heldout', 'baseline', 'train', 'train_v2', 'train_v3', 'train_v4', 'train_v5']
+export const phase1Count = sets.reduce((total, name) => total + adapterFixtureSets[name].count, 0)
+
+export function Phase1Progress({ events }: { events: Observation[] }) {
+  const counts = { baseline: 0, candidate: 0 }
+  for (const { kind, data } of events) {
+    if (kind === 'task_completed' && (data.arm === 'baseline' || data.arm === 'candidate')) counts[data.arm]++
+  }
+  return (
+    <div className="adapter-progress" role="status">
+      {(['baseline', 'candidate'] as const).map((arm) => (
+        <label key={arm}>
+          {arm === 'baseline' ? 'Baseline' : 'Candidate'} {counts[arm]}/{phase1Count}
+          <progress value={counts[arm]} max={phase1Count} />
+        </label>
+      ))}
+    </div>
+  )
+}
+
+function rate(value: unknown) {
+  const n = number(value)
+  return n == null ? '—' : (n * 100).toFixed(1) + '%'
+}
+function gateStats(result: Record<string, unknown>) {
+  const delta = number(result.delta)
+  const signed = delta == null ? '—' : (delta > 0 ? '+' : '') + delta.toFixed(3)
+  return `Δ ${signed} · p = ${number(result.p_value)?.toFixed(4) ?? '—'}`
+}
+
+function SuiteTable({ name, suite }: { name: FixtureSet; suite: Record<string, unknown> }) {
+  const { label } = adapterFixtureSets[name]
+  const primary = name === 'heldout_ext'
+  const result = object(suite.result)
+  const traces = Array.isArray(suite.traces) ? suite.traces.map(object) : []
+  return (
+    <details>
+      <summary>
+        <span className={'chip ' + (primary ? 'review' : 'muted')}>{primary ? 'PRIMARY' : 'DIAGNOSTIC'}</span>
+        <strong>{label} · {traces.length}</strong>
+        <span>{rate(result.score_baseline)} → {rate(result.score_candidate)}</span>
+        <small>{gateStats(result)}</small>
+      </summary>
+      <div className="adapter-table">
+        <table aria-label={label}>
+          <thead>
+            <tr><th>Fixture</th><th>Family</th><th>Baseline</th><th>Candidate</th><th>Baseline ms</th><th>Candidate ms</th></tr>
+          </thead>
+          <tbody>
+            {traces.map((row) => (
+              <tr key={text(row.id)}>
+                <th scope="row">{text(row.id)}</th>
+                <td>{text(row.family)}</td>
+                <td>{number(row.baseline_score)}</td>
+                <td>{number(row.candidate_score)}</td>
+                <td>{fmt(number(row.baseline_latency_ms))}</td>
+                <td>{fmt(number(row.candidate_latency_ms))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  )
+}
+
+export function Phase1Results({ remote, exportReport }: { remote: Remote; exportReport: () => void }) {
+  const { report, run } = remote
+  const primary = object(report?.primary)
+  const suites = object(report?.suites)
+  const families = object(report?.family_summary)
+  const main = object(object(suites.heldout_ext).result)
+  // Tauri validates each nested report and its evidence on load. Bind this display to the same receipt.
+  if (run.status !== 'succeeded' || run.settings.suite !== 'phase_1_adapter_full' ||
+      report?.suite !== run.settings.suite || report.complete !== true ||
+      report.baseline_model !== run.settings.model || report.candidate_model !== run.settings.candidate_model ||
+      primary.suite !== 'heldout_ext' || typeof primary.passed !== 'boolean' ||
+      primary.passed !== report.passed || primary.passed !== main.passed ||
+      sets.some((key) => !Array.isArray(object(suites[key]).traces))) {
+    return <div className="notice" role="alert">This report does not match the completed Phase 1 run. Scores withheld.</div>
+  }
+  return (
+    <section className="adapter-results" aria-label="Phase 1 results">
+      <div className="panel result-info">
+        <div className="bar">
+          <h2>
+            <span className="chip review">PRIMARY GATE</span>
+            Extended held-out · {number(primary.n)}
+            <span className={primary.passed ? 'good' : 'warn'}>{primary.passed ? 'Passed' : 'Did not pass'}</span>
+          </h2>
+          <button type="button" className="secondary" onClick={exportReport}>
+            <Download size={15} /> Export
+          </button>
+        </div>
+        <div className="env-grid">
+          <span>Baseline · {run.settings.model}<b>{rate(main.score_baseline)}</b></span>
+          <span>Candidate · {run.settings.candidate_model}<b>{rate(main.score_candidate)}</b></span>
+          <span>{date(run.utc)}<b>{gateStats(primary)}</b></span>
+        </div>
+      </div>
+      <div className="panel result-info">
+        <h2>Fixture sets</h2>
+        {sets.map((name) => <SuiteTable key={name} name={name} suite={object(suites[name])} />)}
+      </div>
+      <div className="panel result-info">
+        <h2>Family summary · All sets</h2>
+        <div className="adapter-table">
+          <table aria-label="Family summary">
+            <thead><tr><th>Family</th><th>Baseline</th><th>Candidate</th><th>Wins</th><th>Losses</th><th>Ties</th></tr></thead>
+            <tbody>
+              {Object.entries(families).map(([family, value]) => {
+                const row = object(value)
+                return (
+                  <tr key={family}>
+                    <th scope="row">{family}</th>
+                    <td>{rate(row.baseline_rate)}</td>
+                    <td>{rate(row.candidate_rate)}</td>
+                    <td>{number(row.wins)}</td>
+                    <td>{number(row.losses)}</td>
+                    <td>{number(row.ties)}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// Reopen the verified archive even if the job completed while Tests was closed.
+export function InlinePhase1({ id, runId }: { id: string; runId: string }) {
+  const [remote, setRemote] = useState<Remote>()
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let active = true
+    library.load(id).then((saved) => {
+      if (!active) return
+      if (saved.id === id && saved.remote?.run.id === runId) setRemote(saved.remote)
+      else setError('The saved report does not match this run.')
+    }).catch(() => {
+      if (active) setError('Could not reopen the saved Phase 1 report.')
+    })
+    return () => { active = false }
+  }, [id, runId])
+  const save = async () => {
+    setError('')
+    try {
+      await library.export(id)
+    } catch {
+      setError('Could not export the Phase 1 report.')
+    }
+  }
+  return (
+    <>
+      {error && <div className="notice" role="alert">{error}</div>}
+      {remote ? <Phase1Results remote={remote} exportReport={save} /> : !error && <p role="status">Opening Phase 1 results…</p>}
+    </>
+  )
+}

@@ -303,6 +303,7 @@ impl Link {
                 .header("X-Violett-Phase-F", "1")
                 .header("X-Violett-Phase-1-Adapter", "1")
                 .header("X-Violett-Adapter-Candidate", "1")
+                .header("X-Violett-Adapter-Full", "1")
                 .header("X-Violett-Report", "1"),
             None => self.client.get(url),
             Some(v) => self.client.post(url).json(&v),
@@ -425,6 +426,13 @@ impl Link {
         }
         if settings.suite.research() && (expected.is_none() || health.report_v != Some(1)) {
             return Err("The pilot requires a pinned Windows revision and approved model.");
+        }
+        if settings.suite == crate::protocol::Suite::Phase1AdapterFull
+            && health.adapter_identity.as_deref() != Some("verified")
+        {
+            return Err(
+                "Windows could not verify both approved models. Refresh the identity check.",
+            );
         }
         if !health.allows(&settings) {
             return Err("Check approved settings, agent support and the matching diagnostic.");

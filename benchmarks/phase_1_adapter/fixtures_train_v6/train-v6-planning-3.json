@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-planning-3",
+  "family": "planning",
+  "task": "A crew must cover all four duties of staging, sweeping, rigging and seating. Volunteer 1 covers staging and sweeping, 2 covers staging and rigging, 3 covers rigging and seating, 4 covers sweeping and rigging. Choose exactly two volunteers. Give their IDs in ascending order as a JSON array of numbers without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "[1,3]"
+}

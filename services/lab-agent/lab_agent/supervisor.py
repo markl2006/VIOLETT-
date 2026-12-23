@@ -10,6 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .contracts import (
+    ADAPTERS,
     EVENT_LIMIT,
     LANDSCAPE,
     REPORT_LIMIT,
@@ -32,6 +33,7 @@ LIMIT_SECONDS = {
     "compatibility": 1800,
     "qualification": 14400,
     "phase_f": 56 * 3600,  # 1600 × 120 s plus preflight, resource checks and analysis
+    "phase_1_adapter_full": 16 * 3600,  # 460 × 120 s plus identity and placement checks.
     "phase_1_adapter": 3600,  # One hour for both batches, including device checks.
     **dict.fromkeys(RESEARCH, 48 * 3600),  # 902 × 180 s plus inventory and summary
     **dict.fromkeys(LANDSCAPE, 5400),  # 24 × 180 s maximum plus warmup and resource checks
@@ -173,7 +175,7 @@ def execute(config: Config, settings: Settings, emit: Callable, stop: threading.
                     else:
                         emit(frame["kind"], frame["data"])
             code = child.wait()
-            if settings.suite == "phase_1_adapter" and not stop.is_set():
+            if settings.suite in ADAPTERS and not stop.is_set():
                 if expired.is_set():
                     failure = worker_error(Fault("time_limit"), "process")
                 elif failure is None and (code != 0 or report is None):

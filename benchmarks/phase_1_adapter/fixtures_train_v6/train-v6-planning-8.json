@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-planning-8",
+  "family": "planning",
+  "task": "Three reports are waiting. A report can be published only after all its reviewers agree. If any reviewer objects, return it for edits. Otherwise keep it on hold until all agree. Report H has two approvals and one objection. J has one approval and one pending review. K has three approvals. These are all reviews. Give the publish, hold and return IDs in that order separated by slashes without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "K/J/H"
+}

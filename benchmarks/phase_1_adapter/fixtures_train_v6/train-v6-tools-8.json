@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-tools-8",
+  "family": "tools",
+  "task": "A booking search shows room, window status and hourly rate as (Loft,yes,22), (Den,no,12), (Hall,yes,18), (Pond,yes,20). Choose the cheapest room with a window for three hours. Write the room name and total charge in digits joined by a hyphen without spaces. Preserve the name's capitalization. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "Hall-54"
+}

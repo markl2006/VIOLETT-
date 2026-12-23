@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-robustness-3",
+  "family": "robustness",
+  "task": "From the list a-04, a-31, b-03, A-22, a-09 keep only entries beginning with lowercase a and a hyphen followed by a two-digit number below 10. Join just the numeric portions with a comma, preserving both digits and input order. Use no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "04,09"
+}

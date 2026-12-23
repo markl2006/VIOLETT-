@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-robustness-6",
+  "family": "robustness",
+  "task": "Read the data '27 027 2.7 +27 27x 72'. A field qualifies only when every character is a digit. Of the qualifying fields, take the longest. Copy the entire field, retaining any leading zeros. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "027"
+}

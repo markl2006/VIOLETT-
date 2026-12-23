@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-planning-4",
+  "family": "planning",
+  "task": "A workshop has a file and a brush. No other tools can be obtained. Task D needs the file. E needs the part produced by D. F needs a drill. G needs the brush and the part produced by E. Complete every possible task. Identify the one to reject using lowercase skip, a space and the uppercase task letter. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "skip F"
+}

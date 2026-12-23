@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-tools-9",
+  "family": "tools",
+  "task": "A countdown tool takes a duration in seconds. Start a timer for 2 minutes 35 seconds. Write the exact tool call timer(seconds) with a decimal integer and no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "timer(155)"
+}

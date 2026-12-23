@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-reasoning-7",
+  "family": "reasoning",
+  "task": "There are 18 heads and 50 legs in a pen of two-legged ducks and four-legged sheep. Every animal has one head. Give the duck count followed by the sheep count, separated by one colon without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "11:7"
+}

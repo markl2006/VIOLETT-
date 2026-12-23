@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-reasoning-8",
+  "family": "reasoning",
+  "task": "A strip of paper is folded in half three times. One hole is punched through all layers away from every crease. The paper is opened fully. How many holes would there be in seven identical strips treated the same way in total? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "56"
+}

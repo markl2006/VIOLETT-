@@ -8,7 +8,7 @@ import { ReportSummary } from './ReportSummary'
 import { isLiveQualification, LatestEvaluation } from './LatestEvaluation'
 
 export function suiteName(item: Entry) {
-  if (item.suite === 'phase_f' || pilot(item.suite)) return suites[item.suite]
+  if (item.suite === 'phase_f' || pilot(item.suite) || item.suite === 'phase_1_adapter_full') return suites[item.suite]
   if (standardized(item.suite)) return suites[item.suite] + ' smoke'
   return item.suite === 'heldout'
     ? 'Held-out'

@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-memory-1",
+  "family": "memory",
+  "task": "A parcel carries a blue sticker. Add a gold sticker, remove the blue one, add a pink one and remove the gold one. Give the remaining sticker color in lowercase. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "pink"
+}

@@ -36,6 +36,19 @@
 .configure .bar:last-child { margin-top:18px; gap:26px; border-top:1px solid var(--edge); padding-top:16px; }
 .configure .bar p { font-size:12px; }
 .configure button,.remote-result .secondary { flex:none; }
+.adapter-debug { margin-top:14px; font-size:12px; }
+.adapter-progress { display:flex; flex-wrap:wrap; gap:12px; margin-top:10px; }
+.adapter-progress label { display:grid; gap:4px; font-size:12px; }
+.adapter-progress progress { width:145px; height:6px; accent-color:var(--violet); }
+.adapter-results h2,.adapter-results .env-grid { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.adapter-results .env-grid { overflow-wrap:anywhere; margin-bottom:0; }
+.adapter-results .chip { font-size:10.5px; letter-spacing:.04em; }
+.adapter-results details { border-top:1px solid var(--edge); }
+.adapter-results h2 + details,.adapter-results h2 + .adapter-table { margin-top:12px; }
+.adapter-results summary { padding:12px 0; color:var(--body); }
+.adapter-results summary strong { display:inline-block; margin:0 16px 0 10px; }
+.adapter-results summary small { display:inline-block; margin-left:12px; }
+.adapter-table { overflow-x:auto; }
 .remote-result h1 { overflow-wrap:anywhere; }
 .run-bar, .tests-page .run-bar { display:flex; justify-content:space-between; align-items:center; padding:13px 19px; gap:12px; }
 .run-bar small { display:block; margin-top:4px; overflow-wrap:anywhere; }

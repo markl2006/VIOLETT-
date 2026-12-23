@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-reasoning-3",
+  "family": "reasoning",
+  "task": "The pottery group includes Gia, Rue, Jo and Cal. The cycling group includes Bo, Gia and Cal. The gardening group includes Rue and Bo. Give the first initials of people in exactly one group, alphabetically, in uppercase without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "J"
+}

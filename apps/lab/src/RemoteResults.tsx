@@ -5,6 +5,7 @@ import { researchReport } from './research'
 import { pilot, standardized, suites, type Remote } from './agent'
 import { date, duration, Facts, fmt, Modal, RecordView } from './shared'
 import { number, object, taskKey, taskName, text } from './Trace'
+import { Phase1Results } from './Phase1'
 
 const PhaseFResults = lazy(async () => ({ default: (await import('./phaseF/Results')).PhaseFResults }))
 const ResearchResults = lazy(async () => ({ default: (await import('./ResearchResults')).ResearchResults }))
@@ -69,6 +70,7 @@ export function RemoteResults({
   const { run, events, report } = remote
   const suite = run.settings.suite
   const adapter = suite === 'phase_1_adapter'
+  const full = suite === 'phase_1_adapter_full'
   const phaseF = phaseFReport(remote)
   const study = researchReport(remote)
   const checks = object(report?.checks)
@@ -85,10 +87,10 @@ export function RemoteResults({
             {(standardized(suite) || pilot(suite) || suite === 'phase_f') && run.status === 'succeeded' ? 'Completed' : run.status}
           </span>
         </div>
-        <button className="secondary" onClick={exportReport}>
+        {!full && <button className="secondary" onClick={exportReport}>
           <Download size={15} />
           Export report
-        </button>
+        </button>}
       </div>
       <div className="subtitle">
         <span>
@@ -109,6 +111,12 @@ export function RemoteResults({
         </button>
       </div>
       {run.error && <div className="notice">Run stopped · {run.error.replaceAll('_', ' ')}</div>}
+      {full && (
+        <>
+          {report && <Phase1Results remote={remote} exportReport={exportReport} />}
+          <button className="link" onClick={() => inspect('run')}>Inspect {events.length} events</button>
+        </>
+      )}
       {suite === 'phase_f' && (
         <>
           <div className="bar">
@@ -198,7 +206,7 @@ export function RemoteResults({
           </small>
         </section>
       )}
-      {!pilot(suite) && suite !== 'phase_f' && <section className="panel comparison">
+      {!full && !pilot(suite) && suite !== 'phase_f' && <section className="panel comparison">
         <div className="bar">
           <h2>{tasks.length ? 'Task results' : 'Execution timeline'}</h2>
           <button className="link" onClick={() => inspect('run')}>

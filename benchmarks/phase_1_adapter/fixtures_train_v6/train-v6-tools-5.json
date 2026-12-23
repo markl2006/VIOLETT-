@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-tools-5",
+  "family": "tools",
+  "task": "A calendar tool labels weekdays Mon, Tue, Wed, Thu and Fri. It accepts remind(day,HH:MM) with no spaces. A delivery is scheduled for Thursday at 14:10. Set the reminder 25 minutes before delivery. Give only the tool call. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "remind(Thu,13:45)"
+}

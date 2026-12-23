@@ -74,7 +74,10 @@ export function App() {
     ready,
     async (localId) => {
       try {
-        setEntries(await library.list())
+        const saved = await library.list()
+        setEntries(saved)
+        // Run All opens its own archive inline, including when returning to Tests later.
+        if (page === 'Tests' && saved.some((e) => e.id === localId && e.suite === 'phase_1_adapter_full')) return
         if (!busy && (page === 'Tests' || page === 'Live inspector')) {
           setSelection(await library.load(localId))
           setTask(0)

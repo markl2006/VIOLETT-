@@ -17,9 +17,11 @@ Suite = Literal[
     "assistant_matched",
     "phase_f",
     "phase_1_adapter",
+    "phase_1_adapter_full",
 ]
 Status = Literal["running", "cancelling", "succeeded", "failed", "cancelled", "interrupted"]
-SUITES = ("compatibility", "diagnostic", "qualification", "phase_1_adapter")
+ADAPTERS = ("phase_1_adapter", "phase_1_adapter_full")
+SUITES = ("compatibility", "diagnostic", "qualification", *ADAPTERS)
 LANDSCAPE = ("ifeval", "mmlu_pro")
 RESEARCH = {"assistant_pilot": "practical", "assistant_matched": "equal_budget"}
 PILOTS = (*RESEARCH, "phase_f")
@@ -90,6 +92,7 @@ _WORKER_CODES = _vocabulary(
     invalid_adapter_report invalid_trace invalid_runtime invalid_worker_frame time_limit
     invalid_artifact invalid_event invalid_json restricted_artifact storage_limit report_limit
     trace_limit windows_required git_required checkout_changed checkout_unavailable
+    model_identity_mismatch residency_not_cleared
     unload_failed unload_timeout environment_changed gpu_changed gpu_unavailable
     expected_one_rtx_5080 invalid_or_unavailable_vram invalid_gpu_utilization invalid_inventory
     invalid_placement missing_or_ambiguous_tag digest_mismatch resident_digest_mismatch
@@ -100,6 +103,8 @@ _WORKER_CODES = _vocabulary(
     output_limit step_limit missing_usage unexpected_thinking"""
 )
 _WORKER_HINTS = {
+    "residency_not_cleared": "Ollama did not confirm an empty inventory after stop.",
+    "model_identity_mismatch": "Ollama could not verify both approved model identities.",
     "unexpected_thinking": "Ollama returned thinking output despite the explicit off request.",
     "digest_mismatch": "The installed model does not match the approved digest.",
     "resident_digest_mismatch": "The loaded model does not match the approved digest.",
@@ -296,8 +301,17 @@ class Settings:
         require(type(settings.context) is int and settings.context == CONTEXT)
         require(type(settings.repeats) is int and 1 <= settings.repeats <= 5)
         require(type(settings.seed) is int and 0 <= settings.seed <= 2**31 - 1)
+        if settings.suite == "phase_1_adapter_full":
+            require(config.candidate_model is not None, "unapproved_candidate")
+            if not obj.keys() & optional:
+                settings = replace(
+                    settings,
+                    candidate_model=config.candidate_model,
+                    candidate_digest=config.candidate_digest,
+                )
+            require(settings.candidate_model == config.candidate_model, "unapproved_candidate")
         if obj.keys() & optional:
-            require(settings.suite == "phase_1_adapter" and type(settings.candidate_model) is str)
+            require(settings.suite in ADAPTERS and type(settings.candidate_model) is str)
             require("candidate_digest" not in obj or type(settings.candidate_digest) is str)
             model, digest = config.resolve_candidate(
                 settings.candidate_model, settings.candidate_digest
@@ -320,7 +334,7 @@ class Settings:
             or (
                 settings.suite == "phase_1_adapter"
                 and settings.configuration
-                in ("heldout_ext", "train", "train_v2", "train_v4", "train_v5")
+                in ("heldout_ext", "train", "train_v2", "train_v3", "train_v4", "train_v5")
             )
         )
         if settings.suite in RESEARCH:

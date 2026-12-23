@@ -58,7 +58,7 @@ production controller and the six-stage report remain unchanged.
 
 **Phase 1 adapter** compares approved Ollama models on matched fixtures.
 Use the [RTX 5080 training pipeline](docs/training-pipeline.md) to reproduce
-adapters 3 through 6 and the [fixture guide](docs/lab/protocol.md#phase-1-adapter)
+adapters 3 through 7 and the [fixture guide](docs/lab/protocol.md#phase-1-adapter)
 to select a training check or a held-out evaluation in Lab.
 
 Open **Compare** to inspect two archived qualifications or the injected examples.

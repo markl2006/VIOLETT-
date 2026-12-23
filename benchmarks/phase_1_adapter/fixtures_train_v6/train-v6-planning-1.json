@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-planning-1",
+  "family": "planning",
+  "task": "Choose the smallest cart that can carry seven bowls in one trip. Capacities are Sprig 6, Cedar 10 and Birch 8. Give just the cart name with its original capitalization. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "Birch"
+}

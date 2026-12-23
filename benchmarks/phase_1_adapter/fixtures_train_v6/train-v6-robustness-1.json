@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-robustness-1",
+  "family": "robustness",
+  "task": "The string is 'B_7-1_C-5'. Remove underscores only. Keep the hyphens and all other characters in their original order. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "B7-1C-5"
+}

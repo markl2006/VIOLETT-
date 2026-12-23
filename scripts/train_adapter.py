@@ -9,8 +9,15 @@ def main(argv=None):
     import train_lora_v4
     import train_lora_v5
     import train_lora_v6
+    from benchmarks.phase_1_adapter import train_lora_v7
 
-    recipes = {3: train_lora_v3, 4: train_lora_v4, 5: train_lora_v5, 6: train_lora_v6}
+    recipes = {
+        3: train_lora_v3,
+        4: train_lora_v4,
+        5: train_lora_v5,
+        6: train_lora_v6,
+        7: train_lora_v7,
+    }
     parser = train_lora_v3.argument_parser(__doc__)
     parser.add_argument(
         "--version",

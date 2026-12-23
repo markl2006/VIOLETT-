@@ -156,6 +156,10 @@ def dispatch(config, settings, emit) -> dict:
                 report = asyncio.run(
                     diagnose(provider, config.digest, live=True, tool_diagnostics=True)
                 )
+            elif settings.suite == "phase_1_adapter_full":
+                from lab_agent.phase_1_adapter import run_full
+
+                report = asyncio.run(run_full(provider, config, settings))
             elif settings.suite == "phase_1_adapter":
                 from lab_agent.phase_1_adapter import FIXTURE_DIRS, run
 

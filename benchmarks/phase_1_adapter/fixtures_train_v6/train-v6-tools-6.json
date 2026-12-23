@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-tools-6",
+  "family": "tools",
+  "task": "A mapping tool returns distances in kilometers between successive stops as [3,8,4,9,6]. The fare is 9 credits plus 2 credits per kilometer over the first 5 kilometers of the whole trip. What total fare does it report? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "59"
+}

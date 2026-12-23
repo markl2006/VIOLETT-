@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-robustness-10",
+  "family": "robustness",
+  "task": "An inventory note reads 'IN:W OUT:N IN:S HOLD:P OUT:K IN:J'. Keep only the letters belonging to OUT entries. Do not reverse or sort them. Give just the two uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "NK"
+}

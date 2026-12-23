@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-reasoning-4",
+  "family": "reasoning",
+  "task": "A sign says exactly one of the two windows is closed. The north window is not open. Both windows are either open or closed. What is the state of the south window? Use lowercase open or closed. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "open"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-planning-10",
+  "family": "planning",
+  "task": "An orchard requires a watering day followed by two full days without watering before the next watering day. Water as often as possible from Monday through Sunday inclusive, starting Monday. Give the three-letter day abbreviations in order separated by plus signs, capitalizing only their first letters. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "Mon+Thu+Sun"
+}
