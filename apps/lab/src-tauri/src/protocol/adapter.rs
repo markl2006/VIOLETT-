@@ -2,7 +2,7 @@
 use super::{hex_id, public, Remote, Suite, Value};
 
 // Journal order is the worker's fixture order, never JSON object iteration order.
-const SETS: [(&str, usize); 8] = [
+const SETS: [(&str, usize); 9] = [
     ("heldout_ext", 30),
     ("heldout", 10),
     ("baseline", 10),
@@ -11,6 +11,7 @@ const SETS: [(&str, usize); 8] = [
     ("train_v3", 40),
     ("train_v4", 40),
     ("train_v5", 60),
+    ("train_v6", 50),
 ];
 const FAMILIES: [&str; 5] = ["memory", "planning", "reasoning", "robustness", "tools"];
 
@@ -24,17 +25,29 @@ fn fields(value: &Value, keys: &[&str]) -> bool {
         .is_some_and(|map| map.len() == keys.len() && keys.iter().all(|key| map.contains_key(*key)))
 }
 
+// The original eight-set archive ends at train_v5. adapter_evidence also
+// requires every task and its total to match the selected rows in both arms.
+fn full_sets(suites: &Value) -> Option<&'static [(&'static str, usize)]> {
+    let map = suites.as_object()?;
+    let sets = match map.len() {
+        8 => &SETS[..8],
+        9 => &SETS[..],
+        _ => return None,
+    };
+    sets.iter()
+        .all(|&(key, _)| map.contains_key(key))
+        .then_some(sets)
+}
+
 // The restricted keys "result" and "reasoning" are allowed only as the
 // standalone gate object and a family of numeric counts, respectively.
 pub(super) fn public_full(report: &Value) -> bool {
     report.as_object().is_some_and(|root| {
         root.iter().all(|(key, v)| match key.as_str() {
-            "suites" => {
-                fields(v, &SETS.map(|s| s.0))
-                    && SETS
-                        .iter()
-                        .all(|&(name, _)| public(&v[name], true, 2, true))
-            }
+            "suites" => full_sets(v).is_some_and(|sets| {
+                sets.iter()
+                    .all(|&(name, _)| public(&v[name], true, 2, true))
+            }),
             "family_summary" => {
                 fields(v, &FAMILIES)
                     && FAMILIES
@@ -101,7 +114,7 @@ pub(super) fn rows(remote: &Remote) -> Option<Vec<Row<'_>>> {
         return None;
     }
     let mut rows = Vec::new();
-    for (name, size) in SETS {
+    for &(name, size) in full_sets(&report["suites"])? {
         let child = &report["suites"][name];
         if !fields(
             child,

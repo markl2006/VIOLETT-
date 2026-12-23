@@ -120,7 +120,11 @@ class ApprovalTests(unittest.TestCase):
             server=SimpleNamespace(agent=agent), headers=headers, path="/v1/health", command="GET"
         )
         name = "phase_1_adapter_full"
-        for options in (BASELINE | {"suite": name}, BASELINE | {"configuration": "train_v3"}):
+        for options in (
+            BASELINE | {"suite": name},
+            BASELINE | {"configuration": "train_v3"},
+            BASELINE | {"configuration": "train_v6"},
+        ):
             latest = new_run("1" * 32, Settings.parse(options, APPROVED), APPROVED)
             with (
                 patch.object(agent, "_latest", return_value=latest),
@@ -134,6 +138,8 @@ class ApprovalTests(unittest.TestCase):
                 self.assertNotIn("adapter_identity", legacy)
                 self.assertIsNone(legacy["latest"])
                 headers["X-Violett-Adapter-Full"] = "1"
+                self.assertEqual(Handler._dispatch(req), legacy)
+                headers.replace_header("X-Violett-Adapter-Full", "2")
                 status = Handler._dispatch(req)
                 self.assertEqual(status["adapter_identity"], "busy")
                 probe.assert_not_called()

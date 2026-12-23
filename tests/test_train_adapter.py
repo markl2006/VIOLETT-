@@ -13,6 +13,7 @@ import train_lora_v3 as pipeline
 import train_lora_v4 as v4
 import train_lora_v5 as v5
 import train_lora_v6 as v6
+import train_lora_v8 as v8
 from benchmarks.phase_1_adapter import train_lora_v7 as v7
 from scripts import train_adapter
 
@@ -33,7 +34,7 @@ def test_help_is_standalone(tmp_path):
 
 @pytest.mark.parametrize(
     ("recipe", "per_family", "epochs"),
-    [(v5, 26, 3), (v6, 38, 2), (v7, 46, 2)],
+    [(v5, 26, 3), (v6, 38, 2), (v7, 46, 2), (v8, 36, 2)],
 )
 def test_only_training_files_are_used_and_every_update_is_balanced(
     monkeypatch, recipe, per_family, epochs
@@ -56,10 +57,11 @@ def test_only_training_files_are_used_and_every_update_is_balanced(
     if recipe in (v5, v6):
         # Reproducibility for the historical recipes that used the smoke examples.
         expected_reads["fixtures"] = 10
-    if recipe in (v6, v7):
+    if recipe in (v6, v7, v8):
         expected_reads["fixtures_train_v5"] = 60
     if recipe is v7:
         expected_reads["fixtures_train_v6"] = 50
+    if recipe in (v7, v8):
         assert not {"fixtures", "fixtures_heldout", "fixtures_heldout_ext"}.intersection(reads)
         assert all(row["id"].startswith("train-") for row in rows)
     assert reads == expected_reads
@@ -79,7 +81,8 @@ def test_only_training_files_are_used_and_every_update_is_balanced(
 @pytest.mark.parametrize(
     "args",
     [
-        ["--version", "8"],
+        ["--version", "9"],
+        ["--version", "8", "--fixtures-dir", "fixtures_train_v6"],
         ["--version", "5", "--epochs", "0"],
         ["--version", "5", "--fixtures-dir", "fixtures_heldout"],
         ["--version", "6", "--fixtures-dir", "fixtures_heldout_ext"],
@@ -109,6 +112,7 @@ def test_refuse_missing_ambiguous_or_invalid_digest(monkeypatch, digests):
         (5, 130, 3, 5e-5),
         (6, 190, 2, 5e-5),
         (7, 230, 2, 5e-5),
+        (8, 180, 2, 5e-5),
     ],
 )
 def test_command_checks_trains_exports_and_prints_exact_digest(
@@ -119,8 +123,10 @@ def test_command_checks_trains_exports_and_prints_exact_digest(
     quantizer.touch()
     repo = tmp_path / "training checkout"
     inputs = Path("benchmarks/phase_1_adapter")
-    # For v7 the temporary checkout has no retention or evaluation files at all.
+    # Leave out excluded sets so accidental reads fail before any training.
     for folder in (ROOT / inputs).glob("fixtures_train*"):
+        if version == 8 and folder.name == "fixtures_train_v6":
+            continue
         shutil.copytree(folder, repo / inputs / folder.name)
     if version <= 6:
         shutil.copytree(ROOT / inputs / "fixtures", repo / inputs / "fixtures")
@@ -195,20 +201,55 @@ def test_command_honors_epoch_override_with_no_training_in_check_mode(monkeypatc
     pipeline.train.assert_not_called()
 
 
-def test_v7_rejects_incomplete_pool_before_contacting_ollama(monkeypatch):
-    rows = v7.read_examples(ROOT)
-    monkeypatch.setattr(v7, "read_examples", lambda repo: rows[:-1])
+def test_v8_runs_from_a_flat_copy(tmp_path):
+    # Simulate C:\violett-adapter-test without the repository or benchmarks package.
+    for version in (3, 4, 5, 8):
+        shutil.copy(ROOT / f"train_lora_v{version}.py", tmp_path)
+    result = subprocess.run(
+        [sys.executable, "-E", "-S", "train_lora_v8.py", "--help"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "--check-only" in result.stdout
+    # Import only the adjacent scripts, then exercise the real fixture loader.
+    subprocess.run(
+        [
+            sys.executable,
+            "-E",
+            "-S",
+            "-c",
+            (
+                "import sys, pathlib, train_lora_v8 as v8\n"
+                "assert len(v8.read_examples(pathlib.Path(sys.argv[1]))) == 180\n"
+                "assert v8.TARGET == 'violett-adapter-8:latest'"
+            ),
+            str(ROOT),
+        ],
+        cwd=tmp_path,
+        check=True,
+    )
+
+
+@pytest.mark.parametrize("version,recipe,count", [(7, v7, 230), (8, v8, 180)])
+def test_rejects_incomplete_pool_before_contacting_ollama(monkeypatch, version, recipe, count):
+    rows = recipe.read_examples(ROOT)
+    monkeypatch.setattr(recipe, "read_examples", lambda repo: rows[:-1])
     monkeypatch.setattr(pipeline, "verify_prompts", Mock())
-    with pytest.raises(RuntimeError, match="Expected 230 examples, got 229"):
-        train_adapter.main(["--version", "7", "--check-only"])
+    with pytest.raises(RuntimeError, match=f"Expected {count} examples, got {count - 1}"):
+        train_adapter.main(["--version", str(version), "--check-only"])
     pipeline.verify_prompts.assert_not_called()
 
 
-@pytest.mark.parametrize("tag", [pipeline.BASE_TAG, v7.TARGET])
-@pytest.mark.parametrize("matched", [229, 231])
-def test_v7_rejects_wrong_prompt_count_before_reporting_success(
-    tmp_path, monkeypatch, capsys, tag, matched
+@pytest.mark.parametrize("version,count", [(7, 230), (8, 180)])
+@pytest.mark.parametrize("candidate", [False, True])
+@pytest.mark.parametrize("offset", [-1, 1])
+def test_rejects_wrong_prompt_count_before_reporting_success(
+    tmp_path, monkeypatch, capsys, version, count, candidate, offset
 ):
+    tag = f"violett-adapter-{version}:latest" if candidate else pipeline.BASE_TAG
+    matched = count + offset
     (tmp_path / "convert_hf_to_gguf.py").touch()
     quantizer = tmp_path / "llama-quantize.exe"
     quantizer.touch()
@@ -224,11 +265,13 @@ def test_v7_rejects_wrong_prompt_count_before_reporting_success(
         return [None] * count, {"modelfile": "FROM base\nTEMPLATE x\nPARAMETER temperature 1\n"}
 
     monkeypatch.setattr(pipeline, "verify_prompts", verify)
-    with pytest.raises(RuntimeError, match=f"{tag}: expected 230 matched prompts, got {matched}"):
+    with pytest.raises(
+        RuntimeError, match=f"{tag}: expected {count} matched prompts, got {matched}"
+    ):
         train_adapter.main(
             [
                 "--version",
-                "7",
+                str(version),
                 "--export-only",
                 "--out",
                 str(tmp_path),

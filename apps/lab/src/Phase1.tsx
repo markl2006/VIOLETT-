@@ -5,8 +5,9 @@ import { library } from './library'
 import { date, fmt } from './shared'
 import { number, object, text } from './Trace'
 
-const sets: FixtureSet[] = ['heldout_ext', 'heldout', 'baseline', 'train', 'train_v2', 'train_v3', 'train_v4', 'train_v5']
-export const phase1Count = sets.reduce((total, name) => total + adapterFixtureSets[name].count, 0)
+const legacySets: FixtureSet[] = ['heldout_ext', 'heldout', 'baseline', 'train', 'train_v2', 'train_v3', 'train_v4', 'train_v5']
+export const phase1Sets: FixtureSet[] = [...legacySets, 'train_v6']
+export const phase1Count = phase1Sets.reduce((total, name) => total + adapterFixtureSets[name].count, 0)
 
 export function Phase1Progress({ events }: { events: Observation[] }) {
   const counts = { baseline: 0, candidate: 0 }
@@ -77,13 +78,19 @@ export function Phase1Results({ remote, exportReport }: { remote: Remote; export
   const suites = object(report?.suites)
   const families = object(report?.family_summary)
   const main = object(object(suites.heldout_ext).result)
+  // Pre-v8 archives have 460 calls. A missing child alone cannot identify a legacy run.
+  const total = remote.events.find((e) => e.kind === 'task_started')?.data.total
+  const sets = total === 460 ? legacySets : phase1Sets
   // Tauri validates each nested report and its evidence on load. Bind this display to the same receipt.
   if (run.status !== 'succeeded' || run.settings.suite !== 'phase_1_adapter_full' ||
       report?.suite !== run.settings.suite || report.complete !== true ||
       report.baseline_model !== run.settings.model || report.candidate_model !== run.settings.candidate_model ||
       primary.suite !== 'heldout_ext' || typeof primary.passed !== 'boolean' ||
       primary.passed !== report.passed || primary.passed !== main.passed ||
-      sets.some((key) => !Array.isArray(object(suites[key]).traces))) {
+      Object.keys(suites).length !== sets.length || sets.some((key) => {
+        const traces = object(suites[key]).traces
+        return !Array.isArray(traces) || traces.length !== adapterFixtureSets[key].count
+      })) {
     return <div className="notice" role="alert">This report does not match the completed Phase 1 run. Scores withheld.</div>
   }
   return (

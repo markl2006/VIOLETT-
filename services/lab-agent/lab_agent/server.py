@@ -104,7 +104,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not adapter:
                     status["suites"].remove("phase_1_adapter")
                 candidate = adapter and self.headers.get("X-Violett-Adapter-Candidate") == "1"
-                if candidate and self.headers.get("X-Violett-Adapter-Full") == "1":
+                # Version 1 clients require exactly eight sets and 460 task records.
+                if candidate and self.headers.get("X-Violett-Adapter-Full") == "2":
                     from .adapter_preflight import identity_status
 
                     latest = status["latest"]
@@ -118,7 +119,7 @@ class Handler(BaseHTTPRequestHandler):
                     latest = status["latest"]
                     if latest and (
                         latest["settings"]["suite"] == "phase_1_adapter_full"
-                        or latest["settings"]["configuration"] == "train_v3"
+                        or latest["settings"]["configuration"] in ("train_v3", "train_v6")
                     ):
                         status["latest"] = None
                 if not candidate:

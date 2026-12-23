@@ -190,11 +190,11 @@ class RegistryTests(unittest.TestCase):
             with self.subTest(override=override), self.assertRaises(Fault):
                 Settings.parse(options | override, approved)
 
-    def test_full_two_batches_eight_standalone_reports_and_one_decision(self):
+    def test_full_two_batches_nine_standalone_reports_and_one_decision(self):
         fixture = PairedFixture(CONFIG.model, CONFIG.digest)
         groups = full.load_sets()
         tasks = [f for group in groups.values() for f in group]
-        # Seven diagnostic wins must not override a tie on the primary set.
+        # Eight diagnostic wins must not override a tie on the primary set.
         fixture.answers = {f.task: f.expected for f in tasks}
         fixture.baseline_answers = {
             f.task: f.expected if f in groups["heldout_ext"] else "incorrect" for f in tasks
@@ -222,6 +222,7 @@ class RegistryTests(unittest.TestCase):
                 "train_v3",
                 "train_v4",
                 "train_v5",
+                "train_v6",
             ],
         )
         self.assertNotIn("gpu_before", json.dumps(report))
@@ -258,9 +259,9 @@ class RegistryTests(unittest.TestCase):
             report["family_summary"],
             {
                 family: {
-                    "baseline_rate": 6 / 46,
+                    "baseline_rate": 6 / 56,
                     "candidate_rate": 1,
-                    "wins": 40,
+                    "wins": 50,
                     "losses": 0,
                     "ties": 6,
                 }
@@ -271,9 +272,9 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(
             fixture.operations,
             [("unload", CONFIG.model), ("unload", candidate)]
-            + [("chat", CONFIG.model)] * 230
+            + [("chat", CONFIG.model)] * 280
             + [("unload", CONFIG.model)]
-            + [("chat", candidate)] * 230
+            + [("chat", candidate)] * 280
             + [("unload", candidate)],
         )
         self.assertEqual(
@@ -317,7 +318,7 @@ class RegistryTests(unittest.TestCase):
         self.assertIs(report["primary"]["passed"], True)
         self.assertEqual(report["primary"]["delta"], 1.0)
         self.assertLess(report["primary"]["p_value"], 0.05)
-        self.assertFalse(report["suites"]["train_v5"]["result"]["passed"])
+        self.assertFalse(report["suites"]["train_v6"]["result"]["passed"])
 
     def test_full_identity_probe_is_read_only_and_rechecked_before_first_task(self):
         client = httpx.AsyncClient
@@ -351,7 +352,7 @@ class RegistryTests(unittest.TestCase):
                 self.assertEqual(fixture.chats, [])
 
     def test_full_refuses_uncleared_residency_at_start_or_between_arms(self):
-        for fault, expected_chats in (("stuck", 0), ("other", 0), ("switch", 230)):
+        for fault, expected_chats in (("stuck", 0), ("other", 0), ("switch", 280)):
             with self.subTest(fault=fault), patch("lab_agent.adapter_preflight.asyncio.sleep"):
                 fixture = PairedFixture(CONFIG.model, CONFIG.digest)
                 fixture.fault = fault
@@ -432,6 +433,7 @@ class RegistryTests(unittest.TestCase):
             ("heldout_ext", adapter.HELDOUT_EXT_FIXTURES_DIR),
             ("train_v4", adapter.TRAIN_V4_FIXTURES_DIR),
             ("train_v5", adapter.TRAIN_V5_FIXTURES_DIR),
+            ("train_v6", adapter.TRAIN_V6_FIXTURES_DIR),
         ):
             with self.subTest(configuration=configuration):
                 self._verify_distinct_arms(configuration, directory)
@@ -672,6 +674,7 @@ class RegistryTests(unittest.TestCase):
             "train_v3",
             "train_v4",
             "train_v5",
+            "train_v6",
         ):
             options = request(suite=SUITE, configuration=configuration)["settings"]
             for override in (
@@ -696,6 +699,7 @@ class RegistryTests(unittest.TestCase):
             adapter.TRAIN_V2_FIXTURES_DIR + "/../fixtures_heldout",
             adapter.TRAIN_V4_FIXTURES_DIR + "/../fixtures_heldout_ext",
             adapter.TRAIN_V5_FIXTURES_DIR + "/../fixtures_heldout_ext",
+            adapter.TRAIN_V6_FIXTURES_DIR + "/../fixtures_heldout",
         ):
             with self.subTest(path=path), self.assertRaisesRegex(Fault, "invalid_request"):
                 asyncio.run(run_adapter(fixture.provider, CONFIG.digest, fixtures_dir=path))
@@ -720,6 +724,7 @@ class RegistryTests(unittest.TestCase):
             ("train_v3", "benchmarks/phase_1_adapter/fixtures_train_v3", 40),
             ("train_v4", "benchmarks/phase_1_adapter/fixtures_train_v4", 40),
             ("train_v5", "benchmarks/phase_1_adapter/fixtures_train_v5", 60),
+            ("train_v6", "benchmarks/phase_1_adapter/fixtures_train_v6", 50),
         ):
             with self.subTest(configuration=configuration):
                 self._verify_adapter_run(configuration, directory, count)
