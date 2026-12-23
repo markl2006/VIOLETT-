@@ -1,11 +1,13 @@
 """Rust integration fixture. Transient loopback and injected benchmark providers only."""
 
 import asyncio
+from collections import Counter
 from unittest.mock import patch
 
 import httpx
 import worker
 from lab_agent import Agent, Config, Server
+from lab_agent.adapter_preflight import identity_status
 from lab_agent.development import Development
 from lab_agent.phase_1_adapter import FIXTURE_DIRS
 from test_diagnostics import DIGEST, MODEL, Fixture, ram
@@ -18,6 +20,23 @@ from benchmarks.diagnostics import diagnose
 from benchmarks.lab_trace import capture
 from benchmarks.qualification import qualify
 from violett.prime.gate import load_fixtures
+
+
+def offline_ollama(driver):
+    client = httpx.AsyncClient
+
+    def offline(**kwargs):
+        return client(**{**kwargs, "transport": driver.provider.transport})
+
+    return patch("httpx.AsyncClient", offline)
+
+
+def check_identity(config):
+    driver = PairedFixture(MODEL, DIGEST)
+    with offline_ollama(driver):
+        status = identity_status(config)
+    assert not driver.operations  # Health must never start inference or stop a model.
+    return status
 
 
 def fixture(config, settings, emit, stop):
@@ -34,22 +53,32 @@ def fixture(config, settings, emit, stop):
             "platform": "win32",
             "simulations": asyncio.run(worker.simulations()),
         }
-    if settings.suite == "phase_1_adapter":
+    if settings.suite in ("phase_1_adapter", "phase_1_adapter_full"):
         driver = PairedFixture(MODEL, DIGEST)
-        fixtures = load_fixtures(FIXTURE_DIRS[settings.configuration])
-        if settings.candidate_model:
+        directories = (
+            FIXTURE_DIRS.values()
+            if settings.suite == "phase_1_adapter_full"
+            else (FIXTURE_DIRS[settings.configuration],)
+        )
+        fixtures = [f for directory in directories for f in load_fixtures(directory)]
+        if settings.suite == "phase_1_adapter_full":
+            # The primary loses despite training gains. Exercise 1/46 and 17/46
+            # family rates across Python JSON, Rust validation and archive replay.
+            seen = Counter()
+            for f in fixtures:
+                seen[f.family] += 1
+                driver.baseline_answers[f.task] = f.expected if seen[f.family] == 1 else "wrong"
+                driver.answers[f.task] = f.expected if seen[f.family] > 29 else "wrong"
+        elif settings.candidate_model:
             driver.answers = {f.task: f.expected for f in fixtures}
-        client = httpx.AsyncClient
-
-        def offline(**kwargs):
-            return client(**{**kwargs, "transport": driver.provider.transport})
-
         with (
-            patch("httpx.AsyncClient", offline),
+            offline_ollama(driver),
             patch("benchmarks.diagnostics._sample", driver.sample),
         ):
             report = worker.dispatch(config, settings, emit)
         assert len(driver.chats) == 2 * len(fixtures)
+        for child in report.get("suites", {}).values():
+            child["platform"] = "win32"
         return {**report, "platform": "win32"}
     with capture(emit):
         if settings.suite == "diagnostic":
@@ -93,4 +122,5 @@ if __name__ == "__main__":
     )
     server = Server(agent, port=0)
     print(server.server_port, agent.begin_pair(), flush=True)
-    server.serve_forever()
+    with patch("lab_agent.adapter_preflight.identity_status", check_identity):
+        server.serve_forever()

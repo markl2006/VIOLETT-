@@ -23,6 +23,7 @@ import { defaultProfile, encodeProfile, presets } from './phaseF/profile'
 import { TrialProgress } from './phaseF/Progress'
 import { stages } from './ReportSummary'
 import { ObservationTime, useFreshHealth } from './Workstation'
+import { InlinePhase1, phase1Count, Phase1Progress } from './Phase1'
 
 function Pair({ agent }: { agent: Agent }) {
   const [devices, setDevices] = useState<Device[]>([])
@@ -217,6 +218,7 @@ export function canStart(agent: Agent, suite: Settings['suite']) {
     !agent.reporting &&
     !agent.updating &&
     h.suites.includes(suite) &&
+    (suite !== 'phase_1_adapter_full' || (h.adapter_identity === 'verified' && !!approvedCandidate(h) && h.landscape?.ready !== false)) &&
     (!pilot(suite) || h.research === true) &&
     (suite !== 'phase_f' || (h.phase_f === true && h.research === true && h.report_v === 1)) &&
     (!needsDiagnostic || (h.landscape?.v === 1 && h.landscape.ready === true)) &&
@@ -255,17 +257,13 @@ export function QuickStart({ agent, show }: { agent: Agent; show: (live: boolean
 }
 
 function Phase1AdapterControls({
-  model, candidate, selected, onCandidate, fixtureSet, onChange,
+  model, candidate, selected, onCandidate,
 }: {
   model: string
   candidate?: string
   selected: string
   onCandidate: (model: string) => void
-  fixtureSet: FixtureSet
-  onChange: (value: FixtureSet) => void
 }) {
-  // The Windows agent resolves the fixture set and approves the available models.
-  const directory = fixtureSet === 'baseline' ? 'fixtures' : `fixtures_${fixtureSet}`
   return (
     <>
       <label className="field">
@@ -284,10 +282,22 @@ function Phase1AdapterControls({
         Context window
         <input value="8,192 tokens" readOnly />
       </label>
+    </>
+  )
+}
+
+function FixtureControls({ full, fixtureSet, onChange }: {
+  full: boolean
+  fixtureSet: FixtureSet
+  onChange: (value: FixtureSet) => void
+}) {
+  const directory = fixtureSet === 'baseline' ? 'fixtures' : `fixtures_${fixtureSet}`
+  return (
+    <>
       <div className="field">
         Fixture set
         <Select label="Fixture set" value={fixtureSet} onChange={(v) => onChange(v as FixtureSet)}>
-          {Object.entries(adapterFixtureSets).map(([key, { label }]) => (
+          {Object.entries(adapterFixtureSets).map(([key, { label }]) => (full || key !== 'train_v3') && (
             <option key={key} value={key}>{label}</option>
           ))}
         </Select>
@@ -300,17 +310,36 @@ function Phase1AdapterControls({
   )
 }
 
-function Configure({ health, agent, monitor }: { health: Health; agent: Agent; monitor: () => void }) {
-  const [suite, change] = useState<Settings['suite']>('diagnostic')
+function identityNotice(health: Health, compare: boolean) {
+  if (health.adapter_identity === 'model_identity_mismatch') {
+    return 'Model identity mismatch (model_identity_mismatch). Check both approved model tags and digests on Windows.'
+  }
+  if (!approvedCandidate(health) || health.adapter_identity === 'unapproved_candidate') {
+    return 'No approved candidate. Check approval.json on Windows.'
+  }
+  if (health.adapter_identity !== 'verified') return 'Waiting for the Windows agent to verify both models.'
+  if (health.landscape?.ready === false) return 'Run Diagnostic for the current Windows revision and baseline before Run All.'
+  if (!compare) return 'Select the approved candidate for Run All. A/A is available for single-set debugging.'
+}
+
+function Configure({ health, agent, monitor, archived }: {
+  health: Health; agent: Agent; monitor: () => void; archived?: Entry
+}) {
+  const latest = agent.progress?.run ?? health.latest
+  const fullRun = latest?.settings.suite === 'phase_1_adapter_full' && !agent.progress?.removed ? latest : null
+  const fullSupported = health.suites.includes('phase_1_adapter_full')
+  const defaultCandidate = () => fullSupported ? (approvedCandidate(health) ? health : undefined) : null
+  const [suite, change] = useState<Settings['suite']>(fullRun ? 'phase_1_adapter' : 'diagnostic')
   const [config, configure] = useState<Settings['configuration']>('baseline')
   const [fixtureSet, setFixtureSet] = useState<FixtureSet>('baseline')
-  const [approval, setApproval] = useState<Health | null>(null)
+  // null is an explicit A/A control. Missing approval never substitutes the baseline tag.
+  const [approval, setApproval] = useState<Health | null | undefined>(defaultCandidate)
   const [seed, setSeed] = useState('313')
   const [repeats, repeat] = useState('1')
   const [context, setContext] = useState('8192')
   const [profile, changeProfile] = useState(defaultProfile)
   const options = health.suites.filter(
-    (s) => !standardized(s) && (!pilot(s) || health.research === true) &&
+    (s) => s !== 'phase_1_adapter_full' && !standardized(s) && (!pilot(s) || health.research === true) &&
       (s !== 'phase_f' || (health.phase_f && health.research && health.report_v === 1)),
   )
   const selected = !standardized(suite) && options.includes(suite) ? suite : options[0]
@@ -318,6 +347,7 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
   const phaseF = selected === 'phase_f'
   const research = pilot(selected)
   const adapter = selected === 'phase_1_adapter'
+  const full = adapter && fullSupported
   const candidate = approvedCandidate(health)
   // Do not silently run A/A or accept a new digest if approvals change during selection.
   const changed = adapter && !!approval && (
@@ -339,11 +369,17 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
     seed: qualify ? Number(seed) : 313,
     repeats: phaseF ? profile.repeats : research ? 2 : qualify ? +repeats : 1,
   }
-  const launchable = valid && !changed && canStart(agent, selected)
+  const needsSelection = changed || (adapter && approval === undefined)
+  const identityError = full && !changed && !running(latest) && identityNotice(health, compare)
+  const singleSetReady = !adapter || ((full || fixtureSet !== 'train_v3') &&
+    (!full || !compare || health.adapter_identity === 'verified'))
+  const launchable = valid && !needsSelection && singleSetReady && canStart(agent, selected)
+  const runAll = full && compare && canStart(agent, 'phase_1_adapter_full')
+  const archiveId = agent.progress?.archived ?? archived?.id
   const fixtureCount = adapterFixtureSets[fixtureSet].count
   const description = phaseF
     ? <PhaseFDescription profile={profile} ready={!!health.landscape?.ready} />
-    : changed
+    : needsSelection
     ? 'Review the current model approvals before starting.'
     : adapter
     ? (compare
@@ -369,12 +405,17 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
       : compatibility
         ? 'Runs the Windows offline test suite. No inference required.'
         : 'Checks model identity and GPU placement, then tests responses, memory, verified tools and interruption.'
-  return (
+  const launchSingle = async () => {
+    if (launchable && (await agent.start(settings))) monitor()
+  }
+  const fixtures = <FixtureControls full={full} fixtureSet={fixtureSet} onChange={setFixtureSet} />
+  const controls = (
     <form
       className="panel configure"
       onSubmit={async (e) => {
         e.preventDefault()
-        if (launchable && (await agent.start(settings))) monitor()
+        if (!full) return launchSingle()
+        if (runAll) await agent.start({ ...settings, suite: 'phase_1_adapter_full', configuration: 'baseline' })
       }}
     >
       <div className="bar">
@@ -384,7 +425,10 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
       <div className="form-grid">
         <div className="field">
           Test suite
-          <Select label="Test suite" value={selected} onChange={(v) => change(v as Settings['suite'])}>
+          <Select label="Test suite" value={selected} onChange={(v) => {
+            if (v === 'phase_1_adapter') setApproval(defaultCandidate())
+            change(v as Settings['suite'])
+          }}>
             {options.map((s) => (
               <option key={s} value={s}>
                 {suites[s]}
@@ -396,15 +440,14 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
           <Phase1AdapterControls
             model={settings.model}
             candidate={candidate?.candidate_model}
-            selected={changed ? '' : settings.candidate_model ?? settings.model}
+            selected={needsSelection ? '' : settings.candidate_model ?? settings.model}
             onCandidate={(model) => {
               if (model === health.model) setApproval(null)
               else if (model === candidate?.candidate_model) setApproval(health)
             }}
-            fixtureSet={fixtureSet}
-            onChange={setFixtureSet}
           />
         )}
+        {adapter && !full && fixtures}
         {!compatibility && !adapter && (
           <>
             <div className="field">
@@ -466,7 +509,7 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
           <summary>Approved SHA-256 digests</summary>
           <Facts items={[
             ['Baseline digest', <code>{health.digest}</code>],
-            ['Candidate digest', changed ? null : <code>{settings.candidate_digest ?? health.digest}</code>],
+            ['Candidate digest', needsSelection ? null : <code>{settings.candidate_digest ?? health.digest}</code>],
           ]} />
         </details>
       ) : !compatibility && (
@@ -475,7 +518,27 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
           <code>{health.digest}</code>
         </details>
       )}
-      <div className="bar">
+      {full ? (
+        <>
+          <details className="adapter-debug">
+            <summary>Debug a single fixture set</summary>
+            <div className="form-grid">{fixtures}</div>
+            <div className="bar">
+              <p>{description}</p>
+              <button className="secondary" type="button" disabled={!launchable} onClick={launchSingle}>
+                <Play size={15} /> Run single set
+              </button>
+            </div>
+          </details>
+          {identityError && <div className="notice" role="alert">{identityError}</div>}
+          <div className="bar">
+            <p>All eight sets · {phase1Count} fixtures per model. Only the extended held-out set determines the gate.</p>
+            <button className="primary" type="submit" disabled={!runAll}>
+              <Play size={15} /> Run All
+            </button>
+          </div>
+        </>
+      ) : <div className="bar">
         <p>{description}</p>
         <button className="primary" type="submit" disabled={!launchable}>
           <Play size={15} />
@@ -489,8 +552,16 @@ function Configure({ health, agent, monitor }: { health: Health; agent: Agent; m
                 ? 'Run Qualification'
                 : 'Run Compatibility'}
         </button>
-      </div>
+      </div>}
     </form>
+  )
+  return (
+    <>
+      {controls}
+      {adapter && fullRun?.status === 'succeeded' && archiveId && (
+        <InlinePhase1 key={archiveId} id={archiveId} runId={fullRun.id} />
+      )}
+    </>
   )
 }
 
@@ -533,8 +604,9 @@ export function RunBar({
   const run = p?.run ?? agent.health?.latest
   if (!run || p?.removed || (!p && !archived)) return null
   const last = p?.events.at(-1)
+  const full = run.settings.suite === 'phase_1_adapter_full'
   const qualification =
-    run.settings.suite === 'qualification' || standardized(run.settings.suite) || pilot(run.settings.suite) || run.settings.suite === 'phase_f'
+    full || run.settings.suite === 'qualification' || standardized(run.settings.suite) || pilot(run.settings.suite) || run.settings.suite === 'phase_f'
   const active = running(run)
   const syncing = qualification && !active && !archived && !p?.archived
   const status = syncing ? 'syncing' : (archived?.status ?? run.status)
@@ -551,6 +623,7 @@ export function RunBar({
           {!syncing && status !== 'completed' && run.error && ' · ' + run.error}
         </small>
         {active && run.settings.suite === 'phase_f' && p && <TrialProgress run={run} events={p.events} />}
+        {active && full && p && <Phase1Progress events={p.events} />}
         {active && (!monitor || run.settings.suite === 'phase_f') && <LiveSample agent={agent} />}
       </div>
       <div className="actions">
@@ -564,12 +637,12 @@ export function RunBar({
             Cancel
           </button>
         )}
-        {monitor && p && (
+        {monitor && p && (!full || active) && (
           <button className="secondary" onClick={monitor}>
             View progress
           </button>
         )}
-        {archived && (
+        {archived && (!full || !monitor) && (
           <>
             {!monitor && <small>Saved to History</small>}
             <button className="secondary" onClick={() => open(archived.id)}>
@@ -693,7 +766,7 @@ export function Tests({
               </button>
             </div>
           )}
-          <Configure health={h} agent={agent} monitor={monitor} />
+          <Configure health={h} agent={agent} monitor={monitor} archived={archived} />
         </>
       ) : (
         unpaired && <Pair agent={agent} />

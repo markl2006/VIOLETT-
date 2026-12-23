@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-tools-7",
+  "family": "tools",
+  "task": "An image utility accepts resize(width,height) in whole pixels. The original is 600 pixels wide and 400 high. Make the width 210 pixels while preserving the aspect ratio. Write the exact call without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "resize(210,140)"
+}

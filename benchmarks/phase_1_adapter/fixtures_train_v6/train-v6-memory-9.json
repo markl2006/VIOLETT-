@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-memory-9",
+  "family": "memory",
+  "task": "A board has pins at positions 2, 5 and 8. Move every pin one place to the right, increasing its number. Remove the middle pin and insert a pin at position 1. Write the occupied positions from smallest to largest separated by commas without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "1,3,9"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-memory-2",
+  "family": "memory",
+  "task": "The trail starts at the fountain. At each fork the guide calls L or R. The calls are R, L, L, R, L. The guide corrects only the third call to R. Write the final five calls in order as capital letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "RLRRL"
+}

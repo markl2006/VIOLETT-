@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-memory-3",
+  "family": "memory",
+  "task": "A notebook has red, gray and white tabs on pages 18, 31 and 47 respectively. Move the white tab to page 12. Move the gray tab to the page the white tab just left. Leave red in place. Give the gray page then the red page separated by a slash with no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "47/18"
+}

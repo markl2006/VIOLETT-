@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-reasoning-2",
+  "family": "reasoning",
+  "task": "Asha finished behind Val but ahead of Quin. Mo finished ahead of Val. These four racers had no ties. Who finished second? Give only the name as written. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "Val"
+}

@@ -13,6 +13,7 @@ import train_lora_v3 as pipeline
 import train_lora_v4 as v4
 import train_lora_v5 as v5
 import train_lora_v6 as v6
+from benchmarks.phase_1_adapter import train_lora_v7 as v7
 from scripts import train_adapter
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,7 +33,7 @@ def test_help_is_standalone(tmp_path):
 
 @pytest.mark.parametrize(
     ("recipe", "per_family", "epochs"),
-    [(v5, 26, 3), (v6, 38, 2)],
+    [(v5, 26, 3), (v6, 38, 2), (v7, 46, 2)],
 )
 def test_only_training_files_are_used_and_every_update_is_balanced(
     monkeypatch, recipe, per_family, epochs
@@ -51,16 +52,23 @@ def test_only_training_files_are_used_and_every_update_is_balanced(
         "fixtures_train_v3": 40,
         "fixtures_train_v2": 30,
         "fixtures_train": 10,
-        "fixtures": 10,
     }
-    if recipe is v6:
+    if recipe in (v5, v6):
+        # Reproducibility for the historical recipes that used the smoke examples.
+        expected_reads["fixtures"] = 10
+    if recipe in (v6, v7):
         expected_reads["fixtures_train_v5"] = 60
+    if recipe is v7:
+        expected_reads["fixtures_train_v6"] = 50
+        assert not {"fixtures", "fixtures_heldout", "fixtures_heldout_ext"}.intersection(reads)
+        assert all(row["id"].startswith("train-") for row in rows)
     assert reads == expected_reads
     assert len({row["task"] for row in rows}) == sum(expected_reads.values())
     assert all(not row["id"].startswith("heldout-") for row in rows)
     families = {"memory", "planning", "reasoning", "robustness", "tools"}
     assert Counter(r["family"] for r in rows) == dict.fromkeys(families, per_family)
     batches = list(recipe.balanced_batches(rows, recipe.EPOCHS))
+    assert batches == list(recipe.balanced_batches(rows, recipe.EPOCHS))
     assert len(batches) == epochs
     for epoch in batches:
         assert len(epoch) == per_family
@@ -71,10 +79,11 @@ def test_only_training_files_are_used_and_every_update_is_balanced(
 @pytest.mark.parametrize(
     "args",
     [
-        ["--version", "7"],
+        ["--version", "8"],
         ["--version", "5", "--epochs", "0"],
         ["--version", "5", "--fixtures-dir", "fixtures_heldout"],
         ["--version", "6", "--fixtures-dir", "fixtures_heldout_ext"],
+        ["--version", "7", "--fixtures-dir", "fixtures"],
     ],
 )
 def test_rejects_unknown_recipe_invalid_epochs_and_split_overrides(args):
@@ -99,6 +108,7 @@ def test_refuse_missing_ambiguous_or_invalid_digest(monkeypatch, digests):
         (4, 90, 2, 5e-5),
         (5, 130, 3, 5e-5),
         (6, 190, 2, 5e-5),
+        (7, 230, 2, 5e-5),
     ],
 )
 def test_command_checks_trains_exports_and_prints_exact_digest(
@@ -109,8 +119,11 @@ def test_command_checks_trains_exports_and_prints_exact_digest(
     quantizer.touch()
     repo = tmp_path / "training checkout"
     inputs = Path("benchmarks/phase_1_adapter")
-    for folder, _ in v6.TRAIN_SETS:
-        shutil.copytree(ROOT / inputs / folder, repo / inputs / folder)
+    # For v7 the temporary checkout has no retention or evaluation files at all.
+    for folder in (ROOT / inputs).glob("fixtures_train*"):
+        shutil.copytree(folder, repo / inputs / folder.name)
+    if version <= 6:
+        shutil.copytree(ROOT / inputs / "fixtures", repo / inputs / "fixtures")
     out = repo / "runtime" / f"adapter-out-v{version}"
     gguf = f"violett-adapter-{version}-Q4_K_M.gguf"
     target = f"violett-adapter-{version}:latest"
@@ -180,3 +193,52 @@ def test_command_honors_epoch_override_with_no_training_in_check_mode(monkeypatc
     train_adapter.main(["--version", "5", "--epochs", "2", "--check-only"])
     assert "130 examples, 2 epochs, 52 updates" in capsys.readouterr().out
     pipeline.train.assert_not_called()
+
+
+def test_v7_rejects_incomplete_pool_before_contacting_ollama(monkeypatch):
+    rows = v7.read_examples(ROOT)
+    monkeypatch.setattr(v7, "read_examples", lambda repo: rows[:-1])
+    monkeypatch.setattr(pipeline, "verify_prompts", Mock())
+    with pytest.raises(RuntimeError, match="Expected 230 examples, got 229"):
+        train_adapter.main(["--version", "7", "--check-only"])
+    pipeline.verify_prompts.assert_not_called()
+
+
+@pytest.mark.parametrize("tag", [pipeline.BASE_TAG, v7.TARGET])
+@pytest.mark.parametrize("matched", [229, 231])
+def test_v7_rejects_wrong_prompt_count_before_reporting_success(
+    tmp_path, monkeypatch, capsys, tag, matched
+):
+    (tmp_path / "convert_hf_to_gguf.py").touch()
+    quantizer = tmp_path / "llama-quantize.exe"
+    quantizer.touch()
+    monkeypatch.setitem(sys.modules, "transformers", Mock())
+    monkeypatch.setattr(pipeline, "api", Mock(return_value={"models": []}))
+    monkeypatch.setattr(pipeline.shutil, "which", lambda name: name)
+    monkeypatch.setattr(pipeline, "merge", Mock())
+    monkeypatch.setattr(pipeline.subprocess, "run", Mock())
+    monkeypatch.setattr(pipeline, "installed_digest", Mock())
+
+    def verify(client, model, tok, rows):
+        count = matched if model == tag else len(rows)
+        return [None] * count, {"modelfile": "FROM base\nTEMPLATE x\nPARAMETER temperature 1\n"}
+
+    monkeypatch.setattr(pipeline, "verify_prompts", verify)
+    with pytest.raises(RuntimeError, match=f"{tag}: expected 230 matched prompts, got {matched}"):
+        train_adapter.main(
+            [
+                "--version",
+                "7",
+                "--export-only",
+                "--out",
+                str(tmp_path),
+                "--llama-cpp",
+                str(tmp_path),
+                "--quantizer",
+                str(quantizer),
+            ]
+        )
+    if tag == pipeline.BASE_TAG:
+        pipeline.merge.assert_not_called()
+    pipeline.installed_digest.assert_not_called()
+    assert "Verified " not in capsys.readouterr().out

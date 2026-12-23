@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-memory-8",
+  "family": "memory",
+  "task": "An empty counter records how many times each bell rings. It hears A B B A B. Clear only B's count. It then hears B B A A. Give the final counts for A then B as two digits without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "42"
+}

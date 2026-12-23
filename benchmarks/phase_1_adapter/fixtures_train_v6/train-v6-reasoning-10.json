@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-reasoning-10",
+  "family": "reasoning",
+  "task": "A pattern begins with 5. To find each next term, alternately add 4 and double the current number, starting with addition. Give the seventh term in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "96"
+}

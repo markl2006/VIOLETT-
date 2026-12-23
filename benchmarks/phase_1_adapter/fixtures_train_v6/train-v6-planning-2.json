@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-planning-2",
+  "family": "planning",
+  "task": "A form is unsigned. It must be signed before going into its envelope. Seal the envelope only after insertion. Use each action sign, insert and seal once. Write a list numbered 1 to 3 on three lines in execution order. Start each line with its number in parentheses followed by one space, then the lowercase action. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "(1) sign\n(2) insert\n(3) seal"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-reasoning-9",
+  "family": "reasoning",
+  "task": "From the numbers 41 through 60 inclusive choose the largest odd number that is divisible by 3 but not by 5. Give only that number in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "57"
+}

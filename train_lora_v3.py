@@ -46,6 +46,7 @@ def load_training_sets(repo, sets):
                 "fixtures_train_v3",
                 "fixtures_train_v4",
                 "fixtures_train_v5",
+                "fixtures_train_v6",
             },
             f"Invalid training directory: {name}",
         )
@@ -339,7 +340,17 @@ def argument_parser(description, *, epochs=None):
 
 
 def run(
-    *, description, load_rows, schedule, learning_rate, epochs, target, gguf, output_dir, args=None
+    *,
+    description,
+    load_rows,
+    schedule,
+    learning_rate,
+    epochs,
+    target,
+    gguf,
+    output_dir,
+    args=None,
+    expected_prompts=None,
 ):
     """Share the Ollama checks, masked loss, merge and export across recipes."""
     if args is None:
@@ -349,6 +360,10 @@ def run(
     require(epochs > 0, "Epochs must be positive")
     out = (args.out or args.repo / "runtime" / output_dir).resolve()
     rows = load_rows(args.repo)
+    if expected_prompts is not None:
+        require(
+            len(rows) == expected_prompts, f"Expected {expected_prompts} examples, got {len(rows)}"
+        )
     batches = list(schedule(rows, epochs))
     fingerprint = sha256(
         json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()
@@ -363,6 +378,11 @@ def run(
     tok = AutoTokenizer.from_pretrained(BASE, revision=REVISION)
     with httpx.Client(base_url=HOST, trust_env=False, timeout=180) as client:
         examples, base = verify_prompts(client, BASE_TAG, tok, rows)
+        if expected_prompts is not None:
+            require(
+                len(examples) == expected_prompts,
+                f"{BASE_TAG}: expected {expected_prompts} matched prompts, got {len(examples)}",
+            )
         if args.check_only:
             return
         source = modelfile(base["modelfile"], gguf)
@@ -405,7 +425,12 @@ def run(
             check=True,
             env={**os.environ, "OLLAMA_HOST": HOST},
         )
-        _, imported = verify_prompts(client, target, tok, rows)
+        matched, imported = verify_prompts(client, target, tok, rows)
+        if expected_prompts is not None:
+            require(
+                len(matched) == expected_prompts,
+                f"{target}: expected {expected_prompts} matched prompts, got {len(matched)}",
+            )
         verify_import(base, imported)
         digest = installed_digest(client, target)
         print(f"Verified {target} from {out / gguf}")

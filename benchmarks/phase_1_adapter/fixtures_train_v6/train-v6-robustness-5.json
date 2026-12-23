@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-robustness-5",
+  "family": "robustness",
+  "task": "Read the names 'Lou Kim Eli Ari Tom'. Omit any name whose first letter is a vowel, treating A E I O U as vowels. Give the final letters of the remaining names from left to right in lowercase without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "umm"
+}

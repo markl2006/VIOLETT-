@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-tools-2",
+  "family": "tools",
+  "task": "A log analyzer returns response times in milliseconds as [21,35,27,12,42]. Its alarm counts only values strictly above 27. Give the exact call alert(count) with the count in digits and no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "alert(2)"
+}

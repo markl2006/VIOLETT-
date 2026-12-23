@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-reasoning-1",
+  "family": "reasoning",
+  "task": "A roll holds 95 meters of cloth. Four equal pieces are cut off, leaving 27 meters on the roll. How many meters long is each piece? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "17"
+}

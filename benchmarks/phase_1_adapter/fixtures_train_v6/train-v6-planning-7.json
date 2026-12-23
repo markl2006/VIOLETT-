@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-planning-7",
+  "family": "planning",
+  "task": "A kiln holds at most four tiles per firing. No firing may mix red and blue tiles. Fire all nine red and three blue tiles. What is the fewest firings needed? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "4"
+}

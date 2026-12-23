@@ -359,7 +359,7 @@ export function TraceInspector({
     }) ?? []
   const finished = events.filter((e) => e.kind === 'task_completed' && e.data.scored === true).length
   const settings = run.settings
-  const adapter = settings.suite === 'phase_1_adapter'
+  const adapter = settings.suite === 'phase_1_adapter' || settings.suite === 'phase_1_adapter_full'
   const paired = phaseF || adapter
   const count = paired
     ? (number(events.findLast((e) => e.data.scored === true)?.data.total) ?? '—')

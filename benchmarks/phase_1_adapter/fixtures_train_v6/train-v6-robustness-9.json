@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-robustness-9",
+  "family": "robustness",
+  "task": "In the word BananaBANANA replace every lowercase a with 1 and every uppercase A with 2. Preserve the other letters in their original case. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "B1n1n1B2N2N2"
+}

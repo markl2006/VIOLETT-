@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-robustness-8",
+  "family": "robustness",
+  "task": "Write negative forty-two as a minus sign followed by exactly five digits, adding leading zeros as needed. Do not use separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "-00042"
+}

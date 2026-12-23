@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-planning-6",
+  "family": "planning",
+  "task": "The desk must have at least four staff from 08:00 to 09:00, five from 09:00 to 10:00 and two from 10:00 to 11:00. Each person works one two-hour shift starting at 08:00 or 09:00. Use the fewest people. Give the numbers starting at 08:00 and 09:00 in that order separated by one comma with no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "4,2"
+}

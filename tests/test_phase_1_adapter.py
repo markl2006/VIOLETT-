@@ -16,6 +16,7 @@ from benchmarks.phase_1_adapter.evaluate import (
     HELDOUT_FIXTURES_DIR,
     TRAIN_FIXTURES_DIR,
     TRAIN_V2_FIXTURES_DIR,
+    TRAIN_V3_FIXTURES_DIR,
     TRAIN_V4_FIXTURES_DIR,
     TRAIN_V5_FIXTURES_DIR,
     evaluate,
@@ -25,7 +26,7 @@ from violett.prime.ollama import OllamaProvider
 from violett.prime.routing import ModelError
 from violett.prime.types import Finish, Message
 
-TRAIN_V3_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train_v3"
+TRAIN_V6_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train_v6"
 FIXTURES_PER_FAMILY = {
     DEFAULT_FIXTURES_DIR: 2,
     HELDOUT_FIXTURES_DIR: 2,
@@ -35,6 +36,12 @@ FIXTURES_PER_FAMILY = {
     TRAIN_V3_FIXTURES_DIR: 8,
     TRAIN_V4_FIXTURES_DIR: 8,
     TRAIN_V5_FIXTURES_DIR: 12,
+    TRAIN_V6_FIXTURES_DIR: 10,
+}
+STRUCTURED_PLANNING_ANSWERS = {
+    "train-v6-planning-2": "(1) sign\n(2) insert\n(3) seal",
+    "train-v6-planning-4": "skip F",
+    "train-v6-planning-5": "3 up 1 down",
 }
 BASELINE = "qwen3.5:9b"
 CANDIDATE = "violett-adapter-1:latest"
@@ -56,12 +63,21 @@ def test_fixture_schema(directory, per_family):
     assert len(files) == len(fixtures) == len({f.id for f in fixtures}) == count
     assert len({f.task for f in fixtures}) == count
     assert Counter(f.family for f in fixtures) == dict.fromkeys(families, per_family)
+    if directory == TRAIN_V6_FIXTURES_DIR:
+        assert len({f.expected for f in fixtures}) == count
+        assert {f.id for f in fixtures} == {
+            f"train-v6-{family}-{i}" for family in families for i in range(1, per_family + 1)
+        }
     for path, fixture in zip(files, fixtures, strict=True):
         raw = json.loads(path.read_text(encoding="utf-8"))
         assert raw.keys() == {"id", "family", "task", "expected"}
         assert all(isinstance(v, str) and v and v == v.strip() for v in raw.values())
         assert fixture.id == path.stem
-        assert len(fixture.expected) <= 32 and not any(c.isspace() for c in fixture.expected)
+        assert len(fixture.expected) <= 32
+        if fixture.id in STRUCTURED_PLANNING_ANSWERS:
+            assert fixture.expected == STRUCTURED_PLANNING_ANSWERS[fixture.id]
+        else:
+            assert not any(c.isspace() for c in fixture.expected)
 
 
 @pytest.mark.parametrize("directory", [d for d in FIXTURES_PER_FAMILY if d != DEFAULT_FIXTURES_DIR])
@@ -95,6 +111,7 @@ def test_training_heldout_and_retention_are_disjoint():
     [
         TRAIN_FIXTURES_DIR,
         TRAIN_V2_FIXTURES_DIR,
+        TRAIN_V3_FIXTURES_DIR,
         TRAIN_V4_FIXTURES_DIR,
         TRAIN_V5_FIXTURES_DIR,
         HELDOUT_EXT_FIXTURES_DIR,

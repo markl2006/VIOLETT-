@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-reasoning-5",
+  "family": "reasoning",
+  "task": "A packing line runs Monday through Friday only. Day 1 is a Friday and the first batch is packed that day. The line packs one batch per working day but shuts down on day 6 for repairs. On what numbered day does batch 13 finish? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "20"
+}

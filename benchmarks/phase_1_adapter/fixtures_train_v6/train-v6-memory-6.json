@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-memory-6",
+  "family": "memory",
+  "task": "When doors open there are three acts booked in order Fenn, Yuki, Trent. Yuki cancels. Orla takes that slot and then Trent trades slots with Fenn. Give the performers' initials in show order as uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "TOF"
+}

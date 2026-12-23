@@ -8,6 +8,7 @@ export const suites = {
   diagnostic: 'Hardware diagnostic',
   qualification: 'Cognitive qualification',
   phase_1_adapter: 'Phase 1 adapter',
+  phase_1_adapter_full: 'Phase 1 adapter · All sets',
   compatibility: 'Windows compatibility',
   ifeval: 'IFEval',
   mmlu_pro: 'MMLU-Pro',
@@ -27,6 +28,7 @@ export const adapterFixtureSets = {
   heldout_ext: { label: 'Extended held-out', count: 30 },
   train: { label: 'Training data check', count: 10 },
   train_v2: { label: 'Training data check v2', count: 30 },
+  train_v3: { label: 'Training data check v3', count: 40 },
   train_v4: { label: 'Training data check v4', count: 40 },
   train_v5: { label: 'Training data check v5', count: 60 },
 }
@@ -57,6 +59,7 @@ export type Remote = { run: Run; events: Observation[]; report: Record<string, u
 export type Health = Partial<Candidate> & {
   v: 1
   report_v?: 1
+  adapter_identity?: 'verified' | 'model_identity_mismatch' | 'unapproved_candidate' | 'busy'
   device: string
   synced: boolean
   platform: string
@@ -288,9 +291,13 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
       return act(async () => {
         // A/B pins the baseline here and the candidate in the submitted settings.
         const compare = settings.candidate_model !== undefined || settings.candidate_digest !== undefined
-        if (compare) {
+        const full = settings.suite === 'phase_1_adapter_full'
+        if (full && (health.adapter_identity !== 'verified' || !health.suites.includes(settings.suite))) {
+          throw 'The Windows agent must verify both model identities before Run All.'
+        }
+        if (compare || full) {
           const candidate = approvedCandidate(health)
-          if (settings.suite !== 'phase_1_adapter' || !candidate || settings.model !== health.model ||
+          if ((!full && settings.suite !== 'phase_1_adapter') || !candidate || settings.model !== health.model ||
               settings.candidate_model !== candidate.candidate_model ||
               settings.candidate_digest !== candidate.candidate_digest) {
             throw 'Model approval changed. Check both models before starting.'

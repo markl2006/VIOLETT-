@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-reasoning-6",
+  "family": "reasoning",
+  "task": "Every stone is marked either X or Y, never both. If a stone is polished it is marked X. All X stones are heavy. A particular stone is light, and no light stone is heavy. What mark must it carry? Give the single uppercase letter. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "Y"
+}

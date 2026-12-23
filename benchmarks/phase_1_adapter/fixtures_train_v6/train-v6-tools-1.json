@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-tools-1",
+  "family": "tools",
+  "task": "A currency display shows 4275 cents. A formatting tool converts cents to dollars. Return the displayed amount in dollars with exactly two decimal places and no currency symbol. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "42.75"
+}

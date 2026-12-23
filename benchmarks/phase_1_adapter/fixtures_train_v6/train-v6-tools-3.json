@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-tools-3",
+  "family": "tools",
+  "task": "A recipe calculator lists 320 grams of flour for eight servings. Scale to five servings at the same rate. Give only the number of grams in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "200"
+}

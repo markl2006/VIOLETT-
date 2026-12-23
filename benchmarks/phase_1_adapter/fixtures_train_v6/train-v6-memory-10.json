@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-memory-10",
+  "family": "memory",
+  "task": "A recorder has two modes, listen and mute. It starts in listen mode. Each tap changes mode. It records only letters said in listen mode. The sequence is P, tap, L, M, tap, E, T, tap, R. Join the recorded uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "PET"
+}

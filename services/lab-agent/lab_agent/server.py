@@ -103,7 +103,25 @@ class Handler(BaseHTTPRequestHandler):
                 adapter = self.headers.get("X-Violett-Phase-1-Adapter") == "1"
                 if not adapter:
                     status["suites"].remove("phase_1_adapter")
-                if not adapter or self.headers.get("X-Violett-Adapter-Candidate") != "1":
+                candidate = adapter and self.headers.get("X-Violett-Adapter-Candidate") == "1"
+                if candidate and self.headers.get("X-Violett-Adapter-Full") == "1":
+                    from .adapter_preflight import identity_status
+
+                    latest = status["latest"]
+                    status["adapter_identity"] = (
+                        "busy"
+                        if latest and latest["status"] in ("running", "cancelling")
+                        else identity_status(agent.config)
+                    )
+                else:
+                    status["suites"].remove("phase_1_adapter_full")
+                    latest = status["latest"]
+                    if latest and (
+                        latest["settings"]["suite"] == "phase_1_adapter_full"
+                        or latest["settings"]["configuration"] == "train_v3"
+                    ):
+                        status["latest"] = None
+                if not candidate:
                     status.pop("candidate_model", None)
                     status.pop("candidate_digest", None)
                     latest = status["latest"]

@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-planning-9",
+  "family": "planning",
+  "task": "A museum allows a school group to split into pairs or trios. The 17 students must all join a group. Every group needs a guide. Four guides are available and each can lead just one group on the only tour. Decide whether a complete assignment exists. Use the uppercase word FEASIBLE or IMPOSSIBLE. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "IMPOSSIBLE"
+}

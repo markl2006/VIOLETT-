@@ -109,6 +109,42 @@ class ApprovalTests(unittest.TestCase):
             with self.assertRaises(Fault):
                 Handler._dispatch(req)
 
+    def test_full_health_requires_opt_in_and_hides_new_runs_from_older_clients(self):
+        agent = Agent(":memory:", APPROVED)
+        self.addCleanup(agent.close)
+        headers = Message()
+        headers["Tailscale-User-Login"] = "fixture"
+        headers["Authorization"] = "Bearer " + agent.pair({"code": agent.begin_pair()})
+        headers["X-Violett-Phase-1-Adapter"] = headers["X-Violett-Adapter-Candidate"] = "1"
+        req = SimpleNamespace(
+            server=SimpleNamespace(agent=agent), headers=headers, path="/v1/health", command="GET"
+        )
+        name = "phase_1_adapter_full"
+        for options in (BASELINE | {"suite": name}, BASELINE | {"configuration": "train_v3"}):
+            latest = new_run("1" * 32, Settings.parse(options, APPROVED), APPROVED)
+            with (
+                patch.object(agent, "_latest", return_value=latest),
+                patch(
+                    "lab_agent.adapter_preflight.identity_status",
+                    return_value="model_identity_mismatch",
+                ) as probe,
+            ):
+                legacy = Handler._dispatch(req)
+                self.assertNotIn(name, legacy["suites"])
+                self.assertNotIn("adapter_identity", legacy)
+                self.assertIsNone(legacy["latest"])
+                headers["X-Violett-Adapter-Full"] = "1"
+                status = Handler._dispatch(req)
+                self.assertEqual(status["adapter_identity"], "busy")
+                probe.assert_not_called()
+                latest["status"] = "succeeded"
+                status = Handler._dispatch(req)
+                self.assertIn(name, status["suites"])
+                self.assertEqual(status["latest"], latest)
+                self.assertEqual(status["adapter_identity"], "model_identity_mismatch")
+                probe.assert_called_once_with(APPROVED)
+                del headers["X-Violett-Adapter-Full"]
+
     def test_private_manager_identity_preserves_candidate_on_upgrades(self):
         agent = Agent(":memory:", APPROVED)
         self.addCleanup(agent.close)

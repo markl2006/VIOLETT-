@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-memory-4",
+  "family": "memory",
+  "task": "Mira checked out book 215 and Ravi checked out 902. Mira returns her book. Jo borrows the book Mira returned. Ravi then returns his book. Which book number does Jo hold? Use digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "215"
+}

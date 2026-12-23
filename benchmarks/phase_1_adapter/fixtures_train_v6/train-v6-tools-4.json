@@ -1,0 +1,6 @@
+{
+  "id": "train-v6-tools-4",
+  "family": "tools",
+  "task": "A spreadsheet tool labels columns A to Z and rows from 1. A block starts at C4 and spans four columns to the right and three rows down, including the starting cell in both counts. Give the range in first:last notation using uppercase column letters. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "C4:F6"
+}
