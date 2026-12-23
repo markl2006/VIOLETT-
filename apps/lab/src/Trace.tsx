@@ -32,7 +32,8 @@ export function eventName({ kind, data }: Observation) {
 }
 export function taskKey(row: Record<string, unknown>) {
   if (!text(row.task)) return 'run'
-  return [text(row.arm), text(row.task), number(row.repeat)].join('/')
+  const key = [text(row.arm), text(row.task), number(row.repeat)].join('/')
+  return text(row.mol_suite) ? text(row.mol_suite) + '/' + key : key
 }
 function display(key: string, value: unknown): ReactNode {
   if (value == null) return '—'
@@ -304,10 +305,12 @@ function grouped(events: Observation[], phaseF: boolean) {
   for (const event of events) {
     const d = event.data
     const key = event.kind === 'system_sample' ? 'samples' : text(d.task) ? taskKey(d) : 'run'
+    const arm = d.mol_suite === 'phase_1_adapter_mol_oracle' ? 'MoL oracle' :
+      d.mol_suite === 'phase_1_adapter_mol_router' ? 'MoL router' : (phaseF ? developmentArm : armName)(text(d.arm))
     if (!groups.has(key))
       groups.set(key, {
         name: key === 'samples' ? 'System samples' : key === 'run' ? 'Run events' : taskName(text(d.task)),
-        subtitle: text(d.task) ? (phaseF ? developmentArm : armName)(text(d.arm)) + ' · Trial ' + number(d.repeat) : 'Workstation',
+        subtitle: text(d.task) ? arm + ' · Trial ' + number(d.repeat) : 'Workstation',
         events: [],
       })
     groups.get(key)!.events.push(event)

@@ -1,6 +1,7 @@
 """Rust integration fixture. Transient loopback and injected benchmark providers only."""
 
 import asyncio
+import sys
 from collections import Counter
 from unittest.mock import patch
 
@@ -31,8 +32,15 @@ def offline_ollama(driver):
     return patch("httpx.AsyncClient", offline)
 
 
-def check_identity(config):
+def paired_driver(config):
     driver = PairedFixture(MODEL, DIGEST)
+    for entry in config.family_approvals() or []:
+        driver.tags[entry["tag"]] = entry["digest"]
+    return driver
+
+
+def check_identity(config):
+    driver = paired_driver(config)
     with offline_ollama(driver):
         status = identity_status(config)
     assert not driver.operations  # Health must never start inference or stop a model.
@@ -54,7 +62,7 @@ def fixture(config, settings, emit, stop):
             "simulations": asyncio.run(worker.simulations()),
         }
     if settings.suite in ("phase_1_adapter", "phase_1_adapter_full"):
-        driver = PairedFixture(MODEL, DIGEST)
+        driver = paired_driver(config)
         directories = (
             FIXTURE_DIRS.values()
             if settings.suite == "phase_1_adapter_full"
@@ -76,7 +84,7 @@ def fixture(config, settings, emit, stop):
             patch("benchmarks.diagnostics._sample", driver.sample),
         ):
             report = worker.dispatch(config, settings, emit)
-        assert len(driver.chats) == 2 * len(fixtures)
+        assert len(driver.chats) == 2 * len(fixtures) + (80 if settings.family_approvals else 0)
         for child in report.get("suites", {}).values():
             child["platform"] = "win32"
         return {**report, "platform": "win32"}
@@ -114,7 +122,15 @@ def fixture(config, settings, emit, stop):
 
 
 if __name__ == "__main__":
-    approved = Config("c" * 40, DIGEST, MODEL, CANDIDATE, CANDIDATE_DIGEST)
+    families = None
+    if "--mol" in sys.argv:
+        families = {
+            family: {"tag": f"violett-adapter-v10-{family}:latest", "digest": str(i) * 64}
+            for i, family in enumerate(
+                ("memory", "planning", "reasoning", "robustness", "tools"), 1
+            )
+        }
+    approved = Config("c" * 40, DIGEST, MODEL, CANDIDATE, CANDIDATE_DIGEST, families)
     agent = Agent(":memory:", approved, runner=fixture)
     # Exercise the actual authenticated manager routes without touching a checkout.
     development = Development(

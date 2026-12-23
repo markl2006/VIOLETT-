@@ -33,8 +33,8 @@ LIMIT_SECONDS = {
     "compatibility": 1800,
     "qualification": 14400,
     "phase_f": 56 * 3600,  # 1600 × 120 s plus preflight, resource checks and analysis
-    "phase_1_adapter_full": 20 * 3600,  # 560 × 120 s plus identity and placement checks.
-    "phase_1_adapter": 3600,  # One hour for both batches, including device checks.
+    "phase_1_adapter_full": 164 * 3600,  # Up to 640 × 900 s plus placement checks.
+    "phase_1_adapter": 31 * 3600,  # Up to 120 × 900 s plus placement checks.
     **dict.fromkeys(RESEARCH, 48 * 3600),  # 902 × 180 s plus inventory and summary
     **dict.fromkeys(LANDSCAPE, 5400),  # 24 × 180 s maximum plus warmup and resource checks
 }

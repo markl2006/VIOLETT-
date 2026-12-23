@@ -9,11 +9,16 @@ fn workdir() -> tempfile::TempDir {
 
 fn settings(suite: Suite) -> Settings {
     Settings {
+        family_approvals: None,
         suite,
         model: "qwen3.5:9b-q4_K_M".into(),
         candidate_model: None,
         candidate_digest: None,
-        context: 8192,
+        context: if matches!(suite, Suite::Phase1Adapter | Suite::Phase1AdapterFull) {
+            32768
+        } else {
+            8192
+        },
         configuration: "baseline".into(),
         seed: 313,
         repeats: 1,
@@ -47,7 +52,7 @@ fn full_adapter_requires_an_explicit_verified_pair() {
     let mut health = json!({
         "v":1, "report_v":1, "platform":"Windows", "python":"3.11", "commit":"c".repeat(40),
         "model":"qwen3.5:9b-q4_K_M", "digest":"d".repeat(64), "contexts":[8192],
-        "suites":["phase_1_adapter","phase_1_adapter_full"],
+        "adapter_context":32768,"suites":["phase_1_adapter","phase_1_adapter_full"],
         "candidate_model":"violett-adapter-7:latest", "candidate_digest":"e".repeat(64)
     });
     let parse = |v: &Value| serde_json::from_value::<Health>(v.clone()).unwrap();
@@ -84,11 +89,92 @@ fn full_adapter_requires_an_explicit_verified_pair() {
 }
 
 #[test]
+fn full_adapter_pins_the_thinking_profile_and_every_family() {
+    let mut s = settings(Suite::Phase1AdapterFull);
+    s.candidate_model = Some("candidate:latest".into());
+    s.candidate_digest = Some("e".repeat(64));
+    let mut health: Health = serde_json::from_value(json!({
+        "v":1, "report_v":1, "platform":"Windows", "python":"3.11", "commit":"c".repeat(40),
+        "model":s.model, "digest":"d".repeat(64), "contexts":[8192],
+        "adapter_context":32768, "suites":["phase_1_adapter","phase_1_adapter_full"],
+        "candidate_model":s.candidate_model, "candidate_digest":s.candidate_digest,
+        "adapter_identity":"verified",
+        "family_approvals":(["memory","planning","reasoning","robustness","tools"].map(|family|
+            json!({"family":family,"tag":format!("{family}:latest"),"digest":"a".repeat(64)})))
+    }))
+    .unwrap();
+    assert!(health.valid() && !health.allows(&s));
+    s.family_approvals = health.family_approvals.clone();
+    assert!(health.allows(&s));
+    let mut overlap = s.clone();
+    overlap.candidate_model = Some("planning".into());
+    assert!(!overlap.valid());
+    overlap.candidate_digest = Some("a".repeat(64));
+    assert!(overlap.valid());
+    let mut stale = s.clone();
+    stale.family_approvals.as_mut().unwrap()[1].digest = "b".repeat(64);
+    assert!(!health.allows(&stale));
+    let mut single = settings(Suite::Phase1Adapter);
+    assert!(health.allows(&single));
+    single.context = 8192;
+    assert!(single.valid() && !health.allows(&single));
+    health.adapter_context = None;
+    assert!(!health.valid() && !health.allows(&s));
+    for (key, bad) in [
+        ("family", "memory"),
+        ("tag", "memory:latest"),
+        ("tag", &s.model),
+        ("tag", "planning:cloud"),
+        ("tag", "planning"),
+        ("digest", "a"),
+    ] {
+        let mut changed = json!(s);
+        changed["family_approvals"][1][key] = json!(bad);
+        assert!(!serde_json::from_value::<Settings>(changed).unwrap().valid());
+    }
+}
+
+#[test]
+fn family_tag_limit_applies_before_canonicalization_only_for_bare_names() {
+    let name = "v".repeat(128);
+    let mut settings = settings(Suite::Phase1AdapterFull);
+    settings.candidate_model = Some(name.clone());
+    settings.candidate_digest = Some("a".repeat(64));
+    settings.family_approvals = Some(
+        ["memory", "planning", "reasoning", "robustness", "tools"]
+            .into_iter()
+            .map(|family| crate::protocol::FamilyApproval {
+                family: family.into(),
+                tag: format!("{family}:latest"),
+                digest: "a".repeat(64),
+            })
+            .collect(),
+    );
+    settings.family_approvals.as_mut().unwrap()[0].tag = format!("{name}:latest");
+    assert!(settings.valid());
+    let mut mismatched = settings.clone();
+    mismatched.candidate_digest = Some("b".repeat(64));
+    assert!(!mismatched.valid());
+    mismatched.candidate_digest = settings.candidate_digest.clone();
+    mismatched.candidate_model = Some(format!("{name}:latest"));
+    assert!(!mismatched.valid());
+    for tag in [
+        format!("{name}v:latest"),
+        format!("{name}:other"),
+        format!("{}:v:latest", "v".repeat(125)),
+        name,
+    ] {
+        settings.family_approvals.as_mut().unwrap()[0].tag = tag;
+        assert!(!settings.valid());
+    }
+}
+
+#[test]
 fn adapter_candidate_must_match_the_negotiated_pair() {
     let mut health = json!({
         "v":1, "report_v":1, "platform":"Windows", "python":"3.11", "commit":"c".repeat(40),
         "model":"qwen3.5:9b-q4_K_M", "digest":"d".repeat(64), "contexts":[8192],
-        "suites":["compatibility","diagnostic","qualification","phase_1_adapter"]
+        "adapter_context":32768,"suites":["compatibility","diagnostic","qualification","phase_1_adapter"]
     });
     let parse = |v: &Value| serde_json::from_value::<Health>(v.clone()).unwrap();
     let legacy = parse(&health);
@@ -547,6 +633,33 @@ fn verify_landscape_history(db: &Archive, loaded: &Value, settings: &Settings) {
     assert!(bad.validate().is_err());
 }
 
+// Simulate the instant profile used by the two historical archive formats.
+fn instant_archive(remote: &mut crate::protocol::Remote) {
+    remote.run.settings.context = 8192;
+    for event in remote
+        .events
+        .iter_mut()
+        .filter(|e| e.kind == "model_identity")
+    {
+        event.data["context"] = json!(8192);
+        event.data["thinking"] = json!(false);
+    }
+    for key in ["model", "candidate_model"] {
+        if let Some(model) = remote.report["checks"].get_mut(key) {
+            model["context"] = json!(8192);
+            model["thinking"] = json!(false);
+        }
+    }
+    if let Some(suites) = remote.report["suites"].as_object_mut() {
+        for child in suites.values_mut() {
+            for key in ["model", "candidate_model"] {
+                child["checks"][key]["context"] = json!(8192);
+                child["checks"][key]["thinking"] = json!(false);
+            }
+        }
+    }
+}
+
 fn verify_adapter_batches(remote: &Value) {
     use crate::protocol::Remote;
     let decode = || serde_json::from_value::<Remote>(remote.clone()).unwrap();
@@ -556,6 +669,7 @@ fn verify_adapter_batches(remote: &Value) {
     let n = report["traces"].as_array().unwrap().len();
     let distinct = report["baseline_model"] != report["candidate_model"];
     let mut previous = decode();
+    instant_archive(&mut previous);
     for key in ["thinking_capable", "thinking_default"] {
         for side in ["model", "candidate_model"] {
             if let Some(model) = previous.report["checks"]
@@ -608,6 +722,7 @@ fn verify_adapter_batches(remote: &Value) {
     legacy["run"]["last_seq"] = json!(alternating.len());
     legacy["events"] = json!(alternating);
     let mut envelope: Remote = serde_json::from_value(legacy).unwrap();
+    instant_archive(&mut envelope);
     envelope.validate().unwrap();
     envelope.report["execution_order"] = json!("batched");
     assert!(envelope.validate().is_err());
@@ -623,6 +738,8 @@ fn verify_adapter_batches(remote: &Value) {
             ("template_sha256", json!("1".repeat(64))),
             ("digest", json!("1".repeat(64))),
             ("advertised_context", json!(65536)),
+            ("thinking", json!(false)),
+            ("thinking", json!("private")),
             ("thinking_capable", json!(false)),
             ("thinking_default", json!(false)),
             ("tag", json!("wrong:latest")),
@@ -641,6 +758,8 @@ fn run_adapter_comparison(link: &Link, db: &mut Archive, pin: &Expected, suite: 
     let mut s = settings(suite);
     if suite == Suite::Phase1Adapter {
         s.configuration = "heldout".into();
+    } else {
+        s.family_approvals = health.family_approvals.clone();
     }
     s.candidate_model = Some("violett-adapter-1".into());
     s.candidate_digest = Some("e".repeat(64));
@@ -652,6 +771,10 @@ fn run_adapter_comparison(link: &Link, db: &mut Archive, pin: &Expected, suite: 
         let other = serde_json::from_value(other).unwrap();
         assert!(link.start(other, db, Some(pin)).is_err());
     }
+    archive_comparison_run(link, db, pin, s)
+}
+
+fn archive_comparison_run(link: &Link, db: &mut Archive, pin: &Expected, s: Settings) -> Value {
     let start = link.start(s.clone(), db, Some(pin)).unwrap();
     assert_eq!(start.settings, s);
     let mut cursor = 0;
@@ -785,6 +908,7 @@ fn verify_full_comparison(link: &Link, db: &mut Archive, pin: &Expected) {
 }
 
 fn verify_legacy_full_comparison(mut archived: crate::protocol::Remote) {
+    instant_archive(&mut archived);
     archived.report["suites"]
         .as_object_mut()
         .unwrap()
@@ -818,9 +942,7 @@ fn verify_legacy_full_comparison(mut archived: crate::protocol::Remote) {
 
 // This test-only HTTP client and Python fixture cannot be selected in the app.
 // No Tailscale reconfiguration, Keychain write, persistent report or live model.
-#[test]
-#[ignore = "requires the Python test environment at the repository root"]
-fn private_agent_contract() {
+fn contract(args: &[&str]) -> (Fixture, Link) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../..")
         .canonicalize()
@@ -830,6 +952,7 @@ fn private_agent_contract() {
             .current_dir(&root)
             .env("PYTHONPATH", "services/lab-agent:src:tests:.")
             .args(["-u", "apps/lab/src-tauri/tests/contract.py"])
+            .args(args)
             .stdout(Stdio::piped())
             .spawn()
             .unwrap(),
@@ -856,6 +979,96 @@ fn private_agent_contract() {
     link.token = Some(link.exchange(code).unwrap());
     assert!(link.exchange(code).is_err());
     assert!(link.health().unwrap().latest.is_none());
+    (server, link)
+}
+
+#[test]
+#[ignore = "requires the Python test environment at the repository root"]
+fn private_agent_mixture_contract() {
+    let (_server, link) = contract(&["--mol"]);
+    let dir = workdir();
+    let mut db = Archive::open(dir.path()).unwrap();
+    let health = link.health().unwrap();
+    assert_eq!(health.family_approvals.as_ref().unwrap().len(), 5);
+    let pin = Expected {
+        commit: health.commit,
+        digest: health.digest,
+    };
+    archive_comparison_run(&link, &mut db, &pin, settings(Suite::Diagnostic));
+    let remote = run_adapter_comparison(&link, &mut db, &pin, Suite::Phase1AdapterFull);
+    let decode = || serde_json::from_value::<crate::protocol::Remote>(remote.clone()).unwrap();
+    let validated = decode();
+    validated.validate().unwrap();
+    let suites = &validated.report["suites"];
+    assert_eq!(suites.as_object().unwrap().len(), 11);
+    assert_eq!(
+        validated.report["passed"],
+        suites["heldout_ext"]["result"]["passed"]
+    );
+    for name in ["phase_1_adapter_mol_oracle", "phase_1_adapter_mol_router"] {
+        assert_eq!(suites[name]["result"]["n_fixtures"], 40);
+        assert_eq!(
+            suites[name]["result"]["family_deltas"]
+                .as_object()
+                .unwrap()
+                .len(),
+            5
+        );
+    }
+    let tasks: Vec<_> = validated
+        .events
+        .iter()
+        .filter(|e| e.kind == "task_started")
+        .collect();
+    assert_eq!(tasks.len(), 640);
+    assert!(tasks[..560]
+        .iter()
+        .all(|e| e.data.get("mol_suite").is_none()));
+    assert!(tasks[560..].iter().all(|e| e.data["mol_suite"].is_string()));
+    for (path, value) in [
+        (
+            "/phase_1_adapter_mol_oracle/checks/family_models/0/digest",
+            json!("f".repeat(64)),
+        ),
+        (
+            "/phase_1_adapter_mol_oracle/result/family_deltas/reasoning",
+            json!("private"),
+        ),
+        (
+            "/phase_1_adapter_mol_oracle/traces/0/candidate_model",
+            json!("wrong:tag"),
+        ),
+        (
+            "/phase_1_adapter_mol_router/traces/0/baseline_score",
+            json!(2.0),
+        ),
+        (
+            "/phase_1_adapter_mol_router/traces/0/routing_predicted",
+            json!("other"),
+        ),
+        (
+            "/phase_1_adapter_mol_router/result/routing_accuracy",
+            json!(-1),
+        ),
+    ] {
+        let mut changed = decode();
+        *changed.report["suites"].pointer_mut(path).unwrap() = value;
+        assert!(changed.validate().is_err(), "accepted {path}");
+    }
+    let mut changed = decode();
+    let task = changed
+        .events
+        .iter_mut()
+        .find(|e| e.data.get("mol_suite").is_some())
+        .unwrap();
+    task.data["routing_predicted"] = json!("base");
+    assert!(changed.validate().is_err());
+}
+
+#[test]
+#[ignore = "requires the Python test environment at the repository root"]
+fn private_agent_contract() {
+    let (_server, link) = contract(&[]);
     let dir = workdir();
     {
         let db = Archive::open(dir.path()).unwrap();

@@ -72,6 +72,11 @@ def main() -> None:
     configure.add_argument("--model", choices=MODELS, default=MODELS[0])
     configure.add_argument("--candidate-model", help="Optional local Phase 1 adapter model")
     configure.add_argument("--candidate-digest", help="Independently approved candidate SHA-256")
+    configure.add_argument(
+        "--candidate-models-by-family",
+        type=Path,
+        help="Local JSON file containing the five independently approved family tags and digests",
+    )
     commands.add_parser("serve", allow_abbrev=False).add_argument("--pair", action="store_true")
     commands.add_parser("managed", allow_abbrev=False).add_argument("--probe", action="store_true")
     commands.add_parser("revoke")
@@ -132,8 +137,19 @@ def main() -> None:
                 args.model,
                 candidate_model=args.candidate_model,
                 candidate_digest=args.candidate_digest,
+                candidate_models_by_family=(
+                    decode(args.candidate_models_by_family.read_bytes())
+                    if args.candidate_models_by_family
+                    else None
+                ),
             )
             verify_checkout(config)
+            if config.candidate_models_by_family:
+                sys.path[1:1] = [str(ROOT / "src"), str(ROOT)]
+                from lab_agent.adapter_preflight import identity_status
+
+                expected = "verified" if config.candidate_model else "unapproved_candidate"
+                require(identity_status(config) == expected, "model_identity_mismatch")
             staged = root / "approval.tmp"
             staged.write_text(encode(config.to_wire()), encoding="utf-8")
             staged.replace(path)

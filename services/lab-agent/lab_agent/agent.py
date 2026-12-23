@@ -369,6 +369,8 @@ class Agent:
                 if settings.candidate_model:
                     started["candidate_model"] = settings.candidate_model
                     started["candidate_digest"] = settings.candidate_digest
+                if settings.family_approvals:
+                    started["family_approvals"] = settings.family_approvals
                 self._append(run, "run_started", started)
             self.stop = threading.Event()
             self.worker = threading.Thread(target=self._execute, args=(name, settings), daemon=True)
@@ -513,7 +515,7 @@ class Agent:
                         model["digest"] == self.config.digest
                         and model["tag"] == settings.model
                         and model["context"] == settings.context
-                        and model["thinking"] is False
+                        and model["thinking"] is adapter
                         and model["quantization"] == "Q4_K_M",
                         "invalid_model",
                     )

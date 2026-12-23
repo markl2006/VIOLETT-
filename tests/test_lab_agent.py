@@ -45,7 +45,9 @@ def request(name=ID, **changes):
     settings = {
         "suite": "diagnostic",
         "model": CONFIG.model,
-        "context": 8192,
+        "context": 32768
+        if changes.get("suite") in ("phase_1_adapter", "phase_1_adapter_full")
+        else 8192,
         "configuration": "baseline",
         "seed": 313,
         "repeats": 1,

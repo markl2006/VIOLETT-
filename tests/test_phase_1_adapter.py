@@ -199,7 +199,8 @@ def test_heldout_improvement_and_original_retention_are_scored_separately(
     monkeypatch.chdir(tmp_path)
 
     async def stream(self, prompt, budget):
-        assert self.deterministic and not self.allow_thinking and not prompt.think
+        assert self.deterministic and self.allow_thinking and prompt.think
+        assert (self.context, budget.output_tokens) == (32768, 24576)
         assert prompt.messages == (Message("user", prompt.text),)
         if prompt.text in original:
             yield original[prompt.text]

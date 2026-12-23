@@ -1,8 +1,10 @@
 """Authenticated development commands. Only exact commits and deployment IDs cross the API."""
 
+import json
 import sys
 import threading
 from collections.abc import Callable
+from hashlib import sha256
 
 from .agent import ACTIVE, Agent
 from .contracts import Fault, Row, decode, encode, hex_id, require
@@ -96,11 +98,22 @@ def managed_loop(server: Server, boot: Row) -> None:
     thread.start()
     try:
         # The manager compares this whole identity across a checkout replacement.
-        # Include both pins when configured and preserve the legacy frame otherwise.
+        # Its 512-byte frame cannot fit a family map and a 128-byte tag.
+        # Bind both to one comparison key, retaining the actual digest pins.
+        approval = agent.config.to_wire()
+        if families := approval.pop("candidate_models_by_family", None):
+            tag = approval.get("candidate_model")
+            pins = json.dumps([tag, families], sort_keys=True, separators=(",", ":")).encode()
+            fingerprint = sha256(pins).hexdigest()
+            if tag:
+                # '@' cannot occur in an approved literal model tag.
+                approval["candidate_model"] = "sha256@" + fingerprint
+            else:
+                approval["family_sha256"] = fingerprint
         print(
             encode(
                 {
-                    **agent.config.to_wire(),
+                    **approval,
                     "owner": agent.owner,
                     "agent": AGENT,
                     "protocol": PROTOCOL,

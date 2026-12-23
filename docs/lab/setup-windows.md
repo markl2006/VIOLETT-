@@ -165,6 +165,49 @@ unloads resident models before each batch and after the run. To remove candidate
 or roll back to a single-model Agent, repeat the baseline-only configuration
 while the Agent is stopped.
 
+### Optional family adapters for Phase 1
+
+[Train and verify the five v10 adapters](../training-pipeline.md) first.
+Use a Windows account with access to the reviewed checkout and stop the Agent
+or manager. Keep a separate, approved single candidate for the primary gate.
+Obtain all six candidate digests independently. Run the following block in
+the same PowerShell session as the baseline configuration. It writes the
+family map to a temporary UTF-8 file outside the checkout.
+
+```powershell
+. {
+  $ErrorActionPreference = 'Stop'
+  $single = Read-Host 'Approved primary candidate tag'
+  $pin = Read-Host 'Independently approved primary candidate SHA-256'
+  $map = @{}
+  foreach ($family in 'memory','planning','reasoning','robustness','tools') {
+    $name = "violett-adapter-v10-${family}:latest"
+    $digest = Read-Host "Independently approved SHA-256 for $name"
+    $map[$family] = @{ tag = $name; digest = $digest }
+  }
+  $file = [IO.Path]::GetTempFileName()
+  try {
+    [IO.File]::WriteAllText($file, ($map | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+    .\.venv\Scripts\python.exe -I services/lab-agent/agent.py configure --commit $revision --model $tag --digest $approved --candidate-model $single --candidate-digest $pin --candidate-models-by-family $file
+    if ($LASTEXITCODE) { throw 'Check all seven model approvals and the checkout revision' }
+  } finally {
+    Remove-Item -LiteralPath $file
+  }
+}
+```
+
+The command probes Ollama locally before replacing `approval.json`. Each
+family needs its own tag and exact digest, the baseline chat template,
+Q4_K_M quantization, matching advertised context and support for thinking
+with 32,768 tokens. A mismatch leaves the previous approval in place.
+The map is stored as `candidate_models_by_family`. Running `configure` again
+without the family flag removes that map. Existing approvals without it
+continue to work.
+
+Restart the Agent, verify the family pins on the Mac and run a fresh
+diagnostic. **Run All** includes the [two optional diagnostics](protocol.md#optional-mixture-of-lora-diagnostics)
+when this map is present.
+
 ## 3. Enable private HTTPS
 
 For an existing correct Serve mapping, keep it and skip this step. Proceed

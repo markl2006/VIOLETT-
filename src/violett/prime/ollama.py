@@ -202,8 +202,8 @@ class OllamaProvider:
     def __post_init__(self) -> None:
         if type(self.allow_thinking) is not bool:
             raise ValueError("Expected a boolean thinking policy")
-        if type(self.deterministic) is not bool or (self.deterministic and self.allow_thinking):
-            raise ValueError("Deterministic decoding requires thinking disabled")
+        if type(self.deterministic) is not bool:
+            raise ValueError("Expected a boolean deterministic decoding policy")
         origin = _ORIGIN.fullmatch(self.url)
         if not origin or int(origin[1] or 1) > 65535:
             raise ValueError("Expected a loopback HTTP or authenticated tailnet HTTPS origin")
@@ -234,13 +234,17 @@ class OllamaProvider:
     def thinking_mode(self, meta: dict[str, Any], *, requested: bool = False) -> ThinkingMode:
         """Resolve /api/show once for both the identity check and the outgoing think flag."""
         advertised = "thinking" in meta["capabilities"]
+        # An explicitly enabled benchmark cannot silently revert to instant decoding.
+        require_thinking = self.deterministic and self.allow_thinking and requested is True
+        if require_thinking and not advertised:
+            raise ModelError("unsupported_model")
         controls = meta.get("thinking")
         if controls is None:
             # Older servers can list a capability without declaring any default.
-            return ThinkingMode(False, advertised, None)
+            return ThinkingMode(require_thinking, advertised, None)
         values = controls.get("values") if isinstance(controls, dict) else None
-        if not isinstance(values, list) or not any(value is False for value in values):
-            # A mandatory thinking level cannot satisfy an explicit off request.
+        # All other profiles still require the option to turn thinking off.
+        if not isinstance(values, list) or not any(value is require_thinking for value in values):
             raise ModelError("unsupported_model")
         default = controls.get("default")
         capable = any(value is True for value in values)
@@ -312,14 +316,18 @@ class OllamaProvider:
             follow_redirects=False,
             transport=self.transport,
         ) as client:
-            # False must be sent at the top level. Omitting it selects the model default.
+            # Always send the verified choice. Omitting it selects the model default.
             body["think"] = await self._preflight(client, prompt)
             async with client.stream("POST", "/api/chat", json=body) as response:
                 async for frame in _frames(response):
                     if finish:
                         raise ModelError("provider_protocol")
                     content, proposals = _parts(frame, self.model)
-                    if self.deterministic and frame["message"].get("thinking"):
+                    if (
+                        self.deterministic
+                        and not body["think"]
+                        and frame["message"].get("thinking")
+                    ):
                         raise ModelError("unexpected_thinking")
                     if frame["done"] and self.observe_usage is not None:
                         self.observe_usage(

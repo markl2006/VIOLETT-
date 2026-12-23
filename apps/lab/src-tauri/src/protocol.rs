@@ -6,6 +6,7 @@ use serde_json::Value;
 
 mod adapter;
 
+const ADAPTER_CONTEXT: u32 = 32768;
 pub const INVALID: &str = "Invalid Windows agent response. Check the Lab versions and saved run.";
 pub const MAX_EVENTS: u32 = 16_000;
 pub const TRACE_BYTES: usize = 16 * 1024 * 1024;
@@ -102,6 +103,14 @@ impl Suite {
 
 #[derive(Serialize, Deserialize, PartialEq, Debug, Clone)]
 #[serde(deny_unknown_fields)]
+pub struct FamilyApproval {
+    pub family: String,
+    pub tag: String,
+    pub digest: String,
+}
+
+#[derive(Serialize, Deserialize, PartialEq, Debug, Clone)]
+#[serde(deny_unknown_fields)]
 pub struct Settings {
     pub suite: Suite,
     pub model: String,
@@ -109,6 +118,8 @@ pub struct Settings {
     pub candidate_model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub candidate_digest: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub family_approvals: Option<Vec<FamilyApproval>>,
     pub context: u32,
     pub configuration: String,
     pub repeats: u8,
@@ -162,6 +173,10 @@ fn development_profile(profile: &str) -> bool {
 }
 
 impl Settings {
+    fn thinking(&self) -> bool {
+        self.suite.adapter() && self.context == ADAPTER_CONTEXT
+    }
+
     pub fn valid(&self) -> bool {
         if !valid_candidate(
             &self.model,
@@ -169,6 +184,16 @@ impl Settings {
             self.candidate_digest.as_deref(),
         ) || (self.candidate_model.is_some() && !self.suite.adapter())
             || (self.suite == Suite::Phase1AdapterFull && self.candidate_model.is_none())
+            || self.family_approvals.as_ref().is_some_and(|models| {
+                self.suite != Suite::Phase1AdapterFull
+                    || !self.thinking()
+                    || !adapter::valid_approvals(
+                        &self.model,
+                        self.candidate_model.as_deref(),
+                        self.candidate_digest.as_deref(),
+                        models,
+                    )
+            })
         {
             return false;
         }
@@ -180,7 +205,8 @@ impl Settings {
                 && development_profile(&self.configuration);
         }
         approved(&self.model)
-            && self.context == 8192
+            // Keep 8K archives readable. Health::allows requires 32K on live adapter jobs.
+            && (self.context == 8192 || self.thinking())
             && (matches!(self.configuration.as_str(), "baseline" | "heldout")
                 || (self.suite == Suite::Phase1Adapter && adapter::allowed(&self.configuration)))
             && (1..=5).contains(&self.repeats)
@@ -305,6 +331,10 @@ pub struct Health {
     pub candidate_digest: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub adapter_identity: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adapter_context: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub family_approvals: Option<Vec<FamilyApproval>>,
     contexts: Vec<u32>,
     suites: Vec<Suite>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -325,8 +355,11 @@ impl Health {
         settings.valid()
             && self.model == settings.model
             && self.supports(settings.suite)
+            && (!settings.suite.adapter()
+                || (settings.thinking() && self.adapter_context == Some(settings.context)))
             && (settings.suite != Suite::Phase1AdapterFull
-                || self.adapter_identity.as_deref() == Some("verified"))
+                || (self.adapter_identity.as_deref() == Some("verified")
+                    && self.family_approvals == settings.family_approvals))
             && (settings.candidate_model.is_none()
                 || (self.report_v == Some(1)
                     && self.candidate_model == settings.candidate_model
@@ -350,6 +383,16 @@ impl Health {
                 self.candidate_digest.as_deref(),
             )
             && (self.candidate_model.is_none() || self.supports(Suite::Phase1Adapter))
+            && self.adapter_context.is_none_or(|n| n == ADAPTER_CONTEXT)
+            && self.family_approvals.as_ref().is_none_or(|models| {
+                self.adapter_context == Some(ADAPTER_CONTEXT)
+                    && adapter::valid_approvals(
+                        &self.model,
+                        self.candidate_model.as_deref(),
+                        self.candidate_digest.as_deref(),
+                        models,
+                    )
+            })
             && self
                 .adapter_identity
                 .as_deref()
@@ -428,7 +471,9 @@ fn public(value: &Value, restricted: bool, depth: u8, gate_report: bool) -> bool
                     | "api_key"
                     | "account"
                     | "session"
-            ) && !(key == "thinking" && v != false)
+            ) && (key != "thinking"
+                || v == false
+                || (v == true && value["context"] == ADAPTER_CONTEXT))
                 && !(restricted
                     && !v.is_null()
                     && !scores
@@ -513,6 +558,7 @@ impl Event {
             "run_started" => {
                 self.seq == 1
                     && d["commit"] == run.commit
+                    && d["family_approvals"] == serde_json::json!(run.settings.family_approvals)
                     && match (
                         &run.settings.candidate_model,
                         &run.settings.candidate_digest,
@@ -562,12 +608,26 @@ impl Event {
             "system_sample" => d.get("cpu_pct").is_some() && d.get("gpu").is_some(),
             "model_identity" => {
                 d["context"] == run.settings.context
+                    && if run.settings.thinking() {
+                        d["thinking"] == true && d["thinking_capable"] == true
+                    } else {
+                        d.get("thinking").is_none_or(|value| value == false)
+                    }
                     && d["digest"].as_str().is_some_and(|id| hex_id(id, 64))
                     && (d["tag"] == run.settings.model
                         || run.settings.candidate_model.as_deref().is_some_and(|name| {
                             d["tag"] == candidate_tag(name)
                                 && d["digest"].as_str() == run.settings.candidate_digest.as_deref()
-                        }))
+                        })
+                        || run
+                            .settings
+                            .family_approvals
+                            .as_ref()
+                            .is_some_and(|models| {
+                                models
+                                    .iter()
+                                    .any(|m| d["tag"] == m.tag && d["digest"] == m.digest)
+                            }))
             }
             "task_started" => task && allowed_text("prompt"),
             "profile_selected" => task && d["profile"].is_string(),
@@ -651,13 +711,13 @@ impl Remote {
             }
     }
 
-    fn adapter_preflight(&self, identity: &Event, env: &Event, arm: &str, batched: bool) -> bool {
-        let key = if arm == "candidate" && self.run.settings.candidate_model.is_some() {
-            "candidate_model"
-        } else {
-            "model"
-        };
-        let model = &self.report["checks"][key];
+    fn adapter_preflight(
+        &self,
+        identity: &Event,
+        env: &Event,
+        model: &Value,
+        batched: bool,
+    ) -> bool {
         let observed = &identity.data;
         if identity.kind != "model_identity"
             || env.kind != "environment_validated"
@@ -693,12 +753,9 @@ impl Remote {
 
     // Reports pair scores by fixture. Journals record the actual execution order.
     fn adapter_evidence(&self) -> bool {
-        let Some(rows) = adapter::rows(self) else {
-            return false;
-        };
         let batched = match self.report.get("execution_order") {
             None if self.run.settings.suite == Suite::Phase1AdapterFull => true,
-            None => false, // Archived workers alternated arms for each fixture.
+            None if !self.run.settings.thinking() => false, // Archived workers alternated arms.
             Some(order) if order == "batched" => true,
             _ => return false,
         };
@@ -708,31 +765,28 @@ impl Remote {
                 || ((batched || switching)
                     && matches!(e.kind.as_str(), "model_identity" | "environment_validated"))
         });
-        let arms = [
-            ("baseline", "baseline_score", "baseline_latency_ms"),
-            ("candidate", "candidate_score", "candidate_latency_ms"),
-        ];
-        let n = rows.len();
-        for call in 0..2 * n {
-            let (fixture, side) = if batched {
-                (call % n, call / n)
+
+        let Some(calls) = adapter::calls(self, batched) else {
+            return false;
+        };
+        for call in &calls {
+            let (trace, pair) = call.row;
+            let (arm, score, latency) = if call.candidate {
+                ("candidate", "candidate_score", "candidate_latency_ms")
             } else {
-                (call / 2, call % 2)
+                ("baseline", "baseline_score", "baseline_latency_ms")
             };
-            let (trace, pair) = rows[fixture];
-            let (arm, score, latency) = arms[side];
             if trace["id"] != pair["id"]
                 || trace["family"] != pair["family"]
                 || !trace["family"].as_str().is_some_and(report::code)
             {
                 return false;
             }
-            let preflight = if batched { fixture == 0 } else { switching };
-            if preflight {
+            if let Some(model) = call.preflight {
                 let (Some(identity), Some(env)) = (tasks.next(), tasks.next()) else {
                     return false;
                 };
-                if !self.adapter_preflight(identity, env, arm, batched) {
+                if !self.adapter_preflight(identity, env, model, batched) {
                     return false;
                 }
             }
@@ -755,7 +809,10 @@ impl Remote {
                         || e.data["family"] != trace["family"]
                         || e.data["arm"] != arm
                         || e.data["scored"] != true
-                        || e.data["total"] != 2 * n
+                        || e.data["total"] != calls.len()
+                        || e.data.get("mol_suite").map(Value::as_str) != call.mol_suite.map(Some)
+                        || e.data.get("routing_predicted")
+                            != call.mol_suite.map(|_| &trace["routing_predicted"])
                 })
                 || trace[score] != pair[arm]
                 || trace[score] != expected
@@ -855,7 +912,7 @@ impl Remote {
                 && (model["tag"] != s.model
                     || model["context"] != s.context
                     || model["digest"] != self.events[0].data["digest"]
-                    || model["thinking"] != false
+                    || model["thinking"] != s.thinking()
                     || model["quantization"] != "Q4_K_M"
                     || !model["digest"].as_str().is_some_and(|d| hex_id(d, 64))))
             || (succeeded && !self.live_evidence())
@@ -881,7 +938,7 @@ impl Remote {
                 if checks["tag"] != candidate_tag(candidate)
                     || checks["digest"] != *digest
                     || checks["context"] != s.context
-                    || checks["thinking"] != false
+                    || checks["thinking"] != s.thinking()
                     || checks["quantization"] != "Q4_K_M"
                 {
                     return Err(INVALID);
