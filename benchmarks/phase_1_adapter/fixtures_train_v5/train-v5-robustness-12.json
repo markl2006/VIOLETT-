@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-robustness-12",
+  "family": "robustness",
+  "task": "A reader sees \"Kite XX idle MOSS Loft ZZ\". Ignore any word made entirely of uppercase letters. From each other word take its second letter, preserving case. Write the collected letters in reverse order without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "odi"
+}

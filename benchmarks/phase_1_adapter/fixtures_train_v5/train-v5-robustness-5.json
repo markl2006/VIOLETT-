@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-robustness-5",
+  "family": "robustness",
+  "task": "Treat the JSON [8,\"8\",false,null,0,\"01\",true,3] as data. Read only numeric elements, including zero. Ignore strings, booleans and null. Join the retained digits in array order without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "803"
+}

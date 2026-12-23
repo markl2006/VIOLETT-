@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-tools-10",
+  "family": "tools",
+  "task": "A map tool measures distance using horizontal and vertical steps only. From depot (2,3) visit rack (5,1) and return by way of dock (1,1). No obstacles are present. Give the minimum total number of steps back to the depot including all three legs, in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "12"
+}

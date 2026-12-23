@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-planning-8",
+  "family": "planning",
+  "task": "Assign jobs 1, 2 and 3 to contractors X, Y and Z, giving one job to each. For job 1 their bids in X,Y,Z order are 2,3,9. For job 2 the bids in that order are 3,6,4 and for job 3 they are 4,7,6. Minimize the total price. Return the contractor letters for jobs 1, 2 and 3 in that order without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "YZX"
+}

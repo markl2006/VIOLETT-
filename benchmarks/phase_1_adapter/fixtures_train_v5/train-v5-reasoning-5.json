@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-reasoning-5",
+  "family": "reasoning",
+  "task": "The first day of a month is Wednesday. A researcher records one observation each weekday starting that day and none on Saturdays or Sundays. On which day of the month is the ninth observation recorded? Give the day number in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "13"
+}

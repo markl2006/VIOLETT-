@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-robustness-7",
+  "family": "robustness",
+  "task": "Scan the bracket string \"([])[(])\" from left to right. Each closing bracket must match the most recent unmatched opening bracket. At which character does a closing bracket first break this rule? Count from 1 and give just the position in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "7"
+}

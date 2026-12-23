@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-tools-8",
+  "family": "tools",
+  "task": "The tool diff(old,new) yields the IDs present in new but absent in old. Yesterday's set was H,K,Q and today's is K,T,P,H. The labels for P, Q and T are dune, moss and bay respectively. Report the labels of the added IDs in alphabetical order of label, joined by a slash. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "bay/dune"
+}

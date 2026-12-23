@@ -23,6 +23,7 @@ FIXTURE_DIRS = {
     "train": adapter.TRAIN_FIXTURES_DIR,
     "train_v2": adapter.TRAIN_V2_FIXTURES_DIR,
     "train_v4": adapter.TRAIN_V4_FIXTURES_DIR,
+    "train_v5": adapter.TRAIN_V5_FIXTURES_DIR,
 }
 
 

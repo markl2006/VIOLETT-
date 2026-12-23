@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-memory-11",
+  "family": "memory",
+  "task": "For each of three rounds, the two highest scores earn a star. The scores for Ina, Leo and Mae respectively are (5,9,7), then (8,7,4), then (6,3,9). Keep all stars across rounds. List the first initials of those who earned a star in both the first and last rounds, in alphabetical order. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "M"
+}

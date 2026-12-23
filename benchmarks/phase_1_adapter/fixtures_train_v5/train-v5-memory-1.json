@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-memory-1",
+  "family": "memory",
+  "task": "Which hand holds the marble at the end? It starts in Jo's left hand. Jo passes it to Ari's right hand. Ari puts it on the table. Jo picks it up with the right hand, then switches hands. Write the owner's name and hand as Name-L or Name-R. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "Jo-L"
+}

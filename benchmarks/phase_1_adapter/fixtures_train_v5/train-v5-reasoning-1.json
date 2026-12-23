@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-reasoning-1",
+  "family": "reasoning",
+  "task": "Every parcel marked EXPRESS has a seal. At least one parcel from Riga is marked EXPRESS. Which claim must follow? A. Every sealed parcel came from Riga. B. Some parcel from Riga has a seal. C. All parcels from Riga are marked EXPRESS. Give just the uppercase option letter. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "B"
+}

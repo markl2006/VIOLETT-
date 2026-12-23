@@ -17,6 +17,7 @@ from benchmarks.phase_1_adapter.evaluate import (
     TRAIN_FIXTURES_DIR,
     TRAIN_V2_FIXTURES_DIR,
     TRAIN_V4_FIXTURES_DIR,
+    TRAIN_V5_FIXTURES_DIR,
     evaluate,
 )
 from violett.prime.gate import gate, load_fixtures, score
@@ -33,6 +34,7 @@ FIXTURES_PER_FAMILY = {
     TRAIN_V2_FIXTURES_DIR: 6,
     TRAIN_V3_FIXTURES_DIR: 8,
     TRAIN_V4_FIXTURES_DIR: 8,
+    TRAIN_V5_FIXTURES_DIR: 12,
 }
 BASELINE = "qwen3.5:9b"
 CANDIDATE = "violett-adapter-1:latest"
@@ -90,7 +92,13 @@ def test_training_heldout_and_retention_are_disjoint():
 
 @pytest.mark.parametrize(
     "directory",
-    [TRAIN_FIXTURES_DIR, TRAIN_V2_FIXTURES_DIR, TRAIN_V4_FIXTURES_DIR, HELDOUT_EXT_FIXTURES_DIR],
+    [
+        TRAIN_FIXTURES_DIR,
+        TRAIN_V2_FIXTURES_DIR,
+        TRAIN_V4_FIXTURES_DIR,
+        TRAIN_V5_FIXTURES_DIR,
+        HELDOUT_EXT_FIXTURES_DIR,
+    ],
 )
 def test_selected_set_resolves_outside_repo(monkeypatch, tmp_path, unload, directory):
     fixtures = load_fixtures(directory)

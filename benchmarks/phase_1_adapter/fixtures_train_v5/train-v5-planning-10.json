@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-planning-10",
+  "family": "planning",
+  "task": "Start at station S and collect a pass at H before reaching D. Each entry gives a one-way leg and its duration in minutes. SM 2, SH 7, MH 2, MD 1, HT 3, TD 2, HD 6. Transfers and collecting the pass take no time. Spell the quickest valid journey as station letters from S to D, with no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "SMHTD"
+}

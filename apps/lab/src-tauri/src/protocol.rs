@@ -176,7 +176,7 @@ impl Settings {
                 || (self.suite == Suite::Phase1Adapter
                     && matches!(
                         self.configuration.as_str(),
-                        "heldout_ext" | "train" | "train_v2" | "train_v4"
+                        "heldout_ext" | "train" | "train_v2" | "train_v4" | "train_v5"
                     )))
             && (1..=5).contains(&self.repeats)
             && self.seed <= i32::MAX as u32
@@ -882,6 +882,7 @@ impl Remote {
                 "train" => "benchmarks/phase_1_adapter/fixtures_train",
                 "train_v2" => "benchmarks/phase_1_adapter/fixtures_train_v2",
                 "train_v4" => "benchmarks/phase_1_adapter/fixtures_train_v4",
+                "train_v5" => "benchmarks/phase_1_adapter/fixtures_train_v5",
                 _ => return Err(INVALID),
             };
             if !succeeded

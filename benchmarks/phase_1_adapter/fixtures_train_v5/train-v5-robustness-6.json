@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-robustness-6",
+  "family": "robustness",
+  "task": "The sequence is \"red fox blue red owl red red dog red\". Collect the word immediately after each red, skipping cases where that next word is red or missing. Use the original sequence for every check. Join the collected words with a single hyphen and no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "fox-owl-dog"
+}

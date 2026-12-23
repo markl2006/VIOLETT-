@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-planning-11",
+  "family": "planning",
+  "task": "Seat F, H, L, N, P and R around a circular table with six equally spaced seats. R sits immediately clockwise from H and N immediately clockwise from F. P sits directly opposite L. H cannot be next to P, including across the end of the written list. Starting at H, write all six initials clockwise without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "HRPFNL"
+}

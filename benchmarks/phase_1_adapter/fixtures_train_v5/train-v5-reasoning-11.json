@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-reasoning-11",
+  "family": "reasoning",
+  "task": "A jug contains 42 ml of a uniformly mixed drink with water and syrup in a 5 to 2 ratio by volume. Pour away one third of the drink and add 6 ml of pure syrup. Give the new water-to-syrup ratio in lowest whole numbers separated by a colon without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "10:7"
+}

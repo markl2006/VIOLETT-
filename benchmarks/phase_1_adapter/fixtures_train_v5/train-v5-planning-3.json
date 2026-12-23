@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-planning-3",
+  "family": "planning",
+  "task": "Give each act A, E, I, O, U and Y a different position from 1 through 6. The positions of A and U must sum to 7. Exactly two acts go between O and Y. E performs directly before I. Y performs earlier than U, and O earlier than E. Write the running order in uppercase without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "AOEIYU"
+}

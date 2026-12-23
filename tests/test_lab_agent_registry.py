@@ -220,6 +220,7 @@ class RegistryTests(unittest.TestCase):
             ("heldout", adapter.HELDOUT_FIXTURES_DIR),
             ("heldout_ext", adapter.HELDOUT_EXT_FIXTURES_DIR),
             ("train_v4", adapter.TRAIN_V4_FIXTURES_DIR),
+            ("train_v5", adapter.TRAIN_V5_FIXTURES_DIR),
         ):
             with self.subTest(configuration=configuration):
                 self._verify_distinct_arms(configuration, directory)
@@ -447,26 +448,25 @@ class RegistryTests(unittest.TestCase):
             {"configuration": "../other"},
             {"configuration": "heldout", "seed": 72},
             {"configuration": "heldout", "repeats": 2},
-            {"configuration": "heldout_ext", "seed": 72},
-            {"configuration": "heldout_ext", "repeats": 2},
-            {"suite": "qualification", "configuration": "heldout_ext"},
-            {"suite": "diagnostic", "configuration": "heldout_ext"},
-            {"configuration": "train", "seed": 72},
-            {"configuration": "train", "repeats": 2},
-            {"suite": "qualification", "configuration": "train"},
-            {"suite": "diagnostic", "configuration": "train"},
-            {"configuration": "train_v2", "seed": 72},
-            {"configuration": "train_v2", "repeats": 2},
-            {"suite": "qualification", "configuration": "train_v2"},
-            {"suite": "diagnostic", "configuration": "train_v2"},
-            {"configuration": "train_v4", "seed": 72},
-            {"configuration": "train_v4", "repeats": 2},
-            {"suite": "qualification", "configuration": "train_v4"},
-            {"suite": "diagnostic", "configuration": "train_v4"},
             {"repeats": 2},
         ):
             with self.subTest(override=override), self.assertRaises(Fault):
                 Settings.parse(options | override, CONFIG)
+
+    def test_adapter_only_sets_keep_fixed_settings(self):
+        for configuration in ("heldout_ext", "train", "train_v2", "train_v4", "train_v5"):
+            options = request(suite=SUITE, configuration=configuration)["settings"]
+            for override in (
+                {"seed": 72},
+                {"repeats": 2},
+                {"suite": "qualification"},
+                {"suite": "diagnostic"},
+            ):
+                with (
+                    self.subTest(configuration=configuration, override=override),
+                    self.assertRaises(Fault),
+                ):
+                    Settings.parse(options | override, CONFIG)
 
     def test_agent_rejects_unapproved_paths_before_inference(self):
         fixture = Fixture()
@@ -477,6 +477,7 @@ class RegistryTests(unittest.TestCase):
             adapter.TRAIN_FIXTURES_DIR + "/../fixtures_heldout",
             adapter.TRAIN_V2_FIXTURES_DIR + "/../fixtures_heldout",
             adapter.TRAIN_V4_FIXTURES_DIR + "/../fixtures_heldout_ext",
+            adapter.TRAIN_V5_FIXTURES_DIR + "/../fixtures_heldout_ext",
         ):
             with self.subTest(path=path), self.assertRaisesRegex(Fault, "invalid_request"):
                 asyncio.run(run_adapter(fixture.provider, CONFIG.digest, fixtures_dir=path))
@@ -499,6 +500,7 @@ class RegistryTests(unittest.TestCase):
             ("train", "benchmarks/phase_1_adapter/fixtures_train", 10),
             ("train_v2", "benchmarks/phase_1_adapter/fixtures_train_v2", 30),
             ("train_v4", "benchmarks/phase_1_adapter/fixtures_train_v4", 40),
+            ("train_v5", "benchmarks/phase_1_adapter/fixtures_train_v5", 60),
         ):
             with self.subTest(configuration=configuration):
                 self._verify_adapter_run(configuration, directory, count)

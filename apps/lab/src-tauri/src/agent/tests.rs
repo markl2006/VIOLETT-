@@ -22,7 +22,7 @@ fn settings(suite: Suite) -> Settings {
 
 #[test]
 fn additional_fixtures_are_exclusive_to_the_adapter() {
-    for configuration in ["heldout_ext", "train", "train_v2", "train_v4"] {
+    for configuration in ["heldout_ext", "train", "train_v2", "train_v4", "train_v5"] {
         let mut s = settings(Suite::Phase1Adapter);
         s.configuration = configuration.into();
         assert!(s.valid());
@@ -733,6 +733,7 @@ fn private_agent_contract() {
         (Suite::Phase1Adapter, "train", 1),
         (Suite::Phase1Adapter, "train_v2", 1),
         (Suite::Phase1Adapter, "train_v4", 1),
+        (Suite::Phase1Adapter, "train_v5", 1),
         (Suite::Qualification, "baseline", 1),
         (Suite::Qualification, "heldout", 1),
         (Suite::Ifeval, "baseline", 1),
@@ -848,6 +849,7 @@ fn private_agent_contract() {
                 "train" => ("benchmarks/phase_1_adapter/fixtures_train", 10),
                 "train_v2" => ("benchmarks/phase_1_adapter/fixtures_train_v2", 30),
                 "train_v4" => ("benchmarks/phase_1_adapter/fixtures_train_v4", 40),
+                "train_v5" => ("benchmarks/phase_1_adapter/fixtures_train_v5", 60),
                 _ => unreachable!(),
             };
             assert_eq!(report["suite"], "phase_1_adapter");

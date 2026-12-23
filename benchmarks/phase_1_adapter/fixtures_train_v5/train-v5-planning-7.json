@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-planning-7",
+  "family": "planning",
+  "task": "Move a robot from (0,0) to (3,2). A command E adds one to x and N adds one to y. These are the only commands. It may never enter (0,1), (2,0) or (2,2). Give the five commands in order as one uppercase string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "ENEEN"
+}

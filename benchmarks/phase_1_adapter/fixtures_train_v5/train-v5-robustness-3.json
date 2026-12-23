@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-robustness-3",
+  "family": "robustness",
+  "task": "The entries are -1.4 -0.0 2.3 -4 -3.22 -0.8 +5.0 -12.5. Keep strictly negative values written with a minus sign, exactly one digit on each side of the decimal point and no other characters. Join them in input order with a slash and no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "-1.4/-0.8"
+}

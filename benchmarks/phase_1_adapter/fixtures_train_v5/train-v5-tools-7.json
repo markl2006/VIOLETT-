@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-tools-7",
+  "family": "tools",
+  "task": "A weather tool reports temperatures as tenths of a degree. It returns a low of -36 and a high of 82. A display expects the midpoint of the low and high in degrees, with exactly one decimal place and no unit. What should it show? Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "2.3"
+}

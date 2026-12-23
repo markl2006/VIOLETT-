@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-robustness-8",
+  "family": "robustness",
+  "task": "The entries are \"Jay Nia jay Sol NIA Kit\". Remove all instances of Sol. For each remaining name keep its first occurrence only, treating different capitalization as the same name. Use the original spelling and order of the kept entries, joined with commas without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "Jay,Nia,Kit"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v5-robustness-4",
+  "family": "robustness",
+  "task": "An invitation list in order reads Leon, Bea, Zed, Mira, Ash. Exclude Leon, Zed and Ash unless they have a gold pass. Only Ash and Bea have gold passes. Give the initials of those still invited in list order as uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "BMA"
+}
