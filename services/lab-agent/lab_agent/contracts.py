@@ -28,6 +28,8 @@ PILOTS = (*RESEARCH, "phase_f")
 MODELS = ("qwen3.5:9b", "qwen3.5:9b-q4_K_M")
 _LOCAL_TAG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*(?::[A-Za-z0-9_][A-Za-z0-9_.-]*)?")
 CONTEXT = 8192
+ADAPTER_CONTEXT = 32768
+FAMILIES = ("memory", "planning", "reasoning", "robustness", "tools")
 EVENT_LIMIT = 64 * 1024
 REPORT_LIMIT = 8 * 1024 * 1024
 TRACE_LIMIT = 16 * 1024 * 1024
@@ -214,7 +216,11 @@ def check_artifact(
             scores = gate_report and name == "result" and type(child) is dict
             require(
                 key not in _PRIVATE
-                and (key != "thinking" or child is False)
+                and (
+                    key != "thinking"
+                    or child is False
+                    or (child is True and value.get("context") == ADAPTER_CONTEXT)
+                )
                 and not (restricted and child is not None and key in _HELD_OUT and not scores),
                 "restricted_artifact",
             )
@@ -235,6 +241,7 @@ class Config:
     model: str = MODELS[0]
     candidate_model: str | None = None
     candidate_digest: str | None = None
+    candidate_models_by_family: dict[str, dict[str, str]] | None = None
 
     def __post_init__(self) -> None:
         require(hex_id(self.commit, 40), "invalid_commit")
@@ -257,6 +264,48 @@ class Config:
                 "invalid_candidate_model",
             )
             require(hex_id(self.candidate_digest, 64), "invalid_candidate_digest")
+
+        families = self.candidate_models_by_family
+        if families is not None:
+            require(
+                type(families) is dict and set(families) == set(FAMILIES), "model_identity_mismatch"
+            )
+            tags = set()
+            for family in FAMILIES:
+                entry = families[family]
+                require(
+                    type(entry) is dict and entry.keys() == {"tag", "digest"},
+                    "model_identity_mismatch",
+                )
+                name = entry["tag"]
+                require(
+                    type(name) is str
+                    and len(name) <= 128
+                    and _LOCAL_TAG.fullmatch(name) is not None
+                    and not name.lower().endswith((":local", ":cloud", "-cloud"))
+                    and canonical_tag(name) != self.model
+                    and canonical_tag(name) not in tags
+                    and hex_id(entry["digest"], 64),
+                    "model_identity_mismatch",
+                )
+                if self.candidate_model and canonical_tag(name) == canonical_tag(
+                    self.candidate_model
+                ):
+                    require(entry["digest"] == self.candidate_digest, "model_identity_mismatch")
+                tags.add(canonical_tag(name))
+
+    def family_approvals(self) -> list[Row] | None:
+        models = self.candidate_models_by_family
+        if models is None:
+            return None
+        return [
+            {
+                "family": family,
+                "tag": canonical_tag(models[family]["tag"]),
+                "digest": models[family]["digest"],
+            }
+            for family in FAMILIES
+        ]
 
     def to_wire(self) -> Row:
         return {key: value for key, value in asdict(self).items() if value is not None}
@@ -285,6 +334,7 @@ class Settings:
     seed: int
     candidate_model: str | None = None
     candidate_digest: str | None = None
+    family_approvals: list[Row] | None = None
 
     def to_wire(self) -> Row:
         """Preserve the six-field representation for legacy clients and A/A replay."""
@@ -292,25 +342,35 @@ class Settings:
 
     @classmethod
     def parse(cls, obj: Row, config: Config) -> "Settings":
-        optional = {"candidate_model", "candidate_digest"}
+        pair = {"candidate_model", "candidate_digest"}
+        optional = pair | {"family_approvals"}
         require(
             type(obj) is dict and obj.keys() - optional == cls.__annotations__.keys() - optional
         )
         settings = cls(**obj)
         require(settings.suite in SUITES + LANDSCAPE + PILOTS and settings.model == config.model)
-        require(type(settings.context) is int and settings.context == CONTEXT)
+        context = ADAPTER_CONTEXT if settings.suite in ADAPTERS else CONTEXT
+        require(type(settings.context) is int and settings.context == context)
+        if "family_approvals" in obj:
+            require(
+                settings.suite == "phase_1_adapter_full"
+                and settings.family_approvals is not None
+                and settings.family_approvals == config.family_approvals(),
+                "model_identity_mismatch",
+            )
         require(type(settings.repeats) is int and 1 <= settings.repeats <= 5)
         require(type(settings.seed) is int and 0 <= settings.seed <= 2**31 - 1)
         if settings.suite == "phase_1_adapter_full":
             require(config.candidate_model is not None, "unapproved_candidate")
-            if not obj.keys() & optional:
+            settings = replace(settings, family_approvals=config.family_approvals())
+            if not obj.keys() & pair:
                 settings = replace(
                     settings,
                     candidate_model=config.candidate_model,
                     candidate_digest=config.candidate_digest,
                 )
             require(settings.candidate_model == config.candidate_model, "unapproved_candidate")
-        if obj.keys() & optional:
+        if obj.keys() & pair:
             require(settings.suite in ADAPTERS and type(settings.candidate_model) is str)
             require("candidate_digest" not in obj or type(settings.candidate_digest) is str)
             model, digest = config.resolve_candidate(
@@ -398,6 +458,8 @@ class Health(Sample):
     digest: str
     candidate_model: NotRequired[str]
     candidate_digest: NotRequired[str]
+    adapter_context: NotRequired[int]
+    family_approvals: NotRequired[list[Row]]
     contexts: list[int]
     suites: list[str]
     latest: Run | None

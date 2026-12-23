@@ -8,8 +8,9 @@ import httpx
 import pytest
 
 import train_lora_v3 as training
-from benchmarks.phase_1_adapter import evaluate as adapter
 from violett.prime.ollama import OllamaProvider
+from violett.prime.routing import Inference
+from violett.prime.types import Budget, Finish, Intent, Message, Sensitivity
 
 ROOT = Path(__file__).resolve().parents[1]
 ROW = {"id": "example", "task": "Compute two plus two.", "expected": "4"}
@@ -84,7 +85,22 @@ def test_training_probe_matches_real_provider_payload():
     provider = OllamaProvider(
         training.HOST, training.BASE_TAG, deterministic=True, transport=httpx.MockTransport(handle)
     )
-    assert asyncio.run(adapter._answer(provider, ROW["task"])) == "4"
+
+    async def legacy_chat():
+        prompt = Inference(
+            ROW["task"],
+            Intent.QUESTION,
+            "",
+            Sensitivity.P2,
+            (),
+            "",
+            messages=(Message("user", ROW["task"]),),
+            think=False,
+        )
+        budget = Budget(context_tokens=6144, output_tokens=2048, seconds=120)
+        return [part async for part in provider.stream(prompt, budget)]
+
+    assert asyncio.run(legacy_chat()) == ["4", Finish("stop")]
     assert chats == [training.chat_body(training.BASE_TAG, ROW["task"])]
 
 

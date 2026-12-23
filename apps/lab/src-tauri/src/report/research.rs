@@ -616,6 +616,7 @@ mod tests {
             "landscape":{"v":1,"ready":true},"suites":["ifeval","mmlu_pro"]});
         let health = |m: &Value| serde_json::from_value::<Health>(m.clone()).unwrap();
         let mut settings = Settings {
+            family_approvals: None,
             suite: Suite::AssistantPilot,
             configuration: "baseline".into(),
             seed: 313,

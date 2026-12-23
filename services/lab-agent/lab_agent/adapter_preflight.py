@@ -6,10 +6,10 @@ import httpx
 
 from benchmarks.diagnostics import _models, model_details
 from benchmarks.local_models import _metadata
-from violett.prime.ollama import OllamaProvider
+from benchmarks.phase_1_adapter.evaluate import benchmark_provider
 from violett.prime.routing import ModelError
 
-from .contracts import CONTEXT, Config, Row, canonical_tag, require
+from .contracts import ADAPTER_CONTEXT, Config, Row, canonical_tag, require
 
 _URL = "http://127.0.0.1:11434"
 _PROBE_ERRORS = (
@@ -28,10 +28,17 @@ def approved_pair(config: Config) -> dict[str, str]:
         config.candidate_model is not None and config.candidate_digest is not None,
         "unapproved_candidate",
     )
-    return {
-        config.model: config.digest,
-        canonical_tag(config.candidate_model): config.candidate_digest,
-    }
+    return approved_pins(config)
+
+
+def approved_pins(config: Config) -> dict[str, str]:
+    """All configured local pins, including an optional single-candidate approval."""
+    pins = {config.model: config.digest}
+    if config.candidate_model and config.candidate_digest:
+        pins[canonical_tag(config.candidate_model)] = config.candidate_digest
+    for row in config.family_approvals() or ():
+        pins[row["tag"]] = row["digest"]
+    return pins
 
 
 async def verify_pins(client: httpx.AsyncClient, pins: dict[str, str]) -> None:
@@ -66,7 +73,7 @@ async def stop_models(*tags: str) -> None:
 
 
 async def probe_pair(pins: dict[str, str], *, clear: bool = False) -> dict[str, Row]:
-    """Read both pins before stopping and bind the cold metadata to both subsequent arms."""
+    """Verify every pin before stopping and bind cold metadata to subsequent arms."""
     identities = {}
     try:
         async with httpx.AsyncClient(
@@ -77,14 +84,24 @@ async def probe_pair(pins: dict[str, str], *, clear: bool = False) -> dict[str, 
                 await stop_models(*pins)
             await verify_pins(client, pins)
             for tag, digest in pins.items():
-                provider = OllamaProvider(_URL, tag, context=CONTEXT, deterministic=True)
-                info = await _metadata(client, "show", model=tag, options={"num_ctx": CONTEXT})
+                provider = benchmark_provider(tag)
+                info = await _metadata(
+                    client, "show", model=tag, options={"num_ctx": ADAPTER_CONTEXT}
+                )
                 if not isinstance(info.get("template"), str) or not info["template"].strip():
                     raise ModelError("model_identity_mismatch")
                 details = model_details(info, provider, "Q4_K_M")
+                serving = info.get("serving_context_length")
+                if serving is not None and (type(serving) is not int or serving < ADAPTER_CONTEXT):
+                    raise ModelError("model_identity_mismatch")
                 identities[tag] = {**details, "digest": digest}
             # Approval pins the blobs. Adapters must also retain the base chat template.
             if len({model["template_sha256"] for model in identities.values()}) != 1:
+                raise ModelError("model_identity_mismatch")
+            if (
+                len(pins) > 2
+                and len({model["advertised_context"] for model in identities.values()}) != 1
+            ):
                 raise ModelError("model_identity_mismatch")
     except _PROBE_ERRORS as exc:
         if isinstance(exc, ModelError) and exc.code == "residency_not_cleared":
@@ -94,16 +111,16 @@ async def probe_pair(pins: dict[str, str], *, clear: bool = False) -> dict[str, 
 
 
 def identity_status(approved: Config) -> str:
-    """Only inspect metadata from an authenticated health request. Do not stop or load."""
-    if approved.candidate_model is None:
+    """Read-only identity probe for local configuration or authenticated health."""
+    if approved.candidate_model is None and not approved.candidate_models_by_family:
         return "unapproved_candidate"
 
     async def check() -> None:
         async with asyncio.timeout(3):
-            await probe_pair(approved_pair(approved))
+            await probe_pair(approved_pins(approved))
 
     try:
         asyncio.run(check())
     except (TimeoutError, ModelError):
         return "model_identity_mismatch"
-    return "verified"
+    return "verified" if approved.candidate_model else "unapproved_candidate"

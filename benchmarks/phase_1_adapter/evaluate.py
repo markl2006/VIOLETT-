@@ -34,7 +34,8 @@ TRAIN_V4_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train_v4"
 TRAIN_V5_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train_v5"
 TRAIN_V6_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train_v6"
 _URL = "http://127.0.0.1:11434"
-_BUDGET = Budget(context_tokens=6144, output_tokens=2048, seconds=120)
+CONTEXT = 32768
+_BUDGET = Budget(context_tokens=8192, output_tokens=24576, seconds=900)
 
 
 def fixture_path(directory: str) -> Path:
@@ -64,7 +65,7 @@ async def _answer(provider: OllamaProvider, text: str) -> str:
         (),
         "",
         messages=(Message("user", text),),
-        think=False,
+        think=True,
     )
     parts = []
     finish = None
@@ -86,7 +87,7 @@ async def _answer(provider: OllamaProvider, text: str) -> str:
 
 
 async def _call(
-    provider: OllamaProvider, fixture: Fixture, arm: str, total: int
+    provider: OllamaProvider, fixture: Fixture, arm: str, total: int, **routing: str
 ) -> tuple[str, float, float]:
     fields = {
         "task": fixture.id,
@@ -95,6 +96,7 @@ async def _call(
         "repeat": 1,
         "total": total,
         "scored": True,
+        **routing,
     }
     lab_trace.emit("task_started", **fields, restricted=True)
     output = None
@@ -169,6 +171,18 @@ async def evaluate(
     return _report(models, directory, fixtures, traces, baseline, candidate)
 
 
+def benchmark_provider(tag: str) -> OllamaProvider:
+    return OllamaProvider(_URL, tag, context=CONTEXT, allow_thinking=True, deterministic=True)
+
+
+def check_provider(active: OllamaProvider, requested: str) -> None:
+    # The Agent may resolve a bare name to :latest, never retag a pinned model.
+    if active.model != requested and (":" in requested or active.model != requested + ":latest"):
+        raise ModelError("invalid_model")
+    if not active.allow_thinking or not active.deterministic or active.context != CONTEXT:
+        raise ModelError("invalid_provider")
+
+
 async def _batches(
     models: dict,
     fixtures: list[Fixture],
@@ -177,25 +191,20 @@ async def _batches(
     arm_context: ArmContext | None,
     between: Callable[[], Awaitable[None]] | None,
     verify: Verify | None = None,
+    extra_calls: int = 0,
 ) -> tuple[list[dict], dict[str, str], dict[str, str]]:
-    total = 2 * len(fixtures)
+    total = 2 * len(fixtures) + extra_calls
     traces = [{"id": f.id, "family": f.family} for f in fixtures]
     # Stdout is reserved for worker frames. Never let print fall back to it.
     debug = sys.stderr if os.environ.get("VIOLETT_DEBUG_RAW") == "1" else None
 
     async def batch(arm: str) -> dict[str, str]:
         requested = models[f"{arm}_model"]
-        provider = OllamaProvider(_URL, requested, allow_thinking=False, deterministic=True)
+        provider = benchmark_provider(requested)
         context = arm_context(provider) if arm_context else nullcontext((provider, None))
         outputs = {}
         async with context as (active, check):
-            # The Agent may resolve a bare name to :latest, never retag a pinned model.
-            if active.model != requested and (
-                ":" in requested or active.model != requested + ":latest"
-            ):
-                raise ModelError("invalid_model")
-            if active.allow_thinking or not active.deterministic:
-                raise ModelError("invalid_provider")
+            check_provider(active, requested)
             if debug is not None:
                 print(
                     f"phase_1_adapter batch arm={arm} model={active.model} "

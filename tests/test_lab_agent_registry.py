@@ -48,7 +48,7 @@ class PairedFixture(Fixture):
         path = request.url.path
         if path == "/api/show":
             tag = json.loads(request.content)["model"]
-            assert tag in (self.provider.model, CANDIDATE + ":latest")
+            assert tag in self.tags
             self.probes.append(tag)
             info = super().handle(request).json()
             info["capabilities"].append("thinking")
@@ -89,7 +89,7 @@ class PairedFixture(Fixture):
                         "digest": self.tags[self.resident],
                         "size": 5 << 30,
                         "size_vram": 5 << 30,
-                        "context_length": 8192,
+                        "context_length": 32768,
                     }
                 )
             return httpx.Response(200, json={"models": rows})
@@ -112,7 +112,7 @@ class PairedFixture(Fixture):
             body = json.loads(request.content)
             tag = body["model"]
             assert tag == self.probes[-1] and self.resident in (None, tag)
-            assert body["think"] is False
+            assert body["think"] is True
             self.resident = tag
             self.operations.append(("chat", tag))
             response = super().handle(request).json()
@@ -120,7 +120,6 @@ class PairedFixture(Fixture):
                 response["message"]["content"] = ""
                 response["done_reason"] = "length"
                 return httpx.Response(200, json=response)
-            response["message"].pop("thinking", None)
             if tag == CANDIDATE + ":latest" and self.fault == "changed":
                 self.tags[tag] = "0" * 64
             answers = self.baseline_answers if tag == self.provider.model else self.answers
@@ -281,12 +280,12 @@ class RegistryTests(unittest.TestCase):
             [body["messages"][0]["content"] for body in fixture.chats], [f.task for f in tasks] * 2
         )
         for body in fixture.chats:
-            self.assertIs(body["think"], False)
+            self.assertIs(body["think"], True)
             self.assertEqual(
                 body["options"],
                 {
-                    "num_ctx": 8192,
-                    "num_predict": 2048,
+                    "num_ctx": 32768,
+                    "num_predict": 24576,
                     "temperature": 0,
                     "seed": 42,
                     "top_p": 1,
@@ -390,7 +389,7 @@ class RegistryTests(unittest.TestCase):
         for fault, capable, default in (
             ("", True, True),
             ("legacy", True, None),
-            ("disabled", False, False),
+            ("mandatory", True, True),
         ):
             with self.subTest(fault=fault):
                 fixture = PairedFixture(CONFIG.model, CONFIG.digest)
@@ -405,13 +404,13 @@ class RegistryTests(unittest.TestCase):
                 for model in [*probes, checks["model"], checks["candidate_model"]]:
                     self.assertIs(model["thinking_capable"], capable)
                     self.assertIs(model["thinking_default"], default)
-                    self.assertIs(model["thinking"], False)
-                self.assertEqual([body["think"] for body in fixture.chats], [False] * 20)
+                    self.assertIs(model["thinking"], True)
+                self.assertEqual([body["think"] for body in fixture.chats], [True] * 20)
 
-    def test_no_nonthinking_result_when_ollama_cannot_disable_or_ignores_think(self):
+    def test_no_result_when_thinking_is_disabled_or_generation_hits_limit(self):
         for fault, error, calls in (
-            ("mandatory", "unsupported_model", 0),
-            ("ignored_think", "unexpected_thinking", 1),
+            ("disabled", "unsupported_model", 0),
+            ("ignored_think", "output_limit", 1),
         ):
             with self.subTest(fault=fault):
                 fixture = PairedFixture(CONFIG.model, CONFIG.digest)
@@ -468,12 +467,12 @@ class RegistryTests(unittest.TestCase):
         prompts = [[{"role": "user", "content": task}] for task in fixture.answers]
         self.assertEqual([body["messages"] for body in fixture.chats], prompts * 2)
         for body in fixture.chats:
-            self.assertIs(body["think"], False)
+            self.assertIs(body["think"], True)
             self.assertEqual(
                 body["options"],
                 {
-                    "num_ctx": 8192,
-                    "num_predict": 2048,
+                    "num_ctx": 32768,
+                    "num_predict": 24576,
                     "temperature": 0,
                     "seed": 42,
                     "top_p": 1,
@@ -611,7 +610,10 @@ class RegistryTests(unittest.TestCase):
                 fixture = PairedFixture(CONFIG.model, CONFIG.digest)
                 fixture.fault = fault
                 result = self._measure(self._paired_agent(fixture))
-                self.assertEqual(result["run"]["error"], "invalid_model")
+                self.assertEqual(
+                    result["run"]["error"],
+                    "unsupported_context" if fault == "context" else "invalid_model",
+                )
                 self.assertIsNone(result["report"])
                 self.assertEqual(len(fixture.chats), 10)
 

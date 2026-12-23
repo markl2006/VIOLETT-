@@ -1,11 +1,12 @@
 # Train a Phase 1 adapter on the Windows RTX 5080
 
-Use [scripts/train_adapter.py](../scripts/train_adapter.py) for adapters 3 through 8.
-Run the following PowerShell blocks in one session on the training PC. Training
+Use [scripts/train_adapter.py](../scripts/train_adapter.py) for the five v10
+family adapters or to reproduce versions 3 through 8. Run the setup and your
+chosen recipe in one PowerShell session on the training PC. Training
 runs outside the Lab scheduler. Keep the Agent idle, reserve the GPU for the
 trainer and use a local, cloud-disabled Ollama at `127.0.0.1:11434` with the
 approved `qwen3.5:9b` Q4_K_M installed. Allow about 80 GB of free disk space
-and enough system RAM for a BF16 CPU merge.
+per build, including intermediate weights, and enough RAM for a BF16 CPU merge.
 
 ## Match the deployed revision
 
@@ -97,6 +98,85 @@ the cache step above. Local Ollama remains available.
 $env:HF_HUB_OFFLINE = '1'
 $env:PYTHONUTF8 = '1'
 ollama ps
+```
+
+## Train the five v10 family adapters
+
+Start with no models listed by `ollama ps`. V10 uses the same pinned dependencies
+as v8. The teacher must advertise thinking and at least 32,768 tokens of context.
+Ollama must expose the GGUF vocabulary through verbose `/api/show` and the rendered
+template through `/api/chat` with `_debug_render_only=true`.
+
+**The first `--check-only` call generates and caches teacher responses.** It
+then verifies the training prompts and exits before fitting weights. To try
+one family, set `$families = @('planning')`. Each family starts from the pinned
+base in a new process.
+
+```powershell
+$families = @('memory', 'planning', 'reasoning', 'robustness', 'tools')
+foreach ($family in $families) {
+    & $py .\scripts\train_adapter.py --version 10 --family $family --repo $repo --check-only
+    if ($LASTEXITCODE) { throw "Teacher or prompt check failed for $family" }
+    & $py .\scripts\train_adapter.py --version 10 --family $family --repo $repo --llama-cpp $cpp --quantizer $quant
+    if ($LASTEXITCODE) { throw "Training or export failed for $family" }
+}
+```
+
+For a flat copy, put [train_lora_v10.py](../benchmarks/phase_1_adapter/train_lora_v10.py)
+beside `train_lora_v3.py` and `train_lora_v4.py` from **this revision**.
+Replace `.\scripts\train_adapter.py --version 10` in both commands with
+`C:\violett-adapter-test\train_lora_v10.py`. Keep `--family` and `--repo`.
+
+### What the teacher keeps
+
+V10 selects 36 tasks per family from `fixtures_train` and `fixtures_train_v2`
+through `fixtures_train_v5`. It excludes retention (`fixtures`), `fixtures_train_v6`,
+`fixtures_heldout` and `fixtures_heldout_ext`. The teacher receives one user
+message per task with `think=true`, `num_ctx=32768`, `num_predict=24576`,
+`temperature=0`, `seed=42`, `top_p=1` and `top_k=1`. The trainer requests a single
+JSON response, checks the resident tag, digest and context, then keeps only
+completed `stop` responses with nonblank `message.thinking` and `message.content`
+equal to the expected string, including whitespace. Look for
+`kept N/36 thinking traces` and the skipped count. The run stops if no examples
+qualify.
+
+### Cache and resume
+
+Keep `runtime/adapter-out-v10-<family>/thinking-traces.json` private. It contains
+the tasks, answers and raw teacher reasoning. Keep it out of source control,
+reports and support logs. The first run needs an empty or absent output directory.
+Later runs reuse the cache after checking the teacher digest, family, request
+settings, ordered fixture fingerprint, retained rows and counts. A mismatch
+stops the run. For a fresh collection, pass the same new, empty `--out`
+directory to both commands for that family.
+
+Training requires the cache to be the only file in that output directory.
+If conversion fails after saving the LoRA, repeat the export command with
+`--export-only`, the original cache and the saved weights in the same directory.
+The trainer refuses to overwrite existing Ollama tags. When restarting the loop,
+include only unfinished families.
+
+### Verify the prompts and imports
+
+For every retained task the pinned tokenizer's `apply_chat_template` with
+`add_generation_prompt=True` and `enable_thinking=True` must match Ollama's
+render byte for byte, ending with `<|im_start|>assistant\n<think>\n`. Prompt
+labels are masked with `-100`. The loss covers
+`{thinking}\n</think>\n\n{answer}` followed by the `<|im_end|>` EOS token.
+The trainer rejects token boundary mismatches and prompts over 8,192 tokens
+or targets over 24,576 tokens, including EOS. Long traces can still exhaust VRAM.
+
+Look for `N prompts matched` on both the base and the imported family tag,
+where `N` is the retained count. Record the printed training SHA-256 and full
+Ollama digest for each family. The hash covers the retained traces, so it can
+differ across teacher builds. Each output directory contains the LoRA, merged
+weights and `violett-adapter-v10-<family>-Q4_K_M.gguf`. Import creates
+`violett-adapter-v10-<family>:latest` with the base template and parameters.
+Training leaves Lab approvals unchanged.
+
+## Reproduce v8 or another historical recipe
+
+```powershell
 & $py .\scripts\train_adapter.py --version 8 --repo $repo --check-only
 if ($LASTEXITCODE) { throw 'Baseline prompt verification failed' }
 & $py .\scripts\train_adapter.py --version 8 --repo $repo --llama-cpp $cpp --quantizer $quant
@@ -111,9 +191,10 @@ at the checkout that contains the fixtures. The flat script retains the v6
 header verbatim, so its standalone `--help` still describes adapter 6. Confirm
 the v8 run prints `180 examples, 2 epochs, 72 updates, LR 5e-05`.
 
-The preflight requires an empty `ollama ps`. It compares every training prompt
-and used token ID against the baseline's installed renderer and GGUF vocabulary
-with `think=false`. It repeats these checks on the imported tag. Record the
+For v3 through v8 the preflight requires an empty `ollama ps`. It compares
+every training prompt and used token ID against the baseline's installed
+renderer and GGUF vocabulary with `think=false`. It repeats these checks on
+the imported tag. Record the
 training fixture SHA-256 with the Git revision, epoch count, Ollama version
 and final model digest.
 
@@ -134,12 +215,14 @@ and final model digest.
 | [6](../train_lora_v6.py) | v5 inputs plus fixtures_train_v5 | 190 | 2 | 0.00005 | 76 |
 | [7](../benchmarks/phase_1_adapter/train_lora_v7.py) | fixtures_train and fixtures_train_v2 through fixtures_train_v6 | 230 | 2 | 0.00005 | 92 |
 | [8](../train_lora_v8.py) | fixtures_train and fixtures_train_v2 through fixtures_train_v5 | 180 | 2 | 0.00005 | 72 |
+| [10](../benchmarks/phase_1_adapter/train_lora_v10.py) | v8 inputs filtered to one family, correct teacher responses only | N of 36 | 2 | 0.00005 | 2 × N |
 
-Change `--version` in both commands and omit `--epochs` to use the selected
-recipe's defaults. Each run starts from the pinned Qwen base. Versions 4 through
+Use `--family` only with v10. Omit `--epochs` to use the selected recipe's
+defaults. Each run starts from the pinned Qwen base. Versions 4 through
 8 average one example per family per update. V8 uses each of the 36 examples in
-each family once per epoch, in a reproducible shuffle. Only the answer and EOS
-contribute to loss. LoRA uses rank 16, alpha 32 and dropout 0.05.
+each family once per epoch, in a reproducible shuffle. In v3 through v8 only
+the answer and EOS contribute to loss. V10 shuffles the retained examples from
+one family and updates once per example. LoRA uses rank 16, alpha 32 and dropout 0.05.
 
 The default v8 output is `runtime/adapter-out-v8`. The trainer saves the LoRA,
 merges it into fresh BF16 weights, converts to F16 GGUF and quantizes to
@@ -153,14 +236,24 @@ The trainer refuses to overwrite an existing tag. If conversion failed after sav
 adapter, repeat the same command with `--export-only` and the same output directory.
 If verification failed after creation, inspect the unverified tag before retrying.
 
+## Evaluate in Lab
+
 Follow the [Windows candidate approval procedure](lab/setup-windows.md#optional-phase-1-candidate)
-separately. **Run All** checks nine sets, with 280 fixtures per model.
-Only `heldout_ext` determines the gate. The 50 examples in `fixtures_train_v6`
-were used to train v7 and are excluded from v8. Their diagnostic scores
+separately. Phase 1 benchmarks now use `think=true` with a 32,768-token
+context and 24,576-token generation budget, including for historical adapters.
+The gate scores only `message.content`. Compare results under the same thinking
+mode.
+
+**Run All** checks nine sets, with 280 fixtures per model. When
+`candidate_models_by_family` contains all five approved tags and digests,
+Lab also runs the oracle and router diagnostics on the same 40 held-out tasks.
+Only the single-adapter `heldout_ext` result determines the gate.
+The 50 examples in `fixtures_train_v6` were used to train v7 and are
+excluded from v8 and v10. Their diagnostic scores
 measure generalization for v8 and performance on seen examples for v7.
 All versions exclude `fixtures_heldout` and `fixtures_heldout_ext`. Versions
-3 through 6 trained on the ten smoke examples in `fixtures`. V7 and v8
-exclude those examples so the retention check uses unseen data.
+3 through 6 trained on the ten smoke examples in `fixtures`. V7, v8 and
+v10 exclude those examples so the retention check uses unseen data.
 
 ## What adapter 6 tests
 

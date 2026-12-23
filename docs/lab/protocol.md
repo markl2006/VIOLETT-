@@ -32,9 +32,11 @@ snake_case, strict requests. All responses include v=1. Errors are non-2xx
 No supplied paths, commands, environment, model URLs or Git refs.
 
 ```ts
+type FamilyApproval = {family:string, tag:string, digest:string}
 type Settings = { suite: 'compatibility'|'diagnostic'|'qualification'|'ifeval'|'mmlu_pro'|'phase_1_adapter'|'phase_1_adapter_full',
   model: string, context: number, configuration: 'baseline'|'heldout'|'heldout_ext'|'train'|'train_v2'|'train_v3'|'train_v4'|'train_v5'|'train_v6',
-  repeats: number, seed: number, candidate_model?: string, candidate_digest?: string }
+  repeats: number, seed: number, candidate_model?: string, candidate_digest?: string,
+  family_approvals?: FamilyApproval[] }
 type Run = { id: string, status: 'running'|'cancelling'|'succeeded'|'failed'|'cancelled'|'interrupted',
   settings: Settings, utc: string, commit: string, last_seq: number, error: string|null }
 type Event = { seq:number, utc:string, kind:string, data: Record<string,unknown> }
@@ -44,6 +46,7 @@ type Health = { v:1, platform:string, python:string, cpu_pct:number|null,
   ollama:{version:string,residency:string,placement:string|null,context_length:number|null,size_vram:number|null}|null,
   error:string|null, commit:string, model:string, digest:string, contexts:number[],
   candidate_model?:string, candidate_digest?:string,
+  adapter_context?:32768, family_approvals?:FamilyApproval[],
   adapter_identity?:'verified'|'model_identity_mismatch'|'unapproved_candidate'|'busy',
   suites: Settings['suite'][], latest:Run|null, landscape?:{v:1,ready:boolean}, report_v?:1 }
 ```
@@ -56,12 +59,13 @@ type Health = { v:1, platform:string, python:string, cpu_pct:number|null,
 - GET /v1/runs/{id}/result → {v,run:Run,report:object|null} (terminal only, existing benchmark JSON, sanitized counts for compatibility, null when aborted)
 
 IDs are 32 lowercase random hex, generated once by Mac. Settings use health model and
-context 8192, default configuration baseline, repeats 1, seed 313. Qualification
+context 8192 (32768 for Phase 1), default configuration baseline, repeats 1, seed 313. Qualification
 allows baseline or heldout, repeats 1..5 and seed 0..2147483647.
 
 ## Phase 1 adapter
 
-Request `X-Violett-Phase-1-Adapter: 1` on health GETs to discover `phase_1_adapter`.
+Send `X-Violett-Phase-1-Adapter: 1` and `X-Violett-Adapter-Thinking: 1` on
+health GETs to discover `phase_1_adapter` and its dedicated `adapter_context`.
 Add `X-Violett-Adapter-Candidate: 1` to receive `candidate_model` and
 `candidate_digest` when an additional model is [approved on Windows](setup-windows.md#optional-phase-1-candidate).
 Older clients receive neither field and a latest A/B run appears as null.
@@ -81,7 +85,7 @@ The Agent maps `configuration` to a local `fixtures_dir` and records it in the r
 
 ### Run All
 
-Send `X-Violett-Adapter-Full: 2` alongside both Phase 1 headers to discover
+Send `X-Violett-Adapter-Full: 2` alongside all three Phase 1 headers to discover
 `phase_1_adapter_full` and the `train_v3` and `train_v6` debug options.
 Run All requires both hosts to support the nine-set report. The Mac can
 still open earlier eight-set reports with a matching 460-call journal.
@@ -90,14 +94,14 @@ When idle, the Agent reads local Ollama
 metadata without loading or stopping a model. Run All requires `verified`, a
 current diagnostic and a distinct approved candidate. The Mac submits the
 approved pair on the existing run route with configuration `baseline`, context
-8192, one repeat and seed 313. The worker verifies the approval independently.
+32768, one repeat and seed 313. The worker verifies the approval independently.
 
-The worker checks the installed pins, stops both approved tags through the
+The worker checks the installed pins, stops all approved tags through the
 local Ollama stop API (`/api/generate` with `keep_alive=0` and no prompt) and
 requires an empty `/api/ps`. Other residents cause `residency_not_cleared`.
-Before inference it checks both templates, quantization and context using
+Before inference it checks all templates, quantization and context using
 `/api/show`. A missing pin or incompatible identity causes
-`model_identity_mismatch`. Both models must use the same template.
+`model_identity_mismatch`. All models must use the same template.
 It runs 280 baseline fixtures, stops the baseline, runs 280 candidate fixtures
 and stops the candidate. Every stop boundary requires confirmed empty residency.
 
@@ -109,6 +113,29 @@ eight results and the cross-set family rates and win/loss/tie counts are
 diagnostic. Each set has a separate paired test. GPU placement checks remain
 active throughout the run. The combined export omits `gpu_before` throughout.
 
+### Optional Mixture-of-LoRA diagnostics
+
+When the Windows approval includes `candidate_models_by_family`, health
+returns `family_approvals` in memory, planning, reasoning, robustness, tools
+order. The Mac echoes the approved tags and digests in Run All settings.
+Only the local approval can supply these pins. The Agent records them in
+`run_started` and verifies each tag before inference.
+
+Run All shares the original 40 held-out baseline measurements with two
+additional reports. The oracle chooses the actual family. The router uses
+the nearest of the 180 v8 training prompts by TF-IDF cosine similarity.
+Below 0.30 it uses the approved base model. Both reports group candidate
+calls by adapter, with a separate base batch for fallbacks when needed.
+The journal records 280 baseline and 360 candidate completions.
+
+The `phase_1_adapter_mol_oracle` and `phase_1_adapter_mol_router` entries
+under `suites` each contain 40 ordered pairs, model checks and
+`result.family_deltas`. Each trace names the selected model and includes
+`routing_predicted` and `routing_correct`. The router's `result.routing_accuracy`
+counts correct family choices divided by 40, including fallbacks in the
+denominator. These two diagnostics leave the primary decision and nine-set
+family summary unchanged.
+
 ### Single-set debugging
 
 Only `phase_1_adapter` accepts `heldout_ext` and the `train` configurations.
@@ -118,7 +145,7 @@ for each version. Adapters 7 and 8 both exclude the smoke checks and both
 held-out sets. Only adapter 7 trained on the 50 examples in `fixtures_train_v6`.
 For adapter 8 this diagnostic measures performance on unseen examples.
 
-Run each set separately with context 8192, seed 313 and one repeat. Omitting
+Run each set separately with context 32768, seed 313 and one repeat. Omitting
 `candidate_model` or selecting the baseline runs A/A with the original six
 settings. Identical scores produce `delta = 0` and `passed = false` even when
 the run completes successfully.
@@ -134,15 +161,16 @@ Both A/A and A/B run all baseline fixtures first, then all candidate fixtures.
 The worker empties Ollama's resident model list before each batch and on exit.
 Each unload has a 15-second deadline. Each batch starts with a cold model
 identity and environment check. The worker verifies digest and GPU placement
-after every call. Chat requests set `think=false`, temperature 0, seed 42,
-top-p 1 and top-k 1. The run's existing schedule seed stays 313.
+after every call. Chat requests set `think=true`, `num_ctx=32768`,
+`num_predict=24576`, temperature 0, seed 42, top-p 1 and top-k 1.
+The run's existing schedule seed stays 313.
 
 In each Phase 1 `model_identity` event, `thinking_capable` records advertised
 support and `thinking_default` records the boolean default from Ollama's
 `/api/show`, or null when undeclared. `thinking` records the explicit `think`
-value sent to `/api/chat`. Lab refuses models that require thinking and
-stops the run with `unexpected_thinking` if a chat returns thinking text
-despite the override. The journal never includes that text.
+value sent to `/api/chat`. Phase 1 requires thinking support. Hidden tokens
+consume the output budget. Only `message.content` enters the gate, and the
+journal excludes thinking text. Older 8192-token archives remain readable.
 
 Reports marked `execution_order: "batched"` keep paired scores and latencies
 in fixture order. `checks.model` identifies the baseline and

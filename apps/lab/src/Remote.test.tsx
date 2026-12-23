@@ -245,10 +245,10 @@ it.each([
   ['train_v4', 'benchmarks/phase_1_adapter/fixtures_train_v4', 40],
   ['train_v5', 'benchmarks/phase_1_adapter/fixtures_train_v5', 60],
 ])('shows the approved adapter inputs and submits %s settings', async (configuration, directory, count) => {
-  const adapter = { ...settings, suite: 'phase_1_adapter', configuration }
+  const adapter = { ...settings, context: 32768, suite: 'phase_1_adapter', configuration }
   const active = { ...run, settings: adapter }
   invoke.mockImplementation(async (cmd) => {
-    if (cmd === 'agent_health') return { ...health, suites: [...health.suites, adapter.suite] }
+    if (cmd === 'agent_health') return { ...health, adapter_context: 32768, suites: [...health.suites, adapter.suite] }
     if (cmd === 'start_run') return active
     if (cmd === 'sync_run') return { run: active, events: [], archived: null }
     return []
@@ -344,6 +344,7 @@ it('opens the worker error after the last completed adapter task', () => {
 })
 const paired: Health = {
   ...health,
+  adapter_context: 32768,
   report_v: 1,
   ...candidate,
   suites: [...health.suites, 'phase_1_adapter'],
@@ -352,7 +353,12 @@ const paired: Health = {
 const fullHealth: Health = {
   ...paired, suites: [...paired.suites, 'phase_1_adapter_full'], adapter_identity: 'verified',
 }
-const fullSettings = { ...settings, suite: 'phase_1_adapter_full', ...candidate } as const
+const fullSettings = { ...settings, context: 32768, suite: 'phase_1_adapter_full', ...candidate } as const
+const familyApprovals = ['memory', 'planning', 'reasoning', 'robustness', 'tools'].map((family, i) => ({
+  family, tag: `violett-adapter-v10-${family}:latest`, digest: String(5 + i).repeat(64),
+}))
+const molHealth = { ...fullHealth, family_approvals: familyApprovals }
+const molSettings = { ...fullSettings, family_approvals: familyApprovals }
 
 function phase1Report() {
   const result = { score_baseline: 0.3, score_candidate: 0.4, delta: 0.1, p_value: 0.125, passed: false }
@@ -421,12 +427,122 @@ it('submits one approved Run All job, opens the primary gate inline and exports 
   expect(invoke).toHaveBeenCalledWith('export_report', { id })
 })
 
+it('requires the thinking profile and all family approvals on the returned receipt', async () => {
+  invoke.mockImplementation(async (cmd, args) => {
+    if (cmd === 'agent_health') return molHealth
+    if (cmd === 'start_run') {
+      const altered = familyApprovals.map((model, i) => i ? model : { ...model, digest: 'c'.repeat(64) })
+      return { ...run, settings: { ...args.settings, family_approvals: altered } }
+    }
+    return []
+  })
+  render(<App />)
+  await screen.findByText('Connected')
+  click('Tests')
+  change('Test suite', 'phase_1_adapter')
+  expect(screen.getByDisplayValue('32,768 tokens · Thinking on')).toBeTruthy()
+  for (const model of familyApprovals) {
+    expect(screen.getByText(model.tag)).toBeTruthy()
+    expect(screen.getByText(model.digest)).toBeTruthy()
+  }
+  click('Run All')
+  await screen.findByText(/receipt does not match the approved settings/)
+  expect(invoke).toHaveBeenCalledWith('start_run', {
+    settings: molSettings, expected: { commit: health.commit, digest: health.digest },
+  })
+  expect(invoke.mock.calls.some(([cmd]) => cmd === 'sync_run')).toBe(false)
+})
+
+it('blocks legacy adapter launch and stale family pins while keeping single-set settings separate', async () => {
+  const { result } = renderHook(() => useAgent(false, async () => {}))
+  const start = vi.fn().mockResolvedValue(false)
+  const view = (changes: Partial<Health>) => (
+    <Tests agent={{ ...result.current, health: { ...molHealth, ...changes }, checked: true, start }}
+      monitor={vi.fn()} open={vi.fn()} />
+  )
+  const { rerender } = render(view({ adapter_context: undefined }))
+  change('Test suite', 'phase_1_adapter')
+  const launch = screen.getByRole<HTMLButtonElement>('button', { name: 'Run All' })
+  expect(launch.disabled).toBe(true)
+  expect(screen.getByRole('alert').textContent).toContain('32,768-token context')
+  rerender(view({}))
+  expect(launch.disabled).toBe(false)
+  fireEvent.click(screen.getByText('Debug a single fixture set'))
+  click('Run single set')
+  expect(start).toHaveBeenCalledWith({ ...fullSettings, suite: 'phase_1_adapter' })
+  const altered = familyApprovals.map((model, i) => i ? model : { ...model, digest: 'c'.repeat(64) })
+  rerender(view({ family_approvals: altered }))
+  expect(launch.disabled).toBe(true)
+  expect(screen.getByRole('alert').textContent).toContain('Approval changed')
+})
+
+it('displays MoL routing metrics and the model used on each task without changing the primary', () => {
+  const single = phase1Report()
+  const diagnostic = {
+    result: {
+      ...single.suites.heldout.result,
+      family_deltas: Object.fromEntries(familyApprovals.map(({ family }) => [family, 0.25])),
+    },
+    traces: Array.from({ length: 40 }, (_, i) => ({
+      id: 'heldout-' + i, family: 'planning', baseline_score: 0, candidate_score: 1,
+      baseline_latency_ms: 10, candidate_latency_ms: 20, candidate_model: familyApprovals[1].tag,
+      routing_predicted: 'planning', routing_correct: true,
+    })),
+  }
+  const routed = {
+    result: { ...diagnostic.result, routing_accuracy: 0.975 },
+    traces: diagnostic.traces.map((t, i) => i ? t : {
+      ...t, routing_predicted: 'base', routing_correct: false, candidate_model: health.model,
+    }),
+  }
+  const suites = {
+    ...single.suites, phase_1_adapter_mol_oracle: diagnostic, phase_1_adapter_mol_router: routed,
+  }
+  const view = (children: object) => <Phase1Results remote={{
+    run: { ...run, settings: molSettings, status: 'succeeded' },
+    events: [{ seq: 1, utc, kind: 'task_started', data: { total: 640 } }],
+    report: { ...single, suites: children },
+  }} exportReport={vi.fn()} />
+  const { rerender } = render(view(suites))
+  expect(screen.getByText('Did not pass')).toBeTruthy()
+  expect(screen.getAllByText('DIAGNOSTIC')).toHaveLength(10)
+  expect(screen.getByText('Routing accuracy · 97.5%')).toBeTruthy()
+  fireEvent.click(screen.getByText('MoL · Router · 40'))
+  const table = screen.getByRole('table', { name: 'MoL · Router' })
+  expect(within(table).getAllByRole('row')).toHaveLength(41)
+  expect(within(table).getByRole('row', { name: /heldout-0 planning base No qwen3.5:9b/ })).toBeTruthy()
+  expect(within(table).getByRole('row', { name: /heldout-1 planning planning Yes violett-adapter-v10-planning/ })).toBeTruthy()
+  expect(within(screen.getByLabelText('MoL · Router family deltas')).getAllByText('Δ +0.250')).toHaveLength(5)
+  rerender(view(single.suites))
+  expect(screen.getByRole('alert').textContent).toContain('Scores withheld')
+})
+
+it('keeps repeated MoL candidates distinct and accounts for both 40-task diagnostics', () => {
+  const { result } = renderHook(() => useAgent(false, async () => {}))
+  const progress = {
+    run: { ...run, settings: molSettings }, archived: null,
+    events: [undefined, 'phase_1_adapter_mol_oracle', 'phase_1_adapter_mol_router'].map((mol_suite, seq) => ({
+      seq, utc, kind: 'task_completed',
+      data: { ...coords, mol_suite, arm: 'candidate', task: 'heldout-memory-1', total: 640 },
+    })),
+  }
+  const { unmount } = render(<Tests agent={{ ...result.current, health: molHealth, checked: true, progress }}
+    monitor={vi.fn()} open={vi.fn()} />)
+  expect(screen.getByText('Baseline 0/280')).toBeTruthy()
+  expect(screen.getByText('Candidate 3/360')).toBeTruthy()
+  unmount()
+  render(<TraceInspector run={progress.run} events={progress.events} />)
+  expect(screen.getByRole('button', { name: /Heldout-memory-1\s*Candidate/ })).toBeTruthy()
+  expect(screen.getByRole('button', { name: /Heldout-memory-1\s*MoL oracle/ })).toBeTruthy()
+  expect(screen.getByRole('button', { name: /Heldout-memory-1\s*MoL router/ })).toBeTruthy()
+})
+
 it('shows eight-set archives but withholds incomplete nine-set reports', () => {
   const report = phase1Report()
   delete report.suites.train_v6
   const view = (total: number) => (
     <Phase1Results remote={{
-      run: { ...run, settings: fullSettings, status: 'succeeded' },
+      run: { ...run, settings: { ...fullSettings, context: 8192 }, status: 'succeeded' },
       events: [{ seq: 1, utc, kind: 'task_started', data: { total } }],
       report,
     }} exportReport={vi.fn()} />
@@ -486,7 +602,7 @@ it.each(['train_v3', 'train_v6'])('keeps an unapproved candidate empty and offer
   change('Candidate model', health.model)
   change('Fixture set', configuration)
   click('Run single set')
-  expect(start).toHaveBeenCalledWith({ ...settings, suite: 'phase_1_adapter', configuration })
+  expect(start).toHaveBeenCalledWith({ ...settings, context: 32768, suite: 'phase_1_adapter', configuration })
 })
 
 it('counts completed tasks separately for each arm while a full run is in progress', () => {
@@ -510,7 +626,7 @@ it.each([
   ['train_v4', 40],
   ['train_v5', 60],
 ])('pins both digests for an approved %s comparison', async (configuration, count) => {
-  const adapter = { ...settings, suite: 'phase_1_adapter', configuration, ...candidate }
+  const adapter = { ...settings, context: 32768, suite: 'phase_1_adapter', configuration, ...candidate }
   const active = { ...run, settings: adapter }
   invoke.mockImplementation(async (cmd) => {
     if (cmd === 'agent_health') return paired

@@ -35,9 +35,9 @@ def read_examples(repo):
     return load_balanced(repo, TRAIN_SETS, 18)
 
 
-def balanced_batches(rows, epochs):
+def balanced_batches(rows, epochs, *, families=FAMILIES):
     """Shuffle within each family, then pair without replacement for equal mean losses."""
-    by_family = {family: [] for family in FAMILIES}
+    by_family = {family: [] for family in families}
     for index, row in enumerate(rows):
         by_family[row["family"]].append(index)
     rng = random.Random(42)

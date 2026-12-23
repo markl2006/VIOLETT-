@@ -227,7 +227,7 @@ def model_details(
     limit = info["model_info"].get(f"{architecture}.context_length")
     if type(limit) is not int or limit < provider.context:
         raise ModelError("unsupported_context")
-    mode = mode or provider.thinking_mode(info)
+    mode = mode or provider.thinking_mode(info, requested=provider.allow_thinking)
     details = {
         "tag": provider.model,
         "context": provider.context,
@@ -264,7 +264,14 @@ async def monitor(
         raise ModelError("explicit_live_or_complete_fixture_required")
     read_gpu = sample or _sample
     name = provider.model
-    if provider.token or not provider.url.startswith("http:") or provider.allow_thinking:
+    thinking_benchmark = (
+        cold_start and exclusive and provider.deterministic and provider.context == 32768
+    )
+    if (
+        provider.token
+        or not provider.url.startswith("http:")
+        or (provider.allow_thinking and not thinking_benchmark)
+    ):
         raise ModelError("require_token_free_loopback_without_thinking")
     if ":" not in name or provider.context not in (8192, 16384, 32768):
         raise ModelError("invalid_model_tag_or_context")

@@ -11,6 +11,7 @@ credentials/
 # Personal and runtime data
 /data/
 /runtime/
+thinking-traces.json
 user-data/
 personal/
 vaults/

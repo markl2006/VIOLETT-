@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from socketserver import ThreadingMixIn
 
 from .agent import Agent
-from .contracts import Fault, Row, decode, encode, require
+from .contracts import ADAPTER_CONTEXT, Fault, Row, decode, encode, require
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -55,6 +55,8 @@ class Handler(BaseHTTPRequestHandler):
             "X-Violett-Phase-F",
             "X-Violett-Phase-1-Adapter",
             "X-Violett-Adapter-Candidate",
+            "X-Violett-Adapter-Full",
+            "X-Violett-Adapter-Thinking",
         ):
             require(len(self.headers.get_all(name, [])) <= 1)
         require(
@@ -100,10 +102,17 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get("X-Violett-Report") == "1":
                     status["report_v"] = 1
                 # Older Macs deserialize both fields with a closed suite enum.
-                adapter = self.headers.get("X-Violett-Phase-1-Adapter") == "1"
-                if not adapter:
+                adapter = (
+                    self.headers.get("X-Violett-Phase-1-Adapter") == "1"
+                    and self.headers.get("X-Violett-Adapter-Thinking") == "1"
+                )
+                if adapter:
+                    status["adapter_context"] = ADAPTER_CONTEXT
+                else:
                     status["suites"].remove("phase_1_adapter")
                 candidate = adapter and self.headers.get("X-Violett-Adapter-Candidate") == "1"
+                if candidate and (families := agent.config.family_approvals()):
+                    status["family_approvals"] = families
                 # Version 1 clients require exactly eight sets and 460 task records.
                 if candidate and self.headers.get("X-Violett-Adapter-Full") == "2":
                     from .adapter_preflight import identity_status

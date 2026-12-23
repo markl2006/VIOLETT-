@@ -102,6 +102,8 @@ class ApprovalTests(unittest.TestCase):
                 self.assertIsNone(status["latest"])
                 del headers[field]
             headers[adapter] = headers[candidate] = "1"
+            self.assertIsNone(Handler._dispatch(req)["latest"])
+            headers["X-Violett-Adapter-Thinking"] = "1"
             status = Handler._dispatch(req)
             self.assertEqual(status["latest"], latest)
             self.assertEqual({k: status[k] for k in PAIR}, PAIR)
@@ -119,6 +121,7 @@ class ApprovalTests(unittest.TestCase):
         req = SimpleNamespace(
             server=SimpleNamespace(agent=agent), headers=headers, path="/v1/health", command="GET"
         )
+        headers["X-Violett-Adapter-Thinking"] = "1"
         name = "phase_1_adapter_full"
         for options in (
             BASELINE | {"suite": name},

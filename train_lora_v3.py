@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import time
+from functools import partial
 from hashlib import sha256
 from pathlib import Path
 
@@ -76,7 +77,7 @@ def read_examples(repo):
     return load_training_sets(repo, TRAIN_SETS)
 
 
-def chat_body(tag, task):
+def chat_body(tag, task, *, think=False):
     """Match the single-user request in phase_1_adapter._answer and OllamaProvider._chat."""
     return {
         "model": tag,
@@ -86,34 +87,39 @@ def chat_body(tag, task):
         "truncate": False,
         "shift": False,
         "options": {
-            "num_ctx": 8192,
-            "num_predict": 2048,
+            "num_ctx": 32768 if think else 8192,
+            "num_predict": 24576 if think else 2048,
             "temperature": 0,
             "seed": 42,
             "top_p": 1,
             "top_k": 1,
         },
-        "think": False,
+        "think": think,
     }
 
 
-def encode_example(tok, row):
-    messages = chat_body(BASE_TAG, row["task"])["messages"]
+def encode_example(tok, row, *, think=False):
+    messages = chat_body(BASE_TAG, row["task"], think=think)["messages"]
     prompt = tok.apply_chat_template(
-        messages, tokenize=False, add_generation_prompt=True, enable_thinking=False
+        messages, tokenize=False, add_generation_prompt=True, enable_thinking=think
     )
-    expected_prompt = (
-        f"<|im_start|>user\n{row['task']}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
-    )
-    require(prompt == expected_prompt, f"Unexpected non-thinking template: {prompt!r}")
+    expected_prompt = f"<|im_start|>user\n{row['task']}<|im_end|>\n<|im_start|>assistant\n<think>\n"
+    completion = row["expected"]
+    if think:
+        require(row["answer"] == completion and row["thinking"].strip(), "Invalid teacher trace")
+        completion = f"{row['thinking']}\n</think>\n\n{row['answer']}"
+    else:
+        expected_prompt += "\n</think>\n\n"
+    require(prompt == expected_prompt, f"Unexpected chat template for {row['id']}")
     prompt_ids = tok.encode(prompt, add_special_tokens=False)
-    answer_ids = tok.encode(row["expected"], add_special_tokens=False)
-    require(answer_ids and not set(answer_ids).intersection(MARKERS.values()), "Invalid answer")
+    answer_ids = tok.encode(completion, add_special_tokens=False)
+    markers = [index for index in answer_ids if index in MARKERS.values()]
+    require(answer_ids and markers == ([MARKERS["</think>"]] if think else []), "Invalid answer")
     target = answer_ids + [tok.eos_token_id]
     ids = prompt_ids + target
     require(
-        len(ids) <= 1024
-        and ids == tok.encode(prompt + row["expected"] + "<|im_end|>", add_special_tokens=False),
+        (len(prompt_ids) <= 8192 and len(target) <= 24576 if think else len(ids) <= 1024)
+        and ids == tok.encode(prompt + completion + "<|im_end|>", add_special_tokens=False),
         f"Truncation or token boundary mismatch: {row['id']}",
     )
     return prompt, {"input_ids": ids, "labels": [-100] * len(prompt_ids) + target}
@@ -139,7 +145,7 @@ def release(client, tag):
     raise RuntimeError("Ollama did not release the GPU")
 
 
-def verify_prompts(client, tag, tok, rows):
+def verify_prompts(client, tag, tok, rows, *, think=False):
     """Check the installed GGUF vocabulary and actual Ollama rendering, without sampling."""
     require(not api(client, "/api/ps")["models"], "Start with Ollama idle and no models loaded")
     info = api(client, "/api/show", model=tag, verbose=True)
@@ -164,11 +170,11 @@ def verify_prompts(client, tag, tok, rows):
     examples = []
     try:
         for row in rows:
-            prompt, example = encode_example(tok, row)
-            body = chat_body(tag, row["task"])
+            prompt, example = encode_example(tok, row, think=think)
+            body = chat_body(tag, row["task"], think=think)
             response = api(client, "/api/chat", **body, _debug_render_only=True)
             rendered = response.get("_debug_info", {}).get("rendered_template")
-            if not examples or rendered != prompt:
+            if not think and (not examples or rendered != prompt):
                 print("Training prompt:", repr(prompt))
                 print("Provider /api/chat:", json.dumps(body, ensure_ascii=False))
                 print("Ollama rendered:", repr(rendered))
@@ -219,6 +225,27 @@ def shuffled_batches(rows, epochs):
         yield [order[i : i + 5] for i in range(0, len(order), 5)]
 
 
+def _chunked_loss(model, batch):
+    """Checkpoint the vocabulary projection to avoid retaining 24K × 248K logits."""
+    from torch.nn.functional import cross_entropy
+    from torch.utils.checkpoint import checkpoint
+
+    # LoRA modules are installed in the base model's layers.
+    base = model.get_base_model()
+    hidden = base.model(input_ids=batch["input_ids"], use_cache=False)[0][:, :-1]
+    labels = batch["labels"][:, 1:]
+    mask = labels != -100
+    states, tokens = hidden[mask], labels[mask]
+
+    def project(x, y):
+        return cross_entropy(base.lm_head(x).float(), y, reduction="sum")
+
+    return sum(
+        checkpoint(project, x, y, use_reentrant=False)
+        for x, y in zip(states.split(128), tokens.split(128), strict=True)
+    ) / len(tokens)
+
+
 def train(examples, batches, out, learning_rate):
     import torch
     from transformers import BitsAndBytesConfig, Qwen3_5ForConditionalGeneration, set_seed
@@ -252,7 +279,10 @@ def train(examples, batches, out, learning_rate):
                 example = examples[index]
                 batch = {k: torch.tensor([v], device="cuda") for k, v in example.items()}
                 with torch.autocast("cuda", dtype=torch.bfloat16):
-                    loss = model(**batch, use_cache=False).loss
+                    if len(example["input_ids"]) > 1024:
+                        loss = _chunked_loss(model, batch)
+                    else:
+                        loss = model(**batch, use_cache=False).loss
                 total += loss.detach().item()
                 (loss / len(group)).backward()
             torch.nn.utils.clip_grad_norm_(params, 1.0, error_if_nonfinite=True)
@@ -351,6 +381,7 @@ def run(
     output_dir,
     args=None,
     expected_prompts=None,
+    teacher_digest=None,
 ):
     """Share the Ollama checks, masked loss, merge and export across recipes."""
     if args is None:
@@ -377,7 +408,11 @@ def run(
 
     tok = AutoTokenizer.from_pretrained(BASE, revision=REVISION)
     with httpx.Client(base_url=HOST, trust_env=False, timeout=180) as client:
-        examples, base = verify_prompts(client, BASE_TAG, tok, rows)
+        verify = verify_prompts
+        if teacher_digest is not None:
+            require(installed_digest(client, BASE_TAG) == teacher_digest, "Teacher digest changed")
+            verify = partial(verify_prompts, think=True)
+        examples, base = verify(client, BASE_TAG, tok, rows)
         if expected_prompts is not None:
             require(
                 len(examples) == expected_prompts,
@@ -395,7 +430,13 @@ def run(
             f"{target} already exists, refusing to overwrite it",
         )
         if not args.export_only:
-            out.mkdir(parents=True, exist_ok=False)
+            if teacher_digest is None:
+                out.mkdir(parents=True, exist_ok=False)
+            else:
+                require(
+                    list(out.iterdir()) == [out / "thinking-traces.json"],
+                    "Expected only the teacher trace cache in the output directory",
+                )
             train(examples, batches, out, learning_rate)
             import torch
 
@@ -425,7 +466,7 @@ def run(
             check=True,
             env={**os.environ, "OLLAMA_HOST": HOST},
         )
-        matched, imported = verify_prompts(client, target, tok, rows)
+        matched, imported = verify(client, target, tok, rows)
         if expected_prompts is not None:
             require(
                 len(matched) == expected_prompts,

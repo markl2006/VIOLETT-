@@ -34,11 +34,29 @@ export const adapterFixtureSets = {
   train_v6: { label: 'Training data check v6', count: 50 },
 }
 export type FixtureSet = keyof typeof adapterFixtureSets
+export const adapterContext = 32768
+export const adapterFamilies = ['memory', 'planning', 'reasoning', 'robustness', 'tools'] as const
+export type FamilyApproval = { family: string; tag: string; digest: string }
+
+export function validFamilyApprovals(models?: FamilyApproval[]) {
+  return models === undefined || (Array.isArray(models) && models.length === adapterFamilies.length &&
+    adapterFamilies.every((family, i) => models[i]?.family === family && !!models[i].tag &&
+      /^[a-f0-9]{64}$/.test(models[i].digest)))
+}
+
+// The agent sends approvals in canonical family order. Bind the whole list to the receipt.
+export function sameFamilyApprovals(a?: FamilyApproval[], b?: FamilyApproval[]) {
+  if (!a || !b) return a === b
+  return a.length === b.length && a.every(({ family, tag, digest }, i) =>
+    family === b[i]?.family && tag === b[i].tag && digest === b[i].digest)
+}
+
 type Candidate = {
   candidate_model: string
   candidate_digest: string
 }
 export type Settings = Partial<Candidate> & {
+  family_approvals?: FamilyApproval[]
   suite: keyof typeof suites
   model: string
   context: number
@@ -60,6 +78,8 @@ export type Remote = { run: Run; events: Observation[]; report: Record<string, u
 export type Health = Partial<Candidate> & {
   v: 1
   report_v?: 1
+  adapter_context?: number
+  family_approvals?: FamilyApproval[]
   adapter_identity?: 'verified' | 'model_identity_mismatch' | 'unapproved_candidate' | 'busy'
   device: string
   synced: boolean
@@ -119,6 +139,7 @@ function matchesRequest(run: Run, settings: Settings, target: ReportTarget) {
   const s = run.settings
   return run.commit === target.commit && s.model === settings.model && s.suite === settings.suite &&
     s.candidate_model === settings.candidate_model && s.candidate_digest === settings.candidate_digest &&
+    sameFamilyApprovals(s.family_approvals, settings.family_approvals) &&
     s.configuration === settings.configuration && s.context === settings.context &&
     s.repeats === settings.repeats && s.seed === settings.seed
 }
@@ -293,6 +314,14 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
         // A/B pins the baseline here and the candidate in the submitted settings.
         const compare = settings.candidate_model !== undefined || settings.candidate_digest !== undefined
         const full = settings.suite === 'phase_1_adapter_full'
+        if ((full || settings.suite === 'phase_1_adapter') &&
+            (settings.context !== adapterContext || health.adapter_context !== adapterContext)) {
+          throw 'Phase 1 needs a Windows agent with the 32,768-token thinking profile.'
+        }
+        if (!validFamilyApprovals(settings.family_approvals) ||
+            !sameFamilyApprovals(settings.family_approvals, full ? health.family_approvals : undefined)) {
+          throw 'Family adapter approvals changed. Review the model list before starting.'
+        }
         if (full && (health.adapter_identity !== 'verified' || !health.suites.includes(settings.suite))) {
           throw 'The Windows agent must verify both model identities before Run All.'
         }

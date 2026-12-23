@@ -304,6 +304,7 @@ impl Link {
                 .header("X-Violett-Phase-1-Adapter", "1")
                 .header("X-Violett-Adapter-Candidate", "1")
                 .header("X-Violett-Adapter-Full", "2")
+                .header("X-Violett-Adapter-Thinking", "1")
                 .header("X-Violett-Report", "1"),
             None => self.client.get(url),
             Some(v) => self.client.post(url).json(&v),

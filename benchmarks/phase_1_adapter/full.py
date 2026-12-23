@@ -1,4 +1,4 @@
-"""Run every Phase 1 set in two batches and gate each set independently."""
+"""Run the paired Phase 1 batches, then optional family diagnostics."""
 
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -6,6 +6,7 @@ from pathlib import Path
 from violett.prime.gate import Fixture, load_fixtures
 
 from . import evaluate as adapter
+from . import mol_eval
 
 SUITE = "phase_1_adapter_full"
 SETS = {
@@ -48,8 +49,9 @@ def summaries(suites: dict) -> dict:
         "passed": result["passed"],
     }
     pairs = defaultdict(list)
-    for suite in suites.values():
-        for row in suite["result"]["per_fixture"]:
+    # Exclude the two repeated held-out diagnostics from the single-adapter rates.
+    for name in SETS:
+        for row in suites[name]["result"]["per_fixture"]:
             pairs[row["family"]].append((row["baseline"], row["candidate"]))
     families = {
         family: {
@@ -69,8 +71,15 @@ async def evaluate(config: dict, *, arm_context: adapter.ArmContext) -> dict:
     groups = load_sets()
     fixtures = [fixture for group in groups.values() for fixture in group]
     models = {key: config[key] for key in ("baseline_model", "candidate_model")}
+    heldout = groups["heldout_ext"] + groups["heldout"] if config.get("family_approvals") else []
+    extra_calls = len(mol_eval.SUITES) * len(heldout)
     traces, baseline, candidate = await adapter._batches(
-        models, fixtures, Path(__file__).parent, arm_context=arm_context, between=None
+        models,
+        fixtures,
+        Path(__file__).parent,
+        arm_context=arm_context,
+        between=None,
+        extra_calls=extra_calls,
     )
     suites = {}
     offset = 0
@@ -80,4 +89,12 @@ async def evaluate(config: dict, *, arm_context: adapter.ArmContext) -> dict:
             models, SETS[name][0], group, traces[offset:end], baseline, candidate
         )
         offset = end
+    if extra_calls:
+        diagnostics = await mol_eval.evaluate(
+            config,
+            arm_context=arm_context,
+            shared_baseline=(heldout, baseline, traces),
+            total=2 * len(fixtures) + extra_calls,
+        )
+        suites.update(diagnostics)
     return {"suite": SUITE, **models, "suites": suites, **summaries(suites)}

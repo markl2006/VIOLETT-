@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { Activity, ArrowRight, Cpu, Link2, Monitor, Play, RefreshCw, ShieldCheck, Square } from 'lucide-react'
 import {
+  adapterContext,
   adapterFixtureSets,
   approvedCandidate,
   discover,
   message,
   pilot,
   running,
+  sameFamilyApprovals,
   standardized,
   suites,
+  validFamilyApprovals,
   type Agent,
   type Device,
   type FixtureSet,
@@ -210,6 +213,7 @@ function Hardware({ health: h }: { health: Health }) {
 
 export function canStart(agent: Agent, suite: Settings['suite']) {
   const h = agent.health
+  const adapter = suite === 'phase_1_adapter' || suite === 'phase_1_adapter_full'
   const needsDiagnostic = standardized(suite) || pilot(suite) || suite === 'phase_f'
   return (
     !!h &&
@@ -218,14 +222,15 @@ export function canStart(agent: Agent, suite: Settings['suite']) {
     !agent.reporting &&
     !agent.updating &&
     h.suites.includes(suite) &&
-    (suite !== 'phase_1_adapter_full' || (h.adapter_identity === 'verified' && !!approvedCandidate(h) && h.landscape?.ready !== false)) &&
+    (suite !== 'phase_1_adapter_full' || (h.adapter_identity === 'verified' && !!approvedCandidate(h) &&
+      h.landscape?.ready !== false && validFamilyApprovals(h.family_approvals))) &&
     (!pilot(suite) || h.research === true) &&
     (suite !== 'phase_f' || (h.phase_f === true && h.research === true && h.report_v === 1)) &&
     (!needsDiagnostic || (h.landscape?.v === 1 && h.landscape.ready === true)) &&
     (!needsDiagnostic || h.synced || !h.latest) &&
     !running(h.latest) &&
     (!agent.progress || !!agent.progress.archived || !!agent.progress.removed) &&
-    h.contexts.includes(8192) &&
+    (adapter ? h.adapter_context === adapterContext : h.contexts.includes(8192)) &&
     (suite === 'compatibility' || (!!h.gpu && !!h.ollama && !h.error))
   )
 }
@@ -280,7 +285,7 @@ function Phase1AdapterControls({
       </div>
       <label className="field">
         Context window
-        <input value="8,192 tokens" readOnly />
+        <input value="32,768 tokens · Thinking on" readOnly />
       </label>
     </>
   )
@@ -315,8 +320,8 @@ function FixtureControls({ full, fixtureSet, onChange }: {
 }
 
 function identityNotice(health: Health, compare: boolean) {
-  if (health.adapter_identity === 'model_identity_mismatch') {
-    return 'Model identity mismatch (model_identity_mismatch). Check both approved model tags and digests on Windows.'
+  if (health.adapter_identity === 'model_identity_mismatch' || !validFamilyApprovals(health.family_approvals)) {
+    return 'Model identity mismatch (model_identity_mismatch). Check all approved model tags and digests on Windows.'
   }
   if (!approvedCandidate(health) || health.adapter_identity === 'unapproved_candidate') {
     return 'No approved candidate. Check approval.json on Windows.'
@@ -358,7 +363,8 @@ function Configure({ health, agent, monitor, archived }: {
     !candidate || approval.device !== health.device || approval.commit !== health.commit ||
     approval.model !== health.model ||
     approval.digest !== health.digest || approval.candidate_model !== candidate.candidate_model ||
-    approval.candidate_digest !== candidate.candidate_digest
+    approval.candidate_digest !== candidate.candidate_digest ||
+    !sameFamilyApprovals(approval.family_approvals, health.family_approvals)
   )
   const compare = adapter && !!approval && !changed
   const qualify = selected === 'qualification'
@@ -368,13 +374,16 @@ function Configure({ health, agent, monitor, archived }: {
     suite: selected,
     model: health.model,
     ...(compare && candidate),
-    context: research || phaseF || adapter ? 8192 : health.contexts.includes(+context) ? +context : health.contexts[0],
+    context: adapter ? adapterContext : research || phaseF ? 8192 : health.contexts.includes(+context) ? +context : health.contexts[0],
     configuration: phaseF ? encodeProfile(profile) : adapter ? fixtureSet : qualify ? config : 'baseline',
     seed: qualify ? Number(seed) : 313,
     repeats: phaseF ? profile.repeats : research ? 2 : qualify ? +repeats : 1,
   }
   const needsSelection = changed || (adapter && approval === undefined)
-  const identityError = full && !changed && !running(latest) && identityNotice(health, compare)
+  const approvals = full && validFamilyApprovals(health.family_approvals) ? health.family_approvals : undefined
+  const identityError = adapter && health.adapter_context !== adapterContext
+    ? 'Update the Windows agent for Phase 1 with thinking and a 32,768-token context.'
+    : full && !changed && !running(latest) && identityNotice(health, compare)
   const singleSetReady = !adapter || (supportsFixtureSet(fixtureSet, full) &&
     (!full || !compare || health.adapter_identity === 'verified'))
   const launchable = valid && !needsSelection && singleSetReady && canStart(agent, selected)
@@ -421,7 +430,10 @@ function Configure({ health, agent, monitor, archived }: {
       onSubmit={async (e) => {
         e.preventDefault()
         if (!full) return launchSingle()
-        if (runAll) await agent.start({ ...settings, suite: 'phase_1_adapter_full', configuration: 'baseline' })
+        if (runAll) await agent.start({
+          ...settings, suite: 'phase_1_adapter_full', configuration: 'baseline',
+          ...(approvals && { family_approvals: approvals }),
+        })
       }}
     >
       <div className="bar">
@@ -517,6 +529,8 @@ function Configure({ health, agent, monitor, archived }: {
             ['Baseline digest', <code>{health.digest}</code>],
             ['Candidate digest', needsSelection ? null : <code>{settings.candidate_digest ?? health.digest}</code>],
           ]} />
+          {approvals && <Facts items={approvals.map(({ family, tag, digest }) =>
+            [family, <><strong>{tag}</strong><code>{digest}</code></>])} />}
         </details>
       ) : !compatibility && (
         <details className="digest">
@@ -524,6 +538,7 @@ function Configure({ health, agent, monitor, archived }: {
           <code>{health.digest}</code>
         </details>
       )}
+      {identityError && <div className="notice" role="alert">{identityError}</div>}
       {full ? (
         <>
           <details className="adapter-debug">
@@ -536,9 +551,12 @@ function Configure({ health, agent, monitor, archived }: {
               </button>
             </div>
           </details>
-          {identityError && <div className="notice" role="alert">{identityError}</div>}
           <div className="bar">
-            <p>All {phase1Sets.length} sets · {phase1Count} fixtures per model. Only the extended held-out set determines the gate.</p>
+            <p>
+              All {phase1Sets.length} sets · {phase1Count} fixtures per model.{' '}
+              {approvals && 'Two additional MoL diagnostics compare family adapters on 40 held-out fixtures each. '}
+              Only the extended held-out set determines the gate.
+            </p>
             <button className="primary" type="submit" disabled={!runAll}>
               <Play size={15} /> Run All
             </button>
@@ -629,7 +647,7 @@ export function RunBar({
           {!syncing && status !== 'completed' && run.error && ' · ' + run.error}
         </small>
         {active && run.settings.suite === 'phase_f' && p && <TrialProgress run={run} events={p.events} />}
-        {active && full && p && <Phase1Progress events={p.events} />}
+        {active && full && p && <Phase1Progress events={p.events} settings={run.settings} />}
         {active && (!monitor || run.settings.suite === 'phase_f') && <LiveSample agent={agent} />}
       </div>
       <div className="actions">
