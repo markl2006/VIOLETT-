@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-36",
+  "family": "memory",
+  "task": "A deck reads ANOFTM from top to bottom. Move the bottom 4 cards to the top without reordering them. Swap cards O and N. Reverse the top 5 cards. Give the final deck from top to bottom as uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "AMTFNO"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-54",
+  "family": "planning",
+  "task": "The print run has stages (22, 19, 16) then (6, 19, 23) then (17, 32, 19). Each number is a job duration in minutes. Jobs inside a stage start together. Each later stage starts as soon as all jobs in the previous stage finish. To finish by 12:49, give the latest start on the same day in 24-hour HH:MM format. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "11:32"
+}

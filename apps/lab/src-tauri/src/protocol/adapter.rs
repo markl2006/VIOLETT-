@@ -361,6 +361,7 @@ fn mixture_calls<'a>(
                 || ["id", "family", "baseline_score", "baseline_latency_ms"]
                     .iter()
                     .any(|&k| trace[k] != original[k])
+                || trace.get("baseline_error") != original.get("baseline_error")
                 || pair["baseline"] != original["baseline_score"]
             {
                 return None;

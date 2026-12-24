@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-84",
+  "family": "memory",
+  "task": "Lockers 1 through 6 contain N G D X E M respectively. Apply these steps in order, moving contents simultaneously within each step. Swap contents of 6 and 2. Cycle 3 to 2, 2 to 4, 4 to 3. Swap contents of 1 and 4. Cycle 6 to 3, 3 to 4, 4 to 6. Swap contents of 3 and 4. Cycle 1 to 4, 4 to 5, 5 to 1. Report the contents of lockers 3, 5, 4, 6 in that order, with no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "XGMN"
+}

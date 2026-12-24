@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-34",
+  "family": "memory",
+  "task": "A deck reads WHINDPX from top to bottom. Move the bottom 4 cards to the top without reordering them. Move card P directly below the top card. Reverse the top 3 cards. Swap cards D and X. Give the final deck from top to bottom as uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "XPNDWHI"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-47",
+  "family": "reasoning",
+  "task": "Choose 3 distinct members from A, D, H, P, S, W. Order does not matter. The group must contain at least one of A and S. How many groups qualify? Give digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "16"
+}

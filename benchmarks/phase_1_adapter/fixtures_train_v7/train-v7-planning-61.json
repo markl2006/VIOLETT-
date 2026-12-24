@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-61",
+  "family": "planning",
+  "task": "Travel from P to H. The only one-way legs are listed as origin, destination and minutes, LH 12, CH 4, PC 2, PL 9. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "PCH"
+}

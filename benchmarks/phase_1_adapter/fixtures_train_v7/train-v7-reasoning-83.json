@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-83",
+  "family": "reasoning",
+  "task": "Start with a positive integer. First add 16, then multiply by 4, then subtract 29. The output is 307. Give the original input in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "68"
+}

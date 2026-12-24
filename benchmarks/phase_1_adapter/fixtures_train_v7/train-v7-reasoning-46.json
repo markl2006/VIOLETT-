@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-46",
+  "family": "reasoning",
+  "task": "Start with a positive integer. First subtract 4, then multiply by 3, then add 4. The output is 184. Give the original input in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "64"
+}

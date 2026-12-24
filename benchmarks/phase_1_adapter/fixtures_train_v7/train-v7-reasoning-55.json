@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-55",
+  "family": "reasoning",
+  "task": "Choose 2 distinct members from C, D, H, J, L, U, W. Order does not matter. The group must contain at least one of C and J. How many groups qualify? Give digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "11"
+}

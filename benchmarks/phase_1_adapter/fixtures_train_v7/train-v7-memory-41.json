@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-41",
+  "family": "memory",
+  "task": "Lockers 1 through 5 contain Y F J W G respectively. Apply these steps in order, moving contents simultaneously within each step. Swap contents of 5 and 2. Cycle 3 to 4, 4 to 2, 2 to 3. Swap contents of 4 and 5. Cycle 2 to 4, 4 to 5, 5 to 2. Report the contents of lockers 1, 5, 2 in that order, with no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "YFJ"
+}

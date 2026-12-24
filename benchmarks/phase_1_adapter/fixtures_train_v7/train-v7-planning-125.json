@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-125",
+  "family": "planning",
+  "task": "Schedule the demonstrations G, K, M, O, Q once each in consecutive slots. O immediately precedes G. The positions of K and G differ by 2. M and K are not adjacent. The positions of Q and G differ by 3. M is earlier than O. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "MQKOG"
+}

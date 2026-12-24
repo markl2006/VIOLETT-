@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-tools-150",
+  "family": "tools",
+  "task": "A calendar tool shows a start at Wed 12:46 UTC. The local clock is always 07:45 (hours:minutes) behind UTC. The job takes 31 minutes then 27 minutes then 173 minutes with no gaps. Give the local end as Day-HH:MM using a three-letter day (Mon to Sun) and 24-hour time. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "Wed-08:52"
+}

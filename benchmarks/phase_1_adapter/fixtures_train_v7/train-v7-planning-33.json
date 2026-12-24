@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-33",
+  "family": "planning",
+  "task": "Schedule the speakers B, E, F, I, L, X, Y once each in consecutive slots. I and Y are not adjacent. F immediately precedes Y. B is earlier than E. L and F are not adjacent. B is earlier than X. Y is earlier than X. L is earlier than I. The positions of I and E differ by 4. F is earlier than E. The positions of B and F differ by 3. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "BLIFYXE"
+}

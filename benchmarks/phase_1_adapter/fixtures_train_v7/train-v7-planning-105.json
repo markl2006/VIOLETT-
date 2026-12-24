@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-105",
+  "family": "planning",
+  "task": "Travel from O to Z. The only one-way legs are listed as origin, destination and minutes, LS 7, TZ 10, LT 13, AT 6, AS 10, OA 17, SZ 10, OL 2. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "OLSZ"
+}

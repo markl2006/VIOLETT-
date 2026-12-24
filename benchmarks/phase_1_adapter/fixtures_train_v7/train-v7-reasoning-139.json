@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-139",
+  "family": "reasoning",
+  "task": "Start with a positive integer. First subtract 10, then multiply by 5, then subtract 27, then multiply by 5, then add 5, then multiply by 3, then add 25. The output is 160. Give the original input in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "17"
+}

@@ -200,7 +200,7 @@ def test_heldout_improvement_and_original_retention_are_scored_separately(
 
     async def stream(self, prompt, budget):
         assert self.deterministic and self.allow_thinking and prompt.think
-        assert (self.context, budget.output_tokens) == (32768, 24576)
+        assert (self.context, budget.output_tokens) == (65536, 49152)
         assert prompt.messages == (Message("user", prompt.text),)
         if prompt.text in original:
             yield original[prompt.text]
@@ -313,10 +313,14 @@ def test_refuses_a_gate_result_with_swapped_arms(monkeypatch, unload):
         asyncio.run(evaluate({"baseline_model": BASELINE, "candidate_model": CANDIDATE}))
 
 
-def test_incomplete_stream_is_not_scored(monkeypatch):
+def test_incomplete_stream_is_a_paired_miss(monkeypatch, unload):
     async def stream(self, prompt, budget):
         yield "unfinished"
 
     monkeypatch.setattr(OllamaProvider, "stream", stream)
-    with pytest.raises(ModelError, match="incomplete_response"):
-        asyncio.run(evaluate({"baseline_model": "baseline", "candidate_model": "candidate"}))
+    report = asyncio.run(evaluate({"baseline_model": "baseline", "candidate_model": "candidate"}))
+    assert report["result"]["score_baseline"] == report["result"]["score_candidate"] == 0.0
+    for trace in report["traces"]:
+        assert (
+            trace["baseline_error"] == trace["candidate_error"] == "model_error:incomplete_response"
+        )

@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-68",
+  "family": "planning",
+  "task": "Schedule the scenes N, Q, R, Y once each in consecutive slots. N is earlier than R. Q is earlier than N. Y is earlier than N. The positions of Q and N differ by 2. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "QYNR"
+}

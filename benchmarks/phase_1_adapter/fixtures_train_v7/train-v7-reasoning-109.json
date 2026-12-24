@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-109",
+  "family": "reasoning",
+  "task": "Choose 4 distinct members from C, E, F, G, J, N, O, T, X, Y. Order does not matter. The group must contain at least one of O and C. Members J and F cannot both be chosen. If T is chosen, O is required. How many groups qualify? Give digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "107"
+}

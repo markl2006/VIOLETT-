@@ -265,7 +265,7 @@ async def monitor(
     read_gpu = sample or _sample
     name = provider.model
     thinking_benchmark = (
-        cold_start and exclusive and provider.deterministic and provider.context == 32768
+        cold_start and exclusive and provider.deterministic and provider.context == 65536
     )
     if (
         provider.token
@@ -273,7 +273,7 @@ async def monitor(
         or (provider.allow_thinking and not thinking_benchmark)
     ):
         raise ModelError("require_token_free_loopback_without_thinking")
-    if ":" not in name or provider.context not in (8192, 16384, 32768):
+    if ":" not in name or (provider.context not in (8192, 16384, 32768) and not thinking_benchmark):
         raise ModelError("invalid_model_tag_or_context")
     if not re.fullmatch("[a-f0-9]{64}", digest) or not re.fullmatch(
         "[A-Za-z0-9_]{1,32}", quantization

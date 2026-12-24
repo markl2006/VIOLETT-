@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-81",
+  "family": "planning",
+  "task": "Schedule the demos E, I, R, S once each in consecutive slots. S immediately precedes E. S and R are not adjacent. S is earlier than R. I is earlier than S. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "ISER"
+}

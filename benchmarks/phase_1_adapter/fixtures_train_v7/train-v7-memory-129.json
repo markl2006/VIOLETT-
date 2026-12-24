@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-129",
+  "family": "memory",
+  "task": "A deck reads OEHPVG from top to bottom. Move the bottom 3 cards to the top without reordering them. Swap cards P and O. Move card P directly below the top card. Give the final deck from top to bottom as uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "OPVGEH"
+}

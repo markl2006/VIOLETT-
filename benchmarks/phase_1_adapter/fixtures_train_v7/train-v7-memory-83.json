@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-83",
+  "family": "memory",
+  "task": "A deck reads QKNUOD from top to bottom. Move card U directly below the top card. Move the bottom 2 cards to the top without reordering them. Reverse the top 2 cards. Give the final deck from top to bottom as uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "DOQUKN"
+}

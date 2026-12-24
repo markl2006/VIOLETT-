@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-101",
+  "family": "memory",
+  "task": "A deck reads DGYPZH from top to bottom. Move card H directly below the top card. Swap cards D and G. Reverse the top 3 cards. Give the final deck from top to bottom as uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "DHGYPZ"
+}

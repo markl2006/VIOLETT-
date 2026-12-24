@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-27",
+  "family": "planning",
+  "task": "Schedule the scenes B, G, K, M, X once each in consecutive slots. The positions of G and K differ by 2. M is earlier than X. G is earlier than B. The positions of M and B differ by 3. X immediately precedes B. K immediately precedes X. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "GMKXB"
+}

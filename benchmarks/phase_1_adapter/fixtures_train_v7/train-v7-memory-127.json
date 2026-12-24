@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-127",
+  "family": "memory",
+  "task": "Lockers 1 through 4 contain T S F I respectively. Apply these steps in order, moving contents simultaneously within each step. Swap contents of 2 and 1. Cycle 1 to 2, 2 to 3, 3 to 1. Report the contents of lockers 1, 4 in that order, with no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "FI"
+}

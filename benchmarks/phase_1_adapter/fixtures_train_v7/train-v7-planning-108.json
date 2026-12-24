@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-108",
+  "family": "planning",
+  "task": "Schedule the demonstrations O, P, V, X, Z once each in consecutive slots. P and V are not adjacent. Z immediately precedes V. The positions of P and V differ by 4. The positions of O and V differ by 2. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "PXOZV"
+}

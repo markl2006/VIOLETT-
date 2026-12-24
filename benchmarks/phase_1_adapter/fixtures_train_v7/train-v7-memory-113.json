@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-113",
+  "family": "memory",
+  "task": "A deck reads DQPCUXZ from top to bottom. Move the bottom 5 cards to the top without reordering them. Reverse the top 4 cards. Move card C directly below the top card. Swap cards X and P. Give the final deck from top to bottom as uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "PCUXZDQ"
+}

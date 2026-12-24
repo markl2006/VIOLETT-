@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-96",
+  "family": "planning",
+  "task": "Travel from H to B. The only one-way legs are listed as origin, destination and minutes, UK 13, HU 14, KB 17, OR 9, RB 17, UR 2, HO 15, OK 16. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "HURB"
+}

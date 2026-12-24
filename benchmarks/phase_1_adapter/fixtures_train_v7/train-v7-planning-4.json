@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-4",
+  "family": "planning",
+  "task": "Schedule the demos A, E, F, K, M, V, X once each in consecutive slots. V is earlier than M. K is earlier than F. E is earlier than M. V immediately precedes E. E is earlier than F. A immediately precedes V. The positions of K and F differ by 6. The positions of E and X differ by 2. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "KAVEMXF"
+}

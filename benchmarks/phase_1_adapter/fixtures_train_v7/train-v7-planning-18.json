@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-18",
+  "family": "planning",
+  "task": "Travel from V to Z. The only one-way legs are listed as origin, destination and minutes, QU 2, QA 11, NQ 4, YA 17, BY 11, YU 3, BQ 13, VN 2, UZ 12, AZ 16, VB 4, NY 3. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "VNQUZ"
+}

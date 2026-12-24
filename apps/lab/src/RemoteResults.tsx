@@ -5,7 +5,7 @@ import { researchReport } from './research'
 import { pilot, standardized, suites, type Remote } from './agent'
 import { date, duration, Facts, fmt, Modal, RecordView } from './shared'
 import { number, object, taskKey, taskName, text } from './Trace'
-import { Phase1Results } from './Phase1'
+import { modelErrorScore, Phase1Results } from './Phase1'
 
 const PhaseFResults = lazy(async () => ({ default: (await import('./phaseF/Results')).PhaseFResults }))
 const ResearchResults = lazy(async () => ({ default: (await import('./ResearchResults')).ResearchResults }))
@@ -14,6 +14,8 @@ function evaluation(d: Record<string, unknown>, adapter: boolean) {
   if (adapter) {
     if (d.status === 'succeeded' && d.error == null) return <td className="good">Pass</td>
     if (d.status === 'failed' && d.error === 'incorrect_reasoning') return <td className="bad">Miss</td>
+    const error = modelErrorScore(d.error)
+    if (d.status === 'failed' && error) return <td>{error}</td>
     return <td className="muted">Unknown</td>
   }
   return (

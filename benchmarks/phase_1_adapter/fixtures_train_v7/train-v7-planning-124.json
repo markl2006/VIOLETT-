@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-124",
+  "family": "planning",
+  "task": "Schedule the scenes B, C, H, T, W once each in consecutive slots. H immediately precedes C. H and W are not adjacent. H and B are not adjacent. The positions of H and B differ by 3. H is earlier than B. C and T are not adjacent. B immediately precedes T. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "HCWBT"
+}

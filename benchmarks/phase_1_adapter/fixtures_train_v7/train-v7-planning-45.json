@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-45",
+  "family": "planning",
+  "task": "Travel from E to I. The only one-way legs are listed as origin, destination and minutes, XD 7, VB 2, QI 14, XQ 11, BD 5, BQ 4, VX 13, PB 15, DI 12, EP 4, PX 2, EV 3. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "EVBDI"
+}

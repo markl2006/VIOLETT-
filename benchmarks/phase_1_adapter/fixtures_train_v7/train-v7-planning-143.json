@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-143",
+  "family": "planning",
+  "task": "Schedule the demos E, I, N, W once each in consecutive slots. E and N are not adjacent. W is earlier than I. E is earlier than N. E is earlier than W. The positions of W and I differ by 2. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "EWNI"
+}

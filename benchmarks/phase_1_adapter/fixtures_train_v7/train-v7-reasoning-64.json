@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-64",
+  "family": "reasoning",
+  "task": "Start with a positive integer. First add 23, then multiply by 7, then add 14, then multiply by 7, then add 20, then multiply by 8, then subtract 24. The output is 13464. Give the original input in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "9"
+}

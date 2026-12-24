@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-18",
+  "family": "reasoning",
+  "task": "Choose 3 distinct members from E, F, I, J, N, O, Q, W. Order does not matter. The group must contain at least one of N and F. Members I and E cannot both be chosen. How many groups qualify? Give digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "34"
+}

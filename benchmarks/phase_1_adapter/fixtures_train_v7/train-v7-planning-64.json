@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-64",
+  "family": "planning",
+  "task": "Schedule the interviews A, I, J, L, N once each in consecutive slots. The positions of I and L differ by 4. I is earlier than J. N immediately precedes A. A and L are not adjacent. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "INAJL"
+}

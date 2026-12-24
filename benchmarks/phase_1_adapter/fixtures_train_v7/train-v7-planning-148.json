@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-148",
+  "family": "planning",
+  "task": "Travel from Y to P. The only one-way legs are listed as origin, destination and minutes, MD 15, YM 12, FB 4, UF 4, DB 6, YU 17, UD 9, BP 14, DN 2, FN 17, NP 4, MF 10. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "YUDNP"
+}

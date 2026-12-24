@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-120",
+  "family": "planning",
+  "task": "The broadcast has stages (16, 24, 11) then (11, 12, 17) then (14, 19, 18). Each number is a job duration in minutes. Jobs inside a stage start together. Each later stage starts as soon as all jobs in the previous stage finish. To finish by 11:09, give the latest start on the same day in 24-hour HH:MM format. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "10:09"
+}

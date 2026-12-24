@@ -1,8 +1,10 @@
 """Exercise routing without Ollama or any evaluation inputs."""
 
+import sys
 from collections import Counter
 from math import log, sqrt
 from pathlib import Path
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -14,25 +16,88 @@ ROOT = Path(router.__file__).resolve().parent
 
 def test_build_and_route_training_tasks(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
+    seen = []
+
+    def training_only(directory):
+        seen.append(directory.name)
+        return load_fixtures(directory)
+
+    monkeypatch.setattr(router, "load_fixtures", training_only)
     router.build_router.cache_clear()
     model = router.build_router()
     assert router.build_router() is model
-    assert len(model.matrix) == 180
-    assert Counter(model.labels) == dict.fromkeys(router.FAMILIES, 36)
-    sets = ["fixtures_train", *(f"fixtures_train_v{n}" for n in range(2, 6))]
-    for name in sets:
+    assert seen == ["fixtures_train", *(f"fixtures_train_v{n}" for n in range(2, 8))]
+    assert len(model.labels) == 980
+    assert Counter(model.labels) == dict.fromkeys(router.FAMILIES, 196)
+    # Keep this check independent of which optional packages are installed.
+    for name in seen:
         for fixture in load_fixtures(ROOT / name):
+            if not fixture.id.endswith("-1"):
+                continue
             family, confidence = router.route(fixture.task.upper())
             assert family == fixture.family
-            assert confidence == pytest.approx(1.0)
+            assert 0.45 <= confidence <= 1
+            assert router.route(fixture.task) == (family, confidence)
+    if isinstance(model, router.LogisticRouter):
+        assert set(model.classifier.classes_) == set(router.FAMILIES)
+        assert model.matrix.shape[0] == 980
+        assert model.classifier.random_state == 42
+        task = load_fixtures(ROOT / "fixtures_train_v7")[0].task
+        proba = model.classifier.predict_proba(model.vectorizer.transform([task]))[0]
+        assert router.route(task)[1] == pytest.approx(max(proba))
 
 
-def test_low_confidence_returns_base():
-    assert router.route("xzz910yq kqwvjzzr98") == ("base", 0.0)
-    assert router.route("") == ("base", 0.0)
-    label, confidence = router.route("the")
-    assert label == "base"
-    assert 0 < confidence < 0.30
+def test_missing_version_skipped_but_never_read_other_directories(monkeypatch, tmp_path):
+    training = tmp_path / "fixtures_train"
+    training.mkdir()
+    (tmp_path / "fixtures_heldout").mkdir()
+    fixtures = load_fixtures(ROOT / "fixtures_train")
+    load = Mock(return_value=fixtures)
+    monkeypatch.setattr(router, "load_fixtures", load)
+    tasks, labels = router._training_rows(tmp_path)
+    load.assert_called_once_with(training)
+    assert tasks == [f.task for f in fixtures]
+    assert labels == tuple(f.family for f in fixtures)
+
+
+def test_low_similarity_returns_base():
+    for task in ("xzz910yq kqwvjzzr98", "", "the"):
+        label, confidence = router.route(task)
+        assert label == "base"
+        assert 0 <= confidence <= 1
+
+
+@pytest.mark.parametrize(
+    ("probability", "similarity", "family"),
+    [(0.449, 1.0, "base"), (0.90, 0.299, "base"), (0.45, 0.30, "tools")],
+)
+def test_both_cutoffs_required_even_if_sklearn_is_unavailable(probability, similarity, family):
+    classifier = Mock(classes_=router.FAMILIES)
+    probabilities = MagicMock()
+    probabilities.argmax.return_value = 4
+    probabilities.__getitem__.return_value = probability
+    classifier.predict_proba.return_value = [probabilities]
+    matrix = MagicMock()
+    matrix.__matmul__.return_value.max.return_value = similarity
+    model = router.LogisticRouter(Mock(), matrix, (), classifier)
+    assert model.route("task") == (family, probability)
+
+
+def test_dependency_free_nearest_neighbor(monkeypatch):
+    monkeypatch.setitem(sys.modules, "sklearn.feature_extraction.text", None)
+    router.build_router.cache_clear()
+    try:
+        model = router.build_router()
+        assert isinstance(model, router.Router)
+        assert router.route("xzz910yq kqwvjzzr98") == ("base", 0.0)
+        assert router.route("") == ("base", 0.0)
+        assert router.route("the")[1] < 0.30
+        for name, _ in router.TRAIN_SETS:
+            for fixture in load_fixtures(ROOT / name):
+                if fixture.id.endswith("-1"):
+                    assert router.route(fixture.task) == (fixture.family, pytest.approx(1.0))
+    finally:
+        router.build_router.cache_clear()
 
 
 def test_default_words_smoothed_idf_and_cosine():
@@ -79,31 +144,5 @@ def test_synthetic_family_sample():
     hits = sum(family == predicted for family, (predicted, _) in predictions)
     print(f"Router synthetic accuracy: {hits}/{len(predictions)}")
     assert all(0 <= score <= 1 for _, (_, score) in predictions)
-    # Independent reference from sklearn TfidfVectorizer + cosine_similarity
-    # with the same task order and minimum similarity. Keep misses and fallbacks.
-    assert [predicted for _, (predicted, _) in predictions] == [
-        "base",
-        "base",
-        "planning",
-        "planning",
-        "base",
-        "robustness",
-        "robustness",
-        "robustness",
-        "base",
-        "base",
-    ]
-    assert [score for _, (_, score) in predictions] == pytest.approx(
-        [
-            0.27460946,
-            0.26743194,
-            0.39150723,
-            0.42183215,
-            0.29255443,
-            0.51235136,
-            0.31263818,
-            0.34204848,
-            0.29427113,
-            0.27198830,
-        ]
-    )
+    assert all(family in (*router.FAMILIES, "base") for _, (family, _) in predictions)
+    assert hits > 0

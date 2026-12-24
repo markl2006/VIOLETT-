@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-15",
+  "family": "reasoning",
+  "task": "Start with a positive integer. First add 18, then multiply by 5, then subtract 29, then multiply by 5, then subtract 4. The output is 1151. Give the original input in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "34"
+}

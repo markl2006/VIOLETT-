@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-45",
+  "family": "memory",
+  "task": "A deck reads YAPVF from top to bottom. Swap cards Y and V. Move card F directly below the top card. Give the final deck from top to bottom as uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "VFAPY"
+}

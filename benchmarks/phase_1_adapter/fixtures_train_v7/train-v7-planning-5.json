@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-5",
+  "family": "planning",
+  "task": "Travel from B to L. The only one-way legs are listed as origin, destination and minutes, QJ 12, GQ 5, MI 6, JL 13, IL 8, GM 13, MJ 14, YQ 13, BY 2, QI 12, BG 13, YM 11. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "BYMIL"
+}

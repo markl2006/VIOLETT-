@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-14",
+  "family": "planning",
+  "task": "Schedule the demos D, H, R, S, T, V, W once each in consecutive slots. W is earlier than D. V immediately precedes W. The positions of H and T differ by 4. The positions of H and D differ by 3. V is earlier than S. W immediately precedes D. The positions of W and R differ by 4. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "HVWDTSR"
+}

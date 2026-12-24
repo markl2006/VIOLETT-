@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-65",
+  "family": "planning",
+  "task": "Travel from B to Q. The only one-way legs are listed as origin, destination and minutes, OQ 16, LQ 6, DL 7, BD 17, BV 16, VO 16, DO 5, VL 7. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "BVLQ"
+}

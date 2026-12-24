@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-137",
+  "family": "planning",
+  "task": "Schedule the speakers F, G, J, U, Z once each in consecutive slots. U and J are not adjacent. The positions of U and Z differ by 2. Z is earlier than J. Z is earlier than G. The positions of F and J differ by 2. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "UFZJG"
+}

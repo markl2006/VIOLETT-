@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-136",
+  "family": "planning",
+  "task": "Schedule the interviews H, K, S, V, W once each in consecutive slots. S immediately precedes K. The positions of H and K differ by 2. K is earlier than W. H immediately precedes S. W immediately precedes V. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "HSKWV"
+}

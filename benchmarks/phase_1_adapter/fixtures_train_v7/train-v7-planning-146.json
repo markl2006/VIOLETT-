@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-146",
+  "family": "planning",
+  "task": "Travel from D to Z. The only one-way legs are listed as origin, destination and minutes, RT 11, CI 14, TO 6, TS 17, IS 3, SZ 14, RI 17, DC 16, OZ 16, CT 6, IO 13, DR 2. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "DRTOZ"
+}

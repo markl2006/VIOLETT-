@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-65",
+  "family": "reasoning",
+  "task": "Start with a positive integer. First add 25, then multiply by 4, then add 6. The output is 246. Give the original input in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "35"
+}

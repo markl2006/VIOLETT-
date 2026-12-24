@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-78",
+  "family": "planning",
+  "task": "Travel from K to Q. The only one-way legs are listed as origin, destination and minutes, WQ 3, PQ 7, CW 3, LJ 11, JP 7, LC 17, JW 7, KZ 8, CP 10, KL 14, ZJ 2, ZC 17. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "KZJWQ"
+}

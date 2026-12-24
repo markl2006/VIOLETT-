@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-49",
+  "family": "planning",
+  "task": "Travel from N to O. The only one-way legs are listed as origin, destination and minutes, AE 17, AC 4, HE 9, NH 13, CO 3, EO 8, NA 15, HC 7. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "NACO"
+}

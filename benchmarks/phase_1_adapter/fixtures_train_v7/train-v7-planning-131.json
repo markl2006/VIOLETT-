@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-131",
+  "family": "planning",
+  "task": "Schedule the demos F, K, M, X once each in consecutive slots. M and X are not adjacent. The positions of M and K differ by 2. K immediately precedes X. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "MFKX"
+}

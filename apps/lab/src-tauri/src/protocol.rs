@@ -6,7 +6,12 @@ use serde_json::Value;
 
 mod adapter;
 
-const ADAPTER_CONTEXT: u32 = 32768;
+const ADAPTER_CONTEXT: u32 = 65536;
+
+// Retain the first thinking profile for archived runs and older agent health responses.
+fn thinking_context(context: u32) -> bool {
+    matches!(context, 32768 | ADAPTER_CONTEXT)
+}
 pub const INVALID: &str = "Invalid Windows agent response. Check the Lab versions and saved run.";
 pub const MAX_EVENTS: u32 = 16_000;
 pub const TRACE_BYTES: usize = 16 * 1024 * 1024;
@@ -174,7 +179,7 @@ fn development_profile(profile: &str) -> bool {
 
 impl Settings {
     fn thinking(&self) -> bool {
-        self.suite.adapter() && self.context == ADAPTER_CONTEXT
+        self.suite.adapter() && thinking_context(self.context)
     }
 
     pub fn valid(&self) -> bool {
@@ -205,7 +210,7 @@ impl Settings {
                 && development_profile(&self.configuration);
         }
         approved(&self.model)
-            // Keep 8K archives readable. Health::allows requires 32K on live adapter jobs.
+            // Keep 8K and 32K archives readable. Health::allows pins live jobs to 64K.
             && (self.context == 8192 || self.thinking())
             && (matches!(self.configuration.as_str(), "baseline" | "heldout")
                 || (self.suite == Suite::Phase1Adapter && adapter::allowed(&self.configuration)))
@@ -356,7 +361,8 @@ impl Health {
             && self.model == settings.model
             && self.supports(settings.suite)
             && (!settings.suite.adapter()
-                || (settings.thinking() && self.adapter_context == Some(settings.context)))
+                || (settings.context == ADAPTER_CONTEXT
+                    && self.adapter_context == Some(ADAPTER_CONTEXT)))
             && (settings.suite != Suite::Phase1AdapterFull
                 || (self.adapter_identity.as_deref() == Some("verified")
                     && self.family_approvals == settings.family_approvals))
@@ -383,9 +389,9 @@ impl Health {
                 self.candidate_digest.as_deref(),
             )
             && (self.candidate_model.is_none() || self.supports(Suite::Phase1Adapter))
-            && self.adapter_context.is_none_or(|n| n == ADAPTER_CONTEXT)
+            && self.adapter_context.is_none_or(thinking_context)
             && self.family_approvals.as_ref().is_none_or(|models| {
-                self.adapter_context == Some(ADAPTER_CONTEXT)
+                self.adapter_context.is_some_and(thinking_context)
                     && adapter::valid_approvals(
                         &self.model,
                         self.candidate_model.as_deref(),
@@ -473,7 +479,11 @@ fn public(value: &Value, restricted: bool, depth: u8, gate_report: bool) -> bool
                     | "session"
             ) && (key != "thinking"
                 || v == false
-                || (v == true && value["context"] == ADAPTER_CONTEXT))
+                || (v == true
+                    && value["context"]
+                        .as_u64()
+                        .and_then(|n| u32::try_from(n).ok())
+                        .is_some_and(thinking_context)))
                 && !(restricted
                     && !v.is_null()
                     && !scores
@@ -771,10 +781,20 @@ impl Remote {
         };
         for call in &calls {
             let (trace, pair) = call.row;
-            let (arm, score, latency) = if call.candidate {
-                ("candidate", "candidate_score", "candidate_latency_ms")
+            let (arm, score, latency, error) = if call.candidate {
+                (
+                    "candidate",
+                    "candidate_score",
+                    "candidate_latency_ms",
+                    "candidate_error",
+                )
             } else {
-                ("baseline", "baseline_score", "baseline_latency_ms")
+                (
+                    "baseline",
+                    "baseline_score",
+                    "baseline_latency_ms",
+                    "baseline_error",
+                )
             };
             if trace["id"] != pair["id"]
                 || trace["family"] != pair["family"]
@@ -796,9 +816,19 @@ impl Remote {
             let Some(ns) = end.data["elapsed_ns"].as_u64() else {
                 return false;
             };
-            let expected = match end.data["status"].as_str() {
-                Some("succeeded") if end.data["error"].is_null() => 1.0,
-                Some("failed") if end.data["error"] == "incorrect_reasoning" => 0.0,
+            let expected = match (end.data["status"].as_str(), trace.get(error)) {
+                (Some("succeeded"), None) if end.data["error"].is_null() => 1.0,
+                (Some("failed"), None) if end.data["error"] == "incorrect_reasoning" => 0.0,
+                (Some("failed"), Some(reason))
+                    if self.run.settings.context == ADAPTER_CONTEXT
+                        && reason == &end.data["error"]
+                        && reason
+                            .as_str()
+                            .and_then(|s| s.strip_prefix("model_error:"))
+                            .is_some_and(report::code) =>
+                {
+                    0.0
+                }
                 _ => return false,
             };
             if start.kind != "task_started"

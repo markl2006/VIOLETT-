@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-67",
+  "family": "planning",
+  "task": "Schedule the speakers E, J, L, R, X once each in consecutive slots. L immediately precedes J. L and E are not adjacent. R immediately precedes E. E is earlier than X. L is earlier than R. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "LJREX"
+}

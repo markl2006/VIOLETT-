@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-111",
+  "family": "memory",
+  "task": "Lockers 1 through 6 contain T Q F C U S respectively. Apply these steps in order, moving contents simultaneously within each step. Swap contents of 2 and 5. Cycle 5 to 6, 6 to 3, 3 to 5. Swap contents of 5 and 4. Cycle 6 to 3, 3 to 4, 4 to 6. Swap contents of 1 and 6. Cycle 3 to 6, 6 to 5, 5 to 3. Report the contents of lockers 4, 5, 3, 1 in that order, with no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "STCF"
+}

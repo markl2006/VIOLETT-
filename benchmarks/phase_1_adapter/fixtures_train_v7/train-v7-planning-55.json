@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-55",
+  "family": "planning",
+  "task": "Schedule the demos A, K, O, Q once each in consecutive slots. The positions of K and A differ by 2. The positions of K and O differ by 3. Q is earlier than O. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "KQAO"
+}

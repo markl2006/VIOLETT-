@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-126",
+  "family": "memory",
+  "task": "Lockers 1 through 6 contain D L B Z G V respectively. Apply these steps in order, moving contents simultaneously within each step. Swap contents of 6 and 1. Cycle 2 to 1, 1 to 6, 6 to 2. Swap contents of 6 and 2. Cycle 1 to 4, 4 to 5, 5 to 1. Swap contents of 4 and 1. Cycle 6 to 3, 3 to 4, 4 to 6. Report the contents of lockers 4, 3, 2, 5 in that order, with no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "BDVZ"
+}

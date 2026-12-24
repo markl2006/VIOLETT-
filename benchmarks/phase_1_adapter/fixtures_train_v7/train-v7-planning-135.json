@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-135",
+  "family": "planning",
+  "task": "Travel from S to A. The only one-way legs are listed as origin, destination and minutes, RA 12, SQ 14, SO 6, QE 13, OR 16, OE 2, QR 14, EA 7. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "SOEA"
+}

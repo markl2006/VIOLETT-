@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-83",
+  "family": "planning",
+  "task": "Travel from O to M. The only one-way legs are listed as origin, destination and minutes, IM 6, OT 8, TM 17, OI 10. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "OIM"
+}

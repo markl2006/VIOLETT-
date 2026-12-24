@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-53",
+  "family": "memory",
+  "task": "A deck reads SNDOHJU from top to bottom. Reverse the top 2 cards. Swap cards N and H. Move card U directly below the top card. Move the bottom 3 cards to the top without reordering them. Give the final deck from top to bottom as uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "ONJHUSD"
+}

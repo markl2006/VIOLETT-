@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-142",
+  "family": "planning",
+  "task": "Travel from Y to D. The only one-way legs are listed as origin, destination and minutes, CD 10, YA 15, YC 6, AD 12. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "YCD"
+}

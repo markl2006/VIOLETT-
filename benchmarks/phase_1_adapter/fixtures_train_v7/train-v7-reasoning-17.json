@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-17",
+  "family": "reasoning",
+  "task": "Choose 2 distinct members from E, F, I, P, V. Order does not matter. The group must contain at least one of P and I. How many groups qualify? Give digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "7"
+}

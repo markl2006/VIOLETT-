@@ -125,6 +125,8 @@ def test_command_checks_trains_exports_and_prints_exact_digest(
     inputs = Path("benchmarks/phase_1_adapter")
     # Leave out excluded sets so accidental reads fail before any training.
     for folder in (ROOT / inputs).glob("fixtures_train*"):
+        if not folder.is_dir() or folder.name == "fixtures_train_v7":
+            continue
         if version == 8 and folder.name == "fixtures_train_v6":
             continue
         shutil.copytree(folder, repo / inputs / folder.name)

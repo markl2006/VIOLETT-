@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import re
 import sys
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, aclosing, nullcontext
@@ -27,6 +28,7 @@ ArmContext = Callable[[OllamaProvider], AbstractAsyncContextManager[tuple[Ollama
 DEFAULT_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures"
 HELDOUT_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_heldout"
 HELDOUT_EXT_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_heldout_ext"
+HELDOUT_CALIBRATED_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_heldout_calibrated"
 TRAIN_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train"
 TRAIN_V2_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train_v2"
 TRAIN_V3_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train_v3"
@@ -34,8 +36,9 @@ TRAIN_V4_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train_v4"
 TRAIN_V5_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train_v5"
 TRAIN_V6_FIXTURES_DIR = "benchmarks/phase_1_adapter/fixtures_train_v6"
 _URL = "http://127.0.0.1:11434"
-CONTEXT = 32768
-_BUDGET = Budget(context_tokens=8192, output_tokens=24576, seconds=900)
+CONTEXT = 65536
+_BUDGET = Budget(context_tokens=16384, output_tokens=49152, seconds=1800)
+MODEL_ERROR = re.compile(r"model_error:[a-zA-Z0-9_.-]{1,128}")
 
 
 def fixture_path(directory: str) -> Path:
@@ -45,6 +48,7 @@ def fixture_path(directory: str) -> Path:
         DEFAULT_FIXTURES_DIR,
         HELDOUT_FIXTURES_DIR,
         HELDOUT_EXT_FIXTURES_DIR,
+        HELDOUT_CALIBRATED_FIXTURES_DIR,
         TRAIN_FIXTURES_DIR,
         TRAIN_V2_FIXTURES_DIR,
         TRAIN_V3_FIXTURES_DIR,
@@ -87,7 +91,13 @@ async def _answer(provider: OllamaProvider, text: str) -> str:
 
 
 async def _call(
-    provider: OllamaProvider, fixture: Fixture, arm: str, total: int, **routing: str
+    provider: OllamaProvider,
+    fixture: Fixture,
+    arm: str,
+    total: int,
+    *,
+    trace: dict | None = None,
+    **routing: str,
 ) -> tuple[str, float, float]:
     fields = {
         "task": fixture.id,
@@ -99,16 +109,33 @@ async def _call(
         **routing,
     }
     lab_trace.emit("task_started", **fields, restricted=True)
-    output = None
+    error = "inference_failure"
     started = perf_counter_ns()
     try:
         output = await _answer(provider, fixture.task)
+    except ModelError as exc:
+        # A failed generation is a paired miss. Never put exception text in the journal.
+        # A change in verified metadata is a run failure, not a bad answer.
+        if getattr(provider, "verify_metadata", None) is not None and exc.code in {
+            "unsupported_model",
+            "unsupported_context",
+            "quantization_mismatch",
+            "remote_model",
+            "model_identity_mismatch",
+            "invalid_model",
+        }:
+            raise
+        output, measured = "", 0.0
+        error = f"model_error:{exc.code}"
+        if not MODEL_ERROR.fullmatch(error):
+            error = "model_error:inference_failure"
+        if trace is not None:
+            trace[f"{arm}_error"] = error
+    else:
+        measured = score(output, fixture.expected)
+        error = None if measured else "incorrect_reasoning"
     finally:
         elapsed = perf_counter_ns() - started
-        error = "inference_failure"
-        if output is not None:
-            measured = score(output, fixture.expected)
-            error = None if measured else "incorrect_reasoning"
         lab_trace.emit(
             "task_completed",
             **fields,
@@ -213,7 +240,7 @@ async def _batches(
                     flush=True,
                 )
             for fixture, trace in zip(fixtures, traces, strict=True):
-                output, measured, elapsed = await _call(active, fixture, arm, total)
+                output, measured, elapsed = await _call(active, fixture, arm, total, trace=trace)
                 if debug is not None:
                     # A fixture ID can refer to different tasks in different checkouts.
                     print(

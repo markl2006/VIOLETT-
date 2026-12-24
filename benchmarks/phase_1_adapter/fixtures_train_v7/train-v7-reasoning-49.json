@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-49",
+  "family": "reasoning",
+  "task": "Choose 6 distinct members from C, D, F, G, I, J, O, Q, V, X. Order does not matter. The group must contain at least one of I and X. Members F and V cannot both be chosen. If G is chosen, I is required. How many groups qualify? Give digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "102"
+}

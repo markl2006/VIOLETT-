@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-121",
+  "family": "planning",
+  "task": "Travel from H to E. The only one-way legs are listed as origin, destination and minutes, ZS 15, LW 6, WE 7, LO 15, HJ 2, HZ 14, SO 8, ZL 5, JS 5, SW 3, OE 4, JL 10. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "HJSWE"
+}

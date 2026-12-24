@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-80",
+  "family": "memory",
+  "task": "Lockers 1 through 5 contain A Z R J O respectively. Apply these steps in order, moving contents simultaneously within each step. Swap contents of 4 and 5. Cycle 5 to 3, 3 to 2, 2 to 5. Swap contents of 4 and 1. Cycle 2 to 4, 4 to 5, 5 to 2. Report the contents of lockers 3, 5, 1 in that order, with no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "JAO"
+}

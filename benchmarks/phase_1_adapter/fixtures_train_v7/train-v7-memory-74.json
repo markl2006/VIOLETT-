@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-74",
+  "family": "memory",
+  "task": "Lockers 1 through 5 contain I D A N B respectively. Apply these steps in order, moving contents simultaneously within each step. Swap contents of 2 and 4. Cycle 4 to 5, 5 to 3, 3 to 4. Swap contents of 4 and 2. Cycle 1 to 5, 5 to 3, 3 to 1. Report the contents of lockers 2, 1, 4 in that order, with no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "ABN"
+}

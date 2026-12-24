@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-31",
+  "family": "planning",
+  "task": "The equipment test has stages (20, 21, 9) then (17, 21, 26) then (19, 29, 35). Each number is a job duration in minutes. Jobs inside a stage start together. Each later stage starts as soon as all jobs in the previous stage finish. To finish by 17:47, give the latest start on the same day in 24-hour HH:MM format. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "16:25"
+}

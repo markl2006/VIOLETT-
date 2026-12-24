@@ -1,0 +1,13 @@
+{
+  "seed": 711000,
+  "generator_sha256": "6271865e966d43784abb0496e658fdca465c571571057760d34d9be795477e32",
+  "counts": {
+    "memory": 150,
+    "planning": 150,
+    "reasoning": 150,
+    "robustness": 150,
+    "tools": 150
+  },
+  "total": 750,
+  "dedup_passed": true
+}

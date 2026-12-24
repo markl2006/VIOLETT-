@@ -285,7 +285,7 @@ function Phase1AdapterControls({
       </div>
       <label className="field">
         Context window
-        <input value="32,768 tokens · Thinking on" readOnly />
+        <input value="65,536 tokens · Thinking on" readOnly />
       </label>
     </>
   )
@@ -382,7 +382,7 @@ function Configure({ health, agent, monitor, archived }: {
   const needsSelection = changed || (adapter && approval === undefined)
   const approvals = full && validFamilyApprovals(health.family_approvals) ? health.family_approvals : undefined
   const identityError = adapter && health.adapter_context !== adapterContext
-    ? 'Update the Windows agent for Phase 1 with thinking and a 32,768-token context.'
+    ? 'Update the Windows agent for Phase 1 with thinking and a 65,536-token context.'
     : full && !changed && !running(latest) && identityNotice(health, compare)
   const singleSetReady = !adapter || (supportsFixtureSet(fixtureSet, full) &&
     (!full || !compare || health.adapter_identity === 'verified'))

@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-65",
+  "family": "memory",
+  "task": "Lockers 1 through 5 contain D C L B S respectively. Apply these steps in order, moving contents simultaneously within each step. Swap contents of 2 and 5. Cycle 5 to 3, 3 to 2, 2 to 5. Swap contents of 1 and 2. Cycle 3 to 2, 2 to 1, 1 to 3. Report the contents of lockers 3, 1, 5 in that order, with no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "LDS"
+}

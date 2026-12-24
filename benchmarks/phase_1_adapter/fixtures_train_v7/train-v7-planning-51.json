@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-51",
+  "family": "planning",
+  "task": "Schedule the demos K, O, P, R, U once each in consecutive slots. K is earlier than P. R and O are not adjacent. P is earlier than U. The positions of K and U differ by 3. R immediately precedes K. The positions of K and P differ by 2. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "RKOPU"
+}

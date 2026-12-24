@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-10",
+  "family": "memory",
+  "task": "A deck reads NIJKL from top to bottom. Move the bottom 4 cards to the top without reordering them. Swap cards I and N. Give the final deck from top to bottom as uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "NJKLI"
+}

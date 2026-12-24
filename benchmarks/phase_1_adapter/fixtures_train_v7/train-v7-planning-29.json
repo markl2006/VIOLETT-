@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-29",
+  "family": "planning",
+  "task": "Schedule the demonstrations O, R, W, Y once each in consecutive slots. R and Y are not adjacent. R immediately precedes O. W is earlier than O. W and Y are not adjacent. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "WROY"
+}

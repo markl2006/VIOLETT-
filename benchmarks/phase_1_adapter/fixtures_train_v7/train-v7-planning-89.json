@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-89",
+  "family": "planning",
+  "task": "Schedule the demonstrations I, J, M, N, O once each in consecutive slots. The positions of N and M differ by 2. I immediately precedes N. I is earlier than M. N is earlier than O. The positions of O and J differ by 2. O is earlier than J. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "INOMJ"
+}

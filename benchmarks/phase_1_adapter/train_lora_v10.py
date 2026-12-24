@@ -68,7 +68,7 @@ def _check_teacher(client, digest):
         len(models) == 1
         and models[0]["name"] == pipeline.BASE_TAG
         and models[0]["digest"] == digest
-        and models[0]["context_length"] == 32768,
+        and models[0]["context_length"] == pipeline.THINK_CONTEXT,
         "Unexpected teacher residency",
     )
 
@@ -145,8 +145,8 @@ def distill(client, rows, out, *, export_only=False):
         pipeline.require(
             info["details"]["quantization_level"] == "Q4_K_M"
             and "thinking" in info["capabilities"]
-            and meta[f"{architecture}.context_length"] >= 32768,
-            "Teacher must support Q4_K_M, thinking and a 32768-token context",
+            and meta[f"{architecture}.context_length"] >= pipeline.THINK_CONTEXT,
+            f"Teacher must support Q4_K_M, thinking and a {pipeline.THINK_CONTEXT}-token context",
         )
         out.mkdir(parents=True, exist_ok=True)
         kept = _collect(client, rows, digest)

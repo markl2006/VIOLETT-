@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-19",
+  "family": "planning",
+  "task": "Travel from D to E. The only one-way legs are listed as origin, destination and minutes, GB 12, SE 9, ZB 7, DZ 16, ZS 8, BE 4, GS 15, DG 11. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "DGBE"
+}
