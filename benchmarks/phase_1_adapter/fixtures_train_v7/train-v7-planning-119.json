@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-119",
+  "family": "planning",
+  "task": "Schedule the demos G, I, J, V once each in consecutive slots. G and J are not adjacent. G immediately precedes I. I is earlier than J. I immediately precedes V. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "GIVJ"
+}

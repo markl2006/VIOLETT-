@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-57",
+  "family": "planning",
+  "task": "Travel from T to N. The only one-way legs are listed as origin, destination and minutes, LO 7, LI 4, OA 2, IA 4, TL 3, OY 14, AN 6, YN 16, IY 11, GI 2, GO 15, TG 6. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "TLIAN"
+}

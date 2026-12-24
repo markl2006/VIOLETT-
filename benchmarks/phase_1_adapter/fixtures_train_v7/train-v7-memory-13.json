@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-13",
+  "family": "memory",
+  "task": "A deck reads GCSNTHZ from top to bottom. Swap cards G and H. Move card G directly below the top card. Move the bottom 5 cards to the top without reordering them. Reverse the top 6 cards. Give the final deck from top to bottom as uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "HZTNSCG"
+}

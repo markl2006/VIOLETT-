@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-62",
+  "family": "planning",
+  "task": "Schedule the speakers C, D, G, N, S, T, U once each in consecutive slots. G and S are not adjacent. C is earlier than S. The positions of D and S differ by 2. D is earlier than S. U is earlier than T. U immediately precedes S. The positions of D and T differ by 3. The positions of G and U differ by 2. N immediately precedes C. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "NCGDUST"
+}

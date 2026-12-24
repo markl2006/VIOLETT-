@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-90",
+  "family": "memory",
+  "task": "A deck reads OJXVIDK from top to bottom. Reverse the top 4 cards. Swap cards V and J. Move card D directly below the top card. Move the bottom 2 cards to the top without reordering them. Give the final deck from top to bottom as uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "IKJDXVO"
+}

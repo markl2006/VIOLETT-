@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-110",
+  "family": "planning",
+  "task": "Travel from G to J. The only one-way legs are listed as origin, destination and minutes, UZ 8, KU 13, KW 15, MJ 7, WZ 9, GD 13, DW 15, WM 16, ZJ 17, GK 6, UM 7, DU 14. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "GKUMJ"
+}

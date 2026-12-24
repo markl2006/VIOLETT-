@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-41",
+  "family": "planning",
+  "task": "Schedule the demos P, U, X, Z once each in consecutive slots. P immediately precedes Z. X is earlier than U. Z immediately precedes U. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "XPZU"
+}

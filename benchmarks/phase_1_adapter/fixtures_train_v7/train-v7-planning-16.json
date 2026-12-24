@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-16",
+  "family": "planning",
+  "task": "Travel from X to H. The only one-way legs are listed as origin, destination and minutes, IG 5, ZG 16, SI 2, YH 12, GH 14, MZ 10, XM 6, MI 2, SZ 2, IY 17, ZY 3, XS 13. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "XMIGH"
+}

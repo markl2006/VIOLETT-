@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-7",
+  "family": "reasoning",
+  "task": "Lamps start at 1110110000001. Each round all lamps update simultaneously. A lamp becomes 1 if its left and right neighbors had different values in the previous round, otherwise 0. The first and last lamps are neighbors. Give the 13 bits after 4 rounds without spaces, including leading zeros. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "1101111000110"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-138",
+  "family": "planning",
+  "task": "Schedule the demos E, F, K, Y once each in consecutive slots. F and E are not adjacent. F is earlier than E. F is earlier than Y. K is earlier than E. E is earlier than Y. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "FKEY"
+}

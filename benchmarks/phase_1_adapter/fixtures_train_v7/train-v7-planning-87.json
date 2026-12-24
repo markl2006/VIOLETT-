@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-87",
+  "family": "planning",
+  "task": "Schedule the demonstrations D, F, J, O, X once each in consecutive slots. X and J are not adjacent. The positions of X and J differ by 2. O is earlier than J. The positions of F and D differ by 4. F and J are not adjacent. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "FXOJD"
+}

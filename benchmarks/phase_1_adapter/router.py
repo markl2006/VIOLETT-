@@ -1,4 +1,4 @@
-"""Nearest training task routing for Phase 1 family adapters."""
+"""Select a Phase 1 family from training text, falling back to the base model."""
 
 import re
 from collections import Counter
@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from functools import cache
 from math import fsum, log, sqrt
 from pathlib import Path
+from typing import Any
 
 from violett.prime.gate import load_fixtures
 
@@ -15,9 +16,12 @@ TRAIN_SETS = (
     ("fixtures_train_v3", 40),
     ("fixtures_train_v4", 40),
     ("fixtures_train_v5", 60),
+    ("fixtures_train_v6", 50),
+    ("fixtures_train_v7", 750),
 )
 FAMILIES = ("memory", "planning", "reasoning", "robustness", "tools")
 THRESHOLD = 0.30
+MIN_PROBABILITY = 0.45
 _WORDS = re.compile(r"(?u)\b\w\w+\b")
 Vector = dict[str, float]
 
@@ -65,13 +69,34 @@ class Router:
         return (label if best >= THRESHOLD else "base"), min(1.0, best)
 
 
-@cache
-def build_router() -> Router:
-    """Fit once per worker and retain the vectorizer, training matrix and labels."""
-    root = Path(__file__).resolve().parent
+@dataclass(frozen=True)
+class LogisticRouter:
+    """Word and character TF-IDF with independent confidence and similarity checks."""
+
+    vectorizer: Any
+    matrix: Any
+    labels: tuple[str, ...]
+    classifier: Any
+
+    def route(self, task: str) -> tuple[str, float]:
+        query = self.vectorizer.transform([task])
+        probabilities = self.classifier.predict_proba(query)[0]
+        best = probabilities.argmax()
+        confidence = float(probabilities[best])
+        # The combined training vectors and query are L2-normalized.
+        similarity = float((self.matrix @ query.T).max())
+        if confidence < MIN_PROBABILITY or similarity < THRESHOLD:
+            return "base", confidence
+        return str(self.classifier.classes_[best]), confidence
+
+
+def _training_rows(root: Path) -> tuple[list[str], tuple[str, ...]]:
+    """Read only named training sets. Some deployments have fewer versions."""
     fixtures = []
     for name, count in TRAIN_SETS:
         directory = root / name
+        if not directory.exists():
+            continue
         if directory.resolve() != directory or any(
             p.is_symlink() for p in directory.glob("*.json")
         ):
@@ -81,14 +106,46 @@ def build_router() -> Router:
             raise ValueError(f"Unexpected router training set: {name}")
         fixtures.extend(group)
     tasks = [f.task for f in fixtures]
-    if any(not f.id.startswith("train-") for f in fixtures) or len(set(tasks)) != len(tasks):
+    if (
+        not tasks
+        or any(not f.id.startswith("train-") for f in fixtures)
+        or len(set(tasks)) != len(tasks)
+    ):
         raise ValueError("Expected unique Phase 1 training tasks")
-    vectorizer = Vectorizer.fit(tasks)
-    return Router(
-        vectorizer,
-        tuple(vectorizer.transform(task) for task in tasks),
-        tuple(f.family for f in fixtures),
+    return tasks, tuple(f.family for f in fixtures)
+
+
+@cache
+def build_router() -> LogisticRouter | Router:
+    """Fit lazily once per process. Lab also works without the optional sklearn stack."""
+    tasks, labels = _training_rows(Path(__file__).resolve().parent)
+    try:
+        from sklearn.feature_extraction.text import TfidfVectorizer
+        from sklearn.linear_model import LogisticRegression
+        from sklearn.pipeline import make_pipeline, make_union
+        from sklearn.preprocessing import Normalizer
+    except ImportError:
+        words = Vectorizer.fit(tasks)
+        return Router(words, tuple(words.transform(task) for task in tasks), labels)
+
+    # Drop rare IDs and the near-universal reply instruction. Relative counts
+    # preserve useful ngrams on deployments with fewer training sets.
+    features = make_pipeline(
+        make_union(
+            TfidfVectorizer(ngram_range=(1, 2), min_df=0.02, max_df=0.95),
+            TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), min_df=0.02, max_df=0.95),
+        ),
+        Normalizer(),
     )
+    matrix = features.fit_transform(tasks)
+    classifier = LogisticRegression(solver="saga", random_state=42, max_iter=1000)
+    # Preserve the same regularization across sklearn's C -> alpha rename.
+    if hasattr(classifier, "alpha"):
+        classifier.set_params(alpha=0.1)
+    else:
+        classifier.set_params(C=10)
+    classifier.fit(matrix, labels)
+    return LogisticRouter(features, matrix, labels, classifier)
 
 
 def route(task: str) -> tuple[str, float]:

@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-58",
+  "family": "planning",
+  "task": "Travel from V to U. The only one-way legs are listed as origin, destination and minutes, KU 3, IK 4, VL 14, VI 11, JU 13, LK 7, IJ 12, LJ 7. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "VIKU"
+}

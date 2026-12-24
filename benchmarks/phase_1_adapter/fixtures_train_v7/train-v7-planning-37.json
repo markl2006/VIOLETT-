@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-37",
+  "family": "planning",
+  "task": "Schedule the demonstrations E, K, O, Z once each in consecutive slots. E and O are not adjacent. K immediately precedes O. Z is earlier than K. The positions of E and O differ by 2. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "ZEKO"
+}

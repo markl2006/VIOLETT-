@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-60",
+  "family": "reasoning",
+  "task": "Choose 4 distinct members from D, G, I, K, L, N, Q, S, V, X. Order does not matter. The group must contain at least one of N and L. Members V and D cannot both be chosen. If G is chosen, N is required. How many groups qualify? Give digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "107"
+}

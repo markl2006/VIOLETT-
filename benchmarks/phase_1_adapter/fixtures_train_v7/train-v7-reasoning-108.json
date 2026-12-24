@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-108",
+  "family": "reasoning",
+  "task": "Start with a positive integer. First add 8, then multiply by 7, then add 7. The output is 140. Give the original input in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "11"
+}

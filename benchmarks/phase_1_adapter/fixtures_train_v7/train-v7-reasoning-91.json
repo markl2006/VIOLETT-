@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-91",
+  "family": "reasoning",
+  "task": "Start with a positive integer. First add 2, then multiply by 7, then subtract 8, then multiply by 5, then subtract 2. The output is 1848. Give the original input in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "52"
+}

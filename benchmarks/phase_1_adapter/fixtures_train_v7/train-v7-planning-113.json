@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-113",
+  "family": "planning",
+  "task": "Travel from R to A. The only one-way legs are listed as origin, destination and minutes, PG 15, FX 9, DA 4, PD 4, FP 4, OP 10, RF 3, RO 4, XG 9, OX 4, GA 12, XD 4. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "RFPDA"
+}

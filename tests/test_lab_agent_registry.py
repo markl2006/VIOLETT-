@@ -51,6 +51,7 @@ class PairedFixture(Fixture):
             assert tag in self.tags
             self.probes.append(tag)
             info = super().handle(request).json()
+            info["model_info"]["qwen35.context_length"] = 65536
             info["capabilities"].append("thinking")
             info["thinking"] = {"values": [False, True], "default": True}
             if self.fault == "mandatory":
@@ -89,7 +90,7 @@ class PairedFixture(Fixture):
                         "digest": self.tags[self.resident],
                         "size": 5 << 30,
                         "size_vram": 5 << 30,
-                        "context_length": 32768,
+                        "context_length": 65536,
                     }
                 )
             return httpx.Response(200, json={"models": rows})
@@ -284,8 +285,8 @@ class RegistryTests(unittest.TestCase):
             self.assertEqual(
                 body["options"],
                 {
-                    "num_ctx": 32768,
-                    "num_predict": 24576,
+                    "num_ctx": 65536,
+                    "num_predict": 49152,
                     "temperature": 0,
                     "seed": 42,
                     "top_p": 1,
@@ -383,7 +384,7 @@ class RegistryTests(unittest.TestCase):
                 first, second = [e["data"] for e in events if e["kind"] == "model_identity"]
                 self.assertNotEqual(first["parameters_sha256"], second["parameters_sha256"])
                 self.assertEqual(first["template_sha256"], second["template_sha256"])
-                self.assertEqual(first["advertised_context"], 32768)
+                self.assertEqual(first["advertised_context"], 65536)
 
     def test_probe_separates_ollama_capability_and_default_from_requested_mode(self):
         for fault, capable, default in (
@@ -407,24 +408,35 @@ class RegistryTests(unittest.TestCase):
                     self.assertIs(model["thinking"], True)
                 self.assertEqual([body["think"] for body in fixture.chats], [True] * 20)
 
-    def test_no_result_when_thinking_is_disabled_or_generation_hits_limit(self):
-        for fault, error, calls in (
-            ("disabled", "unsupported_model", 0),
-            ("ignored_think", "output_limit", 1),
-        ):
-            with self.subTest(fault=fault):
-                fixture = PairedFixture(CONFIG.model, CONFIG.digest)
-                fixture.fault = fault
-                agent = self._paired_agent(fixture)
-                result = self._measure(agent, candidate_model=CANDIDATE)
-                self.assertEqual(result["run"]["error"], error)
-                self.assertIsNone(result["report"])
-                self.assertEqual(len(fixture.chats), calls)
-                events = agent.events(result["run"]["id"], 0)["events"]
-                self.assertEqual(events[-2]["data"]["error"], error)
-                self.assertNotIn("private", json.dumps(events))
-                if not calls:
-                    self.assertNotIn("model_identity", [e["kind"] for e in events])
+    def test_no_result_when_thinking_is_disabled(self):
+        fixture = PairedFixture(CONFIG.model, CONFIG.digest)
+        fixture.fault = "disabled"
+        agent = self._paired_agent(fixture)
+        result = self._measure(agent, candidate_model=CANDIDATE)
+        self.assertEqual(result["run"]["error"], "unsupported_model")
+        self.assertIsNone(result["report"])
+        self.assertFalse(fixture.chats)
+        events = agent.events(result["run"]["id"], 0)["events"]
+        self.assertEqual(events[-2]["data"]["error"], "unsupported_model")
+        self.assertNotIn("private", json.dumps(events))
+        self.assertNotIn("model_identity", [e["kind"] for e in events])
+
+    def test_generation_limit_records_misses_and_keeps_the_paired_report(self):
+        fixture = PairedFixture(CONFIG.model, CONFIG.digest)
+        fixture.fault = "ignored_think"
+        agent = self._paired_agent(fixture)
+        result = self._measure(agent, candidate_model=CANDIDATE)
+        self.assertEqual(result["run"]["status"], "succeeded", result["run"])
+        self.assertEqual(len(fixture.chats), 20)
+        self.assertEqual(result["report"]["result"]["delta"], 0.0)
+        for row in result["report"]["traces"]:
+            for arm in ("baseline", "candidate"):
+                self.assertEqual(row[f"{arm}_error"], "model_error:output_limit")
+                self.assertEqual(row[f"{arm}_score"], 0.0)
+        events = agent.events(result["run"]["id"], 0)["events"]
+        self.assertNotIn("private", json.dumps(events))
+        errors = [e["data"]["error"] for e in events if e["kind"] == "task_completed"]
+        self.assertEqual(errors, ["model_error:output_limit"] * 20)
 
     def test_distinct_arms_unload_and_verify_each_model(self):
         for configuration, directory in (
@@ -471,8 +483,8 @@ class RegistryTests(unittest.TestCase):
             self.assertEqual(
                 body["options"],
                 {
-                    "num_ctx": 32768,
-                    "num_predict": 24576,
+                    "num_ctx": 65536,
+                    "num_predict": 49152,
                     "temperature": 0,
                     "seed": 42,
                     "top_p": 1,

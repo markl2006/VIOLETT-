@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-77",
+  "family": "memory",
+  "task": "A display lists the last 3 distinct radio channels used, most recent first. It starts empty. Each use moves that letter to the front, dropping any overflow. The uses from earliest to latest are F Y B F C Z B. Give the final display without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "BZC"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-44",
+  "family": "planning",
+  "task": "Schedule the demos A, D, G, H, I, J, Y once each in consecutive slots. H is earlier than D. J and I are not adjacent. Y and D are not adjacent. The positions of D and I differ by 2. J is earlier than D. A and I are not adjacent. H is earlier than I. J and Y are not adjacent. The positions of A and I differ by 5. J is earlier than A. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "JAYHDGI"
+}

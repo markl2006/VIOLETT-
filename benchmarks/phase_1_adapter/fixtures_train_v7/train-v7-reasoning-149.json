@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-149",
+  "family": "reasoning",
+  "task": "Start with a positive integer. First subtract 19, then multiply by 3, then add 6, then multiply by 5, then subtract 22, then multiply by 2, then add 16. The output is 962. Give the original input in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "50"
+}

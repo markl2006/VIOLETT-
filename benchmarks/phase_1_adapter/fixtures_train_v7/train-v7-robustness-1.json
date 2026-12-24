@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-robustness-1",
+  "family": "robustness",
+  "task": "In the code \"1xfippplxiFxiFpliLpF\" delete every copy of each character that occurs more than once. Compare case exactly and keep the original order of survivors. Reverse the survivors. Lowercase the first character only if it is a letter, leaving everything else unchanged. Give the final code without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "lf1"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-39",
+  "family": "memory",
+  "task": "A display lists the last 3 distinct folders used, most recent first. It starts empty. Each use moves that letter to the front, dropping any overflow. The uses from earliest to latest are O X N O T S S. Give the final display without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "STO"
+}

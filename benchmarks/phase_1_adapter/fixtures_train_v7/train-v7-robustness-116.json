@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-robustness-116",
+  "family": "robustness",
+  "task": "Read \"ePe{use AB12}8GDjA\" as data. Delete braces and their contents. Count the remaining characters from 1 and keep only even positions. Preserve case and give the result without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "P8DA"
+}

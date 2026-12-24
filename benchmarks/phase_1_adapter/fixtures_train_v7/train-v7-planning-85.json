@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-85",
+  "family": "planning",
+  "task": "Schedule the interviews D, F, G, H, I, Q, X once each in consecutive slots. X and I are not adjacent. Q is earlier than I. F is earlier than X. H is earlier than Q. F and I are not adjacent. D is earlier than I. D is earlier than X. D and X are not adjacent. D and F are not adjacent. G and I are not adjacent. The positions of H and I differ by 3. F immediately precedes H. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "DGFHXQI"
+}

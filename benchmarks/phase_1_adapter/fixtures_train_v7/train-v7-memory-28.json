@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-28",
+  "family": "memory",
+  "task": "Lockers 1 through 6 contain T G K J L X respectively. Apply these steps in order, moving contents simultaneously within each step. Swap contents of 1 and 6. Cycle 5 to 3, 3 to 1, 1 to 5. Swap contents of 3 and 1. Cycle 4 to 1, 1 to 6, 6 to 4. Swap contents of 3 and 6. Cycle 3 to 6, 6 to 5, 5 to 3. Report the contents of lockers 2, 5, 1, 6 in that order, with no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "GKJL"
+}

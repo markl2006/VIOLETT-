@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-118",
+  "family": "memory",
+  "task": "A deck reads TKZSPL from top to bottom. Move card S directly below the top card. Swap cards T and K. Reverse the top 4 cards. Give the final deck from top to bottom as uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "ZTSKPL"
+}

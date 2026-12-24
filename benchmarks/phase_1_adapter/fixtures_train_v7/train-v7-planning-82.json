@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-82",
+  "family": "planning",
+  "task": "Schedule the interviews M, O, P, W once each in consecutive slots. P immediately precedes M. W is earlier than M. O is earlier than W. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "OWPM"
+}

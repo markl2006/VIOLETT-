@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-110",
+  "family": "reasoning",
+  "task": "Start with a positive integer. First add 12, then multiply by 8, then add 21, then multiply by 8, then subtract 12, then multiply by 2, then subtract 18. The output is 11302. Give the original input in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "74"
+}

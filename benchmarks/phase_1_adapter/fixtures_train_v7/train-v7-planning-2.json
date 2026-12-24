@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-2",
+  "family": "planning",
+  "task": "Schedule the interviews C, G, J, P once each in consecutive slots. The positions of P and G differ by 2. G immediately precedes J. C is earlier than J. P is earlier than C. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "PCGJ"
+}

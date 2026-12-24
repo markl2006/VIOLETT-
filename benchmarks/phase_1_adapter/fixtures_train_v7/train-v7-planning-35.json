@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-35",
+  "family": "planning",
+  "task": "Travel from A to X. The only one-way legs are listed as origin, destination and minutes, VS 2, RC 15, SE 12, GR 2, AV 17, VR 13, AG 15, CX 4, EX 5, RE 8, SC 17, GS 5. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "AGREX"
+}

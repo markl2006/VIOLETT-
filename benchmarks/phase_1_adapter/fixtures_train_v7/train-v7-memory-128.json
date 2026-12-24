@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-128",
+  "family": "memory",
+  "task": "A deck reads RSZLVUP from top to bottom. Swap cards R and U. Move the bottom 6 cards to the top without reordering them. Move card L directly below the top card. Reverse the top 6 cards. Give the final deck from top to bottom as uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "PRVZLSU"
+}

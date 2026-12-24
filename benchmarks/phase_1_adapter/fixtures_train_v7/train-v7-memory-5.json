@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-5",
+  "family": "memory",
+  "task": "A deck reads TGAVZHY from top to bottom. Swap cards T and V. Move card T directly below the top card. Reverse the top 5 cards. Move the bottom 2 cards to the top without reordering them. Give the final deck from top to bottom as uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "HYZAGTV"
+}

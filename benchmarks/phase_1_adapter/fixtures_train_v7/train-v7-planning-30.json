@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-30",
+  "family": "planning",
+  "task": "Travel from A to X. The only one-way legs are listed as origin, destination and minutes, PC 15, CX 5, AG 13, PU 15, TD 12, AT 13, GD 9, TP 6, DC 3, DU 12, GP 6, UX 11. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "AGDCX"
+}

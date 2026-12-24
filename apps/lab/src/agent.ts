@@ -34,7 +34,7 @@ export const adapterFixtureSets = {
   train_v6: { label: 'Training data check v6', count: 50 },
 }
 export type FixtureSet = keyof typeof adapterFixtureSets
-export const adapterContext = 32768
+export const adapterContext = 65536
 export const adapterFamilies = ['memory', 'planning', 'reasoning', 'robustness', 'tools'] as const
 export type FamilyApproval = { family: string; tag: string; digest: string }
 
@@ -316,14 +316,14 @@ export function useAgent(ready: boolean, archived: (id: string) => Promise<void>
         const full = settings.suite === 'phase_1_adapter_full'
         if ((full || settings.suite === 'phase_1_adapter') &&
             (settings.context !== adapterContext || health.adapter_context !== adapterContext)) {
-          throw 'Phase 1 needs a Windows agent with the 32,768-token thinking profile.'
+          throw 'Phase 1 needs a Windows agent with the 65,536-token thinking profile.'
         }
         if (!validFamilyApprovals(settings.family_approvals) ||
             !sameFamilyApprovals(settings.family_approvals, full ? health.family_approvals : undefined)) {
           throw 'Family adapter approvals changed. Review the model list before starting.'
         }
         if (full && (health.adapter_identity !== 'verified' || !health.suites.includes(settings.suite))) {
-          throw 'The Windows agent must verify both model identities before Run All.'
+          throw 'The Windows agent must verify every approved model before Run All.'
         }
         if (compare || full) {
           const candidate = approvedCandidate(health)

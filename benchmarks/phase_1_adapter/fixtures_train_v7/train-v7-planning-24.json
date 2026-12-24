@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-24",
+  "family": "planning",
+  "task": "Schedule the demos B, C, O, P, Q, S, X once each in consecutive slots. C and S are not adjacent. The positions of C and S differ by 4. C is earlier than B. P and X are not adjacent. C and X are not adjacent. X is earlier than S. The positions of Q and S differ by 5. P and C are not adjacent. B and S are not adjacent. P is earlier than Q. B is earlier than O. The positions of B and X differ by 2. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "PQCBOXS"
+}

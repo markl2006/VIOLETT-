@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-11",
+  "family": "planning",
+  "task": "Schedule the scenes A, F, H, O, X once each in consecutive slots. H is earlier than O. The positions of H and F differ by 2. F immediately precedes O. The positions of A and O differ by 4. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "AHXFO"
+}

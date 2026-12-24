@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-32",
+  "family": "planning",
+  "task": "Schedule the demos E, G, J, O, Q, S, Y once each in consecutive slots. The positions of S and G differ by 3. O and E are not adjacent. The positions of S and E differ by 6. O is earlier than Q. J is earlier than Q. Y is earlier than E. G and Q are not adjacent. S and Y are not adjacent. O and G are not adjacent. O and Y are not adjacent. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "SOJGYQE"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-tools-25",
+  "family": "tools",
+  "task": "A fleet tool returns (van,seats,dollars) rows (A,10,50), (B,9,48), (V,5,57), (Y,1,53). Choose a van with at least 6 seats. Minimize price, then van letter alphabetically. Give book(van,spare) where spare is seats above the required count. Use no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "book(B,3)"
+}

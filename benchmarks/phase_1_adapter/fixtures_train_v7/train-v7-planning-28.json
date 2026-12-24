@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-28",
+  "family": "planning",
+  "task": "Schedule the speakers A, C, L, W once each in consecutive slots. L is earlier than C. L immediately precedes A. W is earlier than C. The positions of L and W differ by 2. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "LAWC"
+}

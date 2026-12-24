@@ -71,7 +71,7 @@ class FamilyDriver(PairedFixture):
         ):
             info = response.json()
             if self.fault == "family_window":
-                info["model_info"]["qwen35.context_length"] = 65536
+                info["model_info"]["qwen35.context_length"] = 131072
             if self.fault == "family_template":
                 info["template"] = "unapproved template"
             if self.fault == "family_quant":
@@ -202,7 +202,7 @@ def test_standalone_diagnostics_verify_40_baselines_then_80_grouped_candidates(m
 
     @asynccontextmanager
     async def checked_arm(provider):
-        assert provider.allow_thinking and provider.deterministic and provider.context == 32768
+        assert provider.allow_thinking and provider.deterministic and provider.context == 65536
         assert not actions or actions[-1][0] == "stop"
         actions.append(("start", provider.model))
 
@@ -249,3 +249,30 @@ def test_existing_single_set_still_uses_only_the_selected_candidate(driver):
         [CONFIG.model] * 10 + [CANDIDATE + ":latest"] * 10
     )
     assert driver.resident is None
+
+
+def test_model_errors_follow_shared_baseline_and_routed_calls(driver):
+    """Scoring failures are local to fixture arms and remain bound to journal evidence."""
+    driver.fault = "ignored_think"
+    events = []
+
+    def capture(kind, data):
+        if kind in ("model_identity", "environment_validated", "task_started", "task_completed"):
+            events.append((kind, data))
+
+    report = worker.dispatch(APPROVED, SETTINGS, capture)
+    validate(report, SETTINGS, events, APPROVED)
+    assert len(driver.chats) == 640
+    for name in (*mol_eval.SUITES, "heldout_ext"):
+        row = report["suites"][name]["traces"][0]
+        assert row["baseline_error"] == row["candidate_error"] == "model_error:output_limit"
+        assert row["baseline_score"] == row["candidate_score"] == 0
+    routed = report["suites"][mol_eval.ROUTER]["traces"][0]
+    original = routed["baseline_error"]
+    routed["baseline_error"] = "model_error:provider_timeout"
+    with pytest.raises(Fault, match="invalid_adapter_report"):
+        validate(report, SETTINGS, events, APPROVED)
+    routed["baseline_error"] = original
+    routed["candidate_error"] = "model_error:provider_timeout"
+    with pytest.raises(Fault, match="invalid_trace"):
+        validate(report, SETTINGS, events, APPROVED)

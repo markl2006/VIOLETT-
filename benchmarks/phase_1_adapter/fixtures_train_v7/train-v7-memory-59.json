@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-59",
+  "family": "memory",
+  "task": "Lockers 1 through 4 contain S E H O respectively. Apply these steps in order, moving contents simultaneously within each step. Swap contents of 1 and 3. Cycle 2 to 3, 3 to 1, 1 to 2. Report the contents of lockers 1, 4 in that order, with no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "SO"
+}

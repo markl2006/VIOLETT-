@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-7",
+  "family": "planning",
+  "task": "Schedule the speakers F, L, P, Q, R once each in consecutive slots. Q and R are not adjacent. The positions of F and R differ by 3. F is earlier than P. The positions of Q and L differ by 3. P and R are not adjacent. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "QFPLR"
+}

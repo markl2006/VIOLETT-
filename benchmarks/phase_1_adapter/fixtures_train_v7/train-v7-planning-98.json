@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-98",
+  "family": "planning",
+  "task": "Schedule the interviews A, D, E, G, K, S, W once each in consecutive slots. K is earlier than E. D immediately precedes E. W is earlier than D. A is earlier than E. G is earlier than E. G and D are not adjacent. The positions of K and E differ by 5. K immediately precedes S. A and D are not adjacent. The positions of K and A differ by 2. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "GKSAWDE"
+}

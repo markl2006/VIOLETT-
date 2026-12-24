@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-109",
+  "family": "planning",
+  "task": "Schedule the demonstrations J, R, V, W once each in consecutive slots. J and W are not adjacent. J immediately precedes V. V is earlier than W. The positions of R and W differ by 3. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "RJVW"
+}

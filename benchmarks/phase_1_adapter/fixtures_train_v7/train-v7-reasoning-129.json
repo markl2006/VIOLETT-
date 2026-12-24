@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-129",
+  "family": "reasoning",
+  "task": "Start with a positive integer. First subtract 22, then multiply by 7, then subtract 11, then multiply by 6, then subtract 26, then multiply by 6, then subtract 24. The output is 5472. Give the original input in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "46"
+}

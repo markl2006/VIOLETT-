@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-18",
+  "family": "memory",
+  "task": "Lockers 1 through 5 contain Q Z L I W respectively. Apply these steps in order, moving contents simultaneously within each step. Swap contents of 2 and 4. Cycle 5 to 1, 1 to 4, 4 to 5. Swap contents of 1 and 3. Cycle 5 to 4, 4 to 2, 2 to 5. Report the contents of lockers 2, 4, 5 in that order, with no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "QZI"
+}

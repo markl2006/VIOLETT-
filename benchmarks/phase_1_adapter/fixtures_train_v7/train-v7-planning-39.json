@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-39",
+  "family": "planning",
+  "task": "Travel from P to V. The only one-way legs are listed as origin, destination and minutes, YO 9, PY 5, SO 8, SQ 11, PS 4, YQ 12, QV 17, OV 9. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "PSOV"
+}

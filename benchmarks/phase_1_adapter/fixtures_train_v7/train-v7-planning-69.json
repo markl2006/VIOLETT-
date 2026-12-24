@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-69",
+  "family": "planning",
+  "task": "Travel from C to T. The only one-way legs are listed as origin, destination and minutes, WN 11, CU 13, JV 13, CJ 13, UW 17, WK 10, VN 4, VK 5, NT 6, KT 14, UV 9, JW 10. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "CUVNT"
+}

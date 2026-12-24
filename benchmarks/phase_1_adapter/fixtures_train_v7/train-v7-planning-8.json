@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-8",
+  "family": "planning",
+  "task": "Schedule the interviews C, Q, V, Z once each in consecutive slots. V is earlier than C. Z is earlier than C. The positions of Z and Q differ by 2. The positions of V and Q differ by 3. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "VZCQ"
+}

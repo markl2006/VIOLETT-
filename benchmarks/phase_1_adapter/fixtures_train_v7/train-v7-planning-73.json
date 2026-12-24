@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-73",
+  "family": "planning",
+  "task": "Schedule the interviews A, J, K, O, R, W, Y once each in consecutive slots. O is earlier than W. O and Y are not adjacent. K is earlier than W. The positions of O and R differ by 3. A is earlier than W. The positions of O and Y differ by 4. W is earlier than J. A is earlier than O. The positions of K and R differ by 2. O immediately precedes K. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "AOKWRYJ"
+}

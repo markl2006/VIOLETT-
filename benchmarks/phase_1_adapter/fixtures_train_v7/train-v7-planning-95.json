@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-95",
+  "family": "planning",
+  "task": "Schedule the demonstrations E, G, N, O, Q, Y, Z once each in consecutive slots. O is earlier than Y. The positions of Z and Y differ by 4. Z is earlier than Q. The positions of N and E differ by 4. O is earlier than G. The positions of O and Q differ by 4. Z is earlier than N. N immediately precedes O. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "ZNOGYEQ"
+}

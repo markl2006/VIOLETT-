@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-tools-81",
+  "family": "tools",
+  "task": "A rental tool charges 171 cents plus 80 cents for every started block of 15 minutes. The rental lasts 154 minutes. Remove the first 22 minutes before counting blocks. Deduct 38 cents for each complete group of three billed blocks. Give total dollars with exactly two decimal places and no currency symbol. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "7.77"
+}

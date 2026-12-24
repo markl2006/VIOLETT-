@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-9",
+  "family": "reasoning",
+  "task": "Start with a positive integer. First add 10, then multiply by 8, then subtract 11, then multiply by 6, then subtract 16, then multiply by 2, then add 20. The output is 3312. Give the original input in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "26"
+}

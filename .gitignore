@@ -12,6 +12,9 @@ credentials/
 /data/
 /runtime/
 thinking-traces.json
+# Calibration is produced on the evaluation host after checkout verification.
+/benchmarks/phase_1_adapter/fixtures_heldout_calibrated/
+/benchmarks/phase_1_adapter/fixtures_heldout_calibrated_manifest.json
 user-data/
 personal/
 vaults/

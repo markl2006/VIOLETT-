@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-70",
+  "family": "planning",
+  "task": "Travel from G to S. The only one-way legs are listed as origin, destination and minutes, CV 10, VS 17, XV 9, PS 3, GX 15, GC 14, XP 7, CP 9. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "GXPS"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-104",
+  "family": "reasoning",
+  "task": "Choose 4 distinct members from A, K, O, P, U, X, Z. Order does not matter. The group must contain at least one of K and O. How many groups qualify? Give digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "30"
+}

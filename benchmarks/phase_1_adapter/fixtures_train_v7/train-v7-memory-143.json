@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-143",
+  "family": "memory",
+  "task": "A deck reads JSGWAE from top to bottom. Move card W directly below the top card. Swap cards J and S. Reverse the top 5 cards. Give the final deck from top to bottom as uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "AGJWSE"
+}

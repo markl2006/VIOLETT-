@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-76",
+  "family": "planning",
+  "task": "Travel from D to T. The only one-way legs are listed as origin, destination and minutes, BT 5, DB 17, DH 12, HT 7. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "DHT"
+}

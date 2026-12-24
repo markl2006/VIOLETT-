@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-75",
+  "family": "memory",
+  "task": "Lockers 1 through 6 contain M X J N F A respectively. Apply these steps in order, moving contents simultaneously within each step. Swap contents of 5 and 6. Cycle 5 to 3, 3 to 6, 6 to 5. Swap contents of 1 and 6. Cycle 5 to 3, 3 to 1, 1 to 5. Swap contents of 2 and 1. Cycle 4 to 3, 3 to 5, 5 to 4. Report the contents of lockers 5, 2, 4, 1 in that order, with no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "FAJX"
+}

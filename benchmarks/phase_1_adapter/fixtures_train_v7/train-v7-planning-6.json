@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-6",
+  "family": "planning",
+  "task": "Travel from A to M. The only one-way legs are listed as origin, destination and minutes, BM 16, IY 6, YM 6, IB 16, FB 10, AF 4, AI 6, FY 9. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "AIYM"
+}

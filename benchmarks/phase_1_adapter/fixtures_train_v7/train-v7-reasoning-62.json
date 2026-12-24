@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-62",
+  "family": "reasoning",
+  "task": "Start with a positive integer. First add 28, then multiply by 2, then subtract 10. The output is 72. Give the original input in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "13"
+}

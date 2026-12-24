@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-9",
+  "family": "planning",
+  "task": "Travel from J to C. The only one-way legs are listed as origin, destination and minutes, LC 8, JL 11, JS 15, SC 14. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "JLC"
+}

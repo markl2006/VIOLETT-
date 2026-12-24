@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-119",
+  "family": "reasoning",
+  "task": "Start with a positive integer. First subtract 5, then multiply by 7, then subtract 7, then multiply by 3, then subtract 16. The output is 908. Give the original input in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "50"
+}

@@ -24,8 +24,8 @@ PROMPT = f"<|im_start|>user\n{TASK}<|im_end|>\n<|im_start|>assistant\n<think>\n"
 THINKING = "Private synthetic trace"
 ROW = {"id": "test", "task": TASK, "expected": "4", "answer": "4", "thinking": THINKING}
 OPTIONS = {
-    "num_ctx": 32768,
-    "num_predict": 24576,
+    "num_ctx": 65536,
+    "num_predict": 49152,
     "temperature": 0,
     "seed": 42,
     "top_p": 1,
@@ -43,7 +43,7 @@ def test_thinking_probe_matches_real_provider_payload():
                 json={
                     "model_info": {
                         "general.architecture": "qwen35",
-                        "qwen35.context_length": 32768,
+                        "qwen35.context_length": 65536,
                     },
                     "capabilities": ["completion", "thinking"],
                     "thinking": {"values": [True, False], "default": False},
@@ -64,7 +64,7 @@ def test_thinking_probe_matches_real_provider_payload():
     provider = OllamaProvider(
         pipeline.HOST,
         pipeline.BASE_TAG,
-        context=32768,
+        context=65536,
         allow_thinking=True,
         deterministic=True,
         transport=httpx.MockTransport(handle),
@@ -111,7 +111,7 @@ def test_single_family_schedule(monkeypatch, family):
 def test_collect_correct_only_and_replay_private_cache(tmp_path, monkeypatch, capsys):
     rows = v10.read_examples(ROOT, "planning")
     out = tmp_path / "runtime/adapter-out-v10-planning"
-    teacher = {"name": pipeline.BASE_TAG, "digest": DIGEST, "context_length": 32768}
+    teacher = {"name": pipeline.BASE_TAG, "digest": DIGEST, "context_length": 65536}
     seen = []
     resident = []
 
@@ -125,7 +125,7 @@ def test_collect_correct_only_and_replay_private_cache(tmp_path, monkeypatch, ca
         elif path == "/api/show":
             data = {
                 "details": {"quantization_level": "Q4_K_M"},
-                "model_info": {"general.architecture": "qwen35", "qwen35.context_length": 32768},
+                "model_info": {"general.architecture": "qwen35", "qwen35.context_length": 65536},
                 "capabilities": ["thinking"],
             }
         elif path == "/api/generate":

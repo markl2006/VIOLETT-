@@ -15,7 +15,7 @@ fn settings(suite: Suite) -> Settings {
         candidate_model: None,
         candidate_digest: None,
         context: if matches!(suite, Suite::Phase1Adapter | Suite::Phase1AdapterFull) {
-            32768
+            65536
         } else {
             8192
         },
@@ -52,7 +52,7 @@ fn full_adapter_requires_an_explicit_verified_pair() {
     let mut health = json!({
         "v":1, "report_v":1, "platform":"Windows", "python":"3.11", "commit":"c".repeat(40),
         "model":"qwen3.5:9b-q4_K_M", "digest":"d".repeat(64), "contexts":[8192],
-        "adapter_context":32768,"suites":["phase_1_adapter","phase_1_adapter_full"],
+        "adapter_context":65536,"suites":["phase_1_adapter","phase_1_adapter_full"],
         "candidate_model":"violett-adapter-7:latest", "candidate_digest":"e".repeat(64)
     });
     let parse = |v: &Value| serde_json::from_value::<Health>(v.clone()).unwrap();
@@ -96,7 +96,7 @@ fn full_adapter_pins_the_thinking_profile_and_every_family() {
     let mut health: Health = serde_json::from_value(json!({
         "v":1, "report_v":1, "platform":"Windows", "python":"3.11", "commit":"c".repeat(40),
         "model":s.model, "digest":"d".repeat(64), "contexts":[8192],
-        "adapter_context":32768, "suites":["phase_1_adapter","phase_1_adapter_full"],
+        "adapter_context":65536, "suites":["phase_1_adapter","phase_1_adapter_full"],
         "candidate_model":s.candidate_model, "candidate_digest":s.candidate_digest,
         "adapter_identity":"verified",
         "family_approvals":(["memory","planning","reasoning","robustness","tools"].map(|family|
@@ -118,6 +118,11 @@ fn full_adapter_pins_the_thinking_profile_and_every_family() {
     assert!(health.allows(&single));
     single.context = 8192;
     assert!(single.valid() && !health.allows(&single));
+    let mut archived = s.clone();
+    archived.context = 32768;
+    assert!(archived.valid() && !health.allows(&archived));
+    health.adapter_context = Some(32768);
+    assert!(health.valid() && !health.allows(&archived) && !health.allows(&s));
     health.adapter_context = None;
     assert!(!health.valid() && !health.allows(&s));
     for (key, bad) in [
@@ -174,7 +179,7 @@ fn adapter_candidate_must_match_the_negotiated_pair() {
     let mut health = json!({
         "v":1, "report_v":1, "platform":"Windows", "python":"3.11", "commit":"c".repeat(40),
         "model":"qwen3.5:9b-q4_K_M", "digest":"d".repeat(64), "contexts":[8192],
-        "adapter_context":32768,"suites":["compatibility","diagnostic","qualification","phase_1_adapter"]
+        "adapter_context":65536,"suites":["compatibility","diagnostic","qualification","phase_1_adapter"]
     });
     let parse = |v: &Value| serde_json::from_value::<Health>(v.clone()).unwrap();
     let legacy = parse(&health);
@@ -633,29 +638,39 @@ fn verify_landscape_history(db: &Archive, loaded: &Value, settings: &Settings) {
     assert!(bad.validate().is_err());
 }
 
-// Simulate the instant profile used by the two historical archive formats.
-fn instant_archive(remote: &mut crate::protocol::Remote) {
-    remote.run.settings.context = 8192;
+// Simulate the instant (8K) and first thinking (32K) archive profiles.
+fn archived_profile(remote: &mut crate::protocol::Remote, context: u32) {
+    let set_profile = |model: &mut Value| {
+        model["context"] = json!(context);
+        model["thinking"] = json!(context != 8192);
+    };
+    remote.run.settings.context = context;
     for event in remote
         .events
         .iter_mut()
         .filter(|e| e.kind == "model_identity")
     {
-        event.data["context"] = json!(8192);
-        event.data["thinking"] = json!(false);
+        set_profile(&mut event.data);
     }
-    for key in ["model", "candidate_model"] {
-        if let Some(model) = remote.report["checks"].get_mut(key) {
-            model["context"] = json!(8192);
-            model["thinking"] = json!(false);
+    let update_checks = |checks: &mut Value| {
+        for key in ["model", "candidate_model"] {
+            if let Some(model) = checks.get_mut(key) {
+                set_profile(model);
+            }
         }
-    }
+        if let Some(models) = checks
+            .get_mut("family_models")
+            .and_then(Value::as_array_mut)
+        {
+            for model in models {
+                set_profile(model);
+            }
+        }
+    };
+    update_checks(&mut remote.report["checks"]);
     if let Some(suites) = remote.report["suites"].as_object_mut() {
         for child in suites.values_mut() {
-            for key in ["model", "candidate_model"] {
-                child["checks"][key]["context"] = json!(8192);
-                child["checks"][key]["thinking"] = json!(false);
-            }
+            update_checks(&mut child["checks"]);
         }
     }
 }
@@ -669,7 +684,9 @@ fn verify_adapter_batches(remote: &Value) {
     let n = report["traces"].as_array().unwrap().len();
     let distinct = report["baseline_model"] != report["candidate_model"];
     let mut previous = decode();
-    instant_archive(&mut previous);
+    archived_profile(&mut previous, 32768);
+    previous.validate().unwrap();
+    archived_profile(&mut previous, 8192);
     for key in ["thinking_capable", "thinking_default"] {
         for side in ["model", "candidate_model"] {
             if let Some(model) = previous.report["checks"]
@@ -722,7 +739,7 @@ fn verify_adapter_batches(remote: &Value) {
     legacy["run"]["last_seq"] = json!(alternating.len());
     legacy["events"] = json!(alternating);
     let mut envelope: Remote = serde_json::from_value(legacy).unwrap();
-    instant_archive(&mut envelope);
+    archived_profile(&mut envelope, 8192);
     envelope.validate().unwrap();
     envelope.report["execution_order"] = json!("batched");
     assert!(envelope.validate().is_err());
@@ -737,7 +754,7 @@ fn verify_adapter_batches(remote: &Value) {
         for (key, value) in [
             ("template_sha256", json!("1".repeat(64))),
             ("digest", json!("1".repeat(64))),
-            ("advertised_context", json!(65536)),
+            ("advertised_context", json!(32768)),
             ("thinking", json!(false)),
             ("thinking", json!("private")),
             ("thinking_capable", json!(false)),
@@ -816,6 +833,28 @@ fn verify_adapter_comparison(link: &Link, db: &mut Archive, pin: &Expected) {
             .validate()
     };
     validate(remote.clone()).unwrap();
+    let mut missed = remote.clone();
+    let reason = json!("model_error:output_limit");
+    assert_eq!(missed["events"][4]["data"]["error"], "incorrect_reasoning");
+    missed["events"][4]["data"]["error"] = reason.clone();
+    assert!(validate(missed.clone()).is_err());
+    missed["report"]["traces"][0]["baseline_error"] = reason.clone();
+    validate(missed.clone()).unwrap();
+    missed["report"]["traces"][0]["candidate_error"] = reason;
+    assert!(validate(missed.clone()).is_err());
+    missed["report"]["traces"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("candidate_error");
+    for code in [
+        "model_error:",
+        "model_error:extra text",
+        "error:output_limit",
+    ] {
+        missed["events"][4]["data"]["error"] = json!(code);
+        missed["report"]["traces"][0]["baseline_error"] = json!(code);
+        assert!(validate(missed.clone()).is_err());
+    }
     for (field, value) in [
         ("/report/candidate_model", json!(s.model)),
         ("/report/config/candidate_model", json!(s.model)),
@@ -908,7 +947,7 @@ fn verify_full_comparison(link: &Link, db: &mut Archive, pin: &Expected) {
 }
 
 fn verify_legacy_full_comparison(mut archived: crate::protocol::Remote) {
-    instant_archive(&mut archived);
+    archived_profile(&mut archived, 8192);
     archived.report["suites"]
         .as_object_mut()
         .unwrap()
@@ -999,8 +1038,32 @@ fn private_agent_mixture_contract() {
     let decode = || serde_json::from_value::<crate::protocol::Remote>(remote.clone()).unwrap();
     let validated = decode();
     validated.validate().unwrap();
+    let mut previous = decode();
+    archived_profile(&mut previous, 32768);
+    previous.validate().unwrap();
     let suites = &validated.report["suites"];
     assert_eq!(suites.as_object().unwrap().len(), 11);
+    let mut changed = decode();
+    let oracle = "phase_1_adapter_mol_oracle";
+    let row = &mut changed.report["suites"][oracle]["traces"][0];
+    let reason = json!("model_error:provider_timeout");
+    row["candidate_error"] = reason.clone();
+    let id = &row["id"];
+    let completion = changed
+        .events
+        .iter_mut()
+        .find(|event| {
+            event.kind == "task_completed"
+                && event.data["mol_suite"] == oracle
+                && event.data["task"] == *id
+        })
+        .unwrap();
+    assert_eq!(completion.data["error"], "incorrect_reasoning");
+    completion.data["error"] = reason;
+    changed.validate().unwrap();
+    changed.report["suites"][oracle]["traces"][0]["baseline_error"] =
+        json!("model_error:provider_timeout");
+    assert!(changed.validate().is_err());
     assert_eq!(
         validated.report["passed"],
         suites["heldout_ext"]["result"]["passed"]

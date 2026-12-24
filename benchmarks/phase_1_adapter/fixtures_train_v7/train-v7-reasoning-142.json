@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-142",
+  "family": "reasoning",
+  "task": "Choose 5 distinct members from A, C, D, E, M, T, V, W, X, Y. Order does not matter. The group must contain at least one of A and V. Members E and X cannot both be chosen. If C is chosen, A is required. How many groups qualify? Give digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "130"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-15",
+  "family": "memory",
+  "task": "Lockers 1 through 4 contain Z Y H S respectively. Apply these steps in order, moving contents simultaneously within each step. Swap contents of 1 and 4. Cycle 4 to 2, 2 to 1, 1 to 4. Report the contents of lockers 4, 2 in that order, with no spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "SZ"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-94",
+  "family": "planning",
+  "task": "Schedule the demos A, H, I, L once each in consecutive slots. L and A are not adjacent. I immediately precedes A. A is earlier than H. The positions of L and H differ by 3. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "LIAH"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-133",
+  "family": "planning",
+  "task": "Schedule the speakers C, K, L, O, R, V, Z once each in consecutive slots. L is earlier than V. V and C are not adjacent. V and K are not adjacent. The positions of L and K differ by 3. The positions of L and Z differ by 2. L and C are not adjacent. The positions of V and O differ by 3. L is earlier than Z. K is earlier than C. V is earlier than K. K is earlier than O. The positions of K and R differ by 3. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "LVZKOCR"
+}

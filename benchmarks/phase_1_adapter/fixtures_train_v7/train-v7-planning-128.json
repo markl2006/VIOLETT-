@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-128",
+  "family": "planning",
+  "task": "Travel from M to E. The only one-way legs are listed as origin, destination and minutes, UE 3, MU 11, MR 6, RE 15. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "MUE"
+}

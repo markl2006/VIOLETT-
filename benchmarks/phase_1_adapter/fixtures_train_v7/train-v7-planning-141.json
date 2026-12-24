@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-141",
+  "family": "planning",
+  "task": "Travel from Q to G. The only one-way legs are listed as origin, destination and minutes, QM 10, MU 13, MW 13, WG 17, XU 7, XW 13, UG 3, QX 6. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "QXUG"
+}

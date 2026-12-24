@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-46",
+  "family": "planning",
+  "task": "Schedule the speakers A, G, N, Q, Z once each in consecutive slots. Q immediately precedes Z. The positions of G and Z differ by 2. The positions of Q and A differ by 2. A immediately precedes N. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "GQZAN"
+}

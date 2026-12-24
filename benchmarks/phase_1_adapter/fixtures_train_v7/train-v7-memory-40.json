@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-40",
+  "family": "memory",
+  "task": "A deck reads HGYXJKB from top to bottom. Reverse the top 3 cards. Swap cards Y and B. Move card H directly below the top card. Move the bottom 5 cards to the top without reordering them. Give the final deck from top to bottom as uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "GXJKYBH"
+}

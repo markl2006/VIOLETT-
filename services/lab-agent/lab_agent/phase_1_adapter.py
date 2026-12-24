@@ -90,7 +90,11 @@ async def _compare(
     )
     identities = {}
     family_models = {}
-    if run_all or len(pins) > 2:
+    if (
+        run_all
+        or len(pins) > 2
+        or config.get("fixtures_dir") == adapter.HELDOUT_CALIBRATED_FIXTURES_DIR
+    ):
         identities = await probe_pair(pins, clear=True)
     else:
         async with httpx.AsyncClient(
@@ -473,11 +477,20 @@ def _validate_call(
         )
     correct = scores[arm] == 1.0
     elapsed = task["elapsed_ns"]
+    error = None if correct else "incorrect_reasoning"
+    if f"{arm}_error" in trace:
+        error = trace[f"{arm}_error"]
+        require(
+            not correct
+            and isinstance(error, str)
+            and adapter.MODEL_ERROR.fullmatch(error) is not None,
+            "invalid_trace",
+        )
     require(
         scores[arm] in (0.0, 1.0)
         and trace[f"{arm}_score"] == scores[arm]
         and task["status"] == ("succeeded" if correct else "failed")
-        and task["error"] == (None if correct else "incorrect_reasoning")
+        and task["error"] == error
         and type(elapsed) is int
         and elapsed >= 0
         and trace[f"{arm}_latency_ms"] == elapsed / 1_000_000,
@@ -538,6 +551,7 @@ def _validate_mol(
             require(
                 trace["id"] == previous["id"] == fixture.id
                 and trace["baseline_latency_ms"] == previous["baseline_latency_ms"]
+                and trace.get("baseline_error") == previous.get("baseline_error")
                 and trace["baseline_score"] == pair["baseline"] == previous["baseline_score"],
                 "invalid_adapter_report",
             )

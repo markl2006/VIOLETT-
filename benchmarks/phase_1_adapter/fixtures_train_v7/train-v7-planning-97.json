@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-97",
+  "family": "planning",
+  "task": "Travel from X to T. The only one-way legs are listed as origin, destination and minutes, IT 11, XP 7, XA 3, AB 6, BI 15, WI 2, BZ 8, PW 2, ZT 13, WZ 2, PB 2, AW 13. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "XPWIT"
+}

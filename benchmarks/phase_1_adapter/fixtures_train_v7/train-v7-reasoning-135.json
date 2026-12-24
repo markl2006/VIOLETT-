@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-135",
+  "family": "reasoning",
+  "task": "Choose 4 distinct members from C, I, O, T, V. Order does not matter. The group must contain at least one of V and T. How many groups qualify? Give digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "5"
+}

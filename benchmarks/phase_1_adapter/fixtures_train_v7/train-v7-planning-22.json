@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-22",
+  "family": "planning",
+  "task": "Travel from H to F. The only one-way legs are listed as origin, destination and minutes, HB 10, VF 4, TN 12, BV 14, NF 2, TV 3, BN 7, HT 15. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "HBNF"
+}

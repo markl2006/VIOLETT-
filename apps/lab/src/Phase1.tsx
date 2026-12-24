@@ -1,7 +1,7 @@
 import { Download } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import {
-  adapterFamilies, adapterFixtureSets, validFamilyApprovals, type FixtureSet, type Observation, type Remote, type Settings,
+  adapterContext, adapterFamilies, adapterFixtureSets, validFamilyApprovals, type FixtureSet, type Observation, type Remote, type Settings,
 } from './agent'
 import { library } from './library'
 import { date, fmt } from './shared'
@@ -53,6 +53,11 @@ function gateStats(result: Record<string, unknown>) {
   return `Δ ${delta(result.delta)} · p = ${number(result.p_value)?.toFixed(4) ?? '—'}`
 }
 
+export function modelErrorScore(reason: unknown) {
+  const kind = text(reason).match(/^model_error:([a-zA-Z0-9_.-]{1,128})$/)?.[1]
+  return kind ? <span className="bad">0 · Model error · {kind.replaceAll('_', ' ')}</span> : null
+}
+
 function SuiteTable({ name, suite }: { name: SetName; suite: Record<string, unknown> }) {
   const { label } = allSets[name]
   const router = name === 'phase_1_adapter_mol_router'
@@ -93,8 +98,8 @@ function SuiteTable({ name, suite }: { name: SetName; suite: Record<string, unkn
                   <td>{row.routing_correct === true ? 'Yes' : row.routing_correct === false ? 'No' : '—'}</td>
                   <td>{text(row.candidate_model)}</td>
                 </>}
-                <td>{number(row.baseline_score)}</td>
-                <td>{number(row.candidate_score)}</td>
+                <td>{modelErrorScore(row.baseline_error) ?? number(row.baseline_score)}</td>
+                <td>{modelErrorScore(row.candidate_error) ?? number(row.candidate_score)}</td>
                 <td>{fmt(number(row.baseline_latency_ms))}</td>
                 <td>{fmt(number(row.candidate_latency_ms))}</td>
               </tr>
@@ -152,7 +157,8 @@ export function Phase1Results({ remote, exportReport }: { remote: Remote; export
       <div className="panel result-info">
         <h2>Fixture sets</h2>
         {mol && <p>MoL compares the approved family adapters on the same 40 held-out tasks.
-          The oracle uses each task’s family. The router predicts the family and falls back to the base model below 0.30 similarity.</p>}
+          The oracle uses each task’s family. The router uses the base model when similarity is below 0.30.
+          {run.settings.context === adapterContext && ' With scikit-learn installed, the router also requires a family probability of at least 0.45.'}</p>}
         {sets.map((name) => <SuiteTable key={name} name={name} suite={object(suites[name])} />)}
       </div>
       <div className="panel result-info">

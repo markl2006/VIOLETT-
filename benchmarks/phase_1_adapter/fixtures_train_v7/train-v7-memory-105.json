@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-105",
+  "family": "memory",
+  "task": "A deck reads TNLHZUW from top to bottom. Swap cards T and Z. Move the bottom 5 cards to the top without reordering them. Move card W directly below the top card. Reverse the top 2 cards. Give the final deck from top to bottom as uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "WLHTUZN"
+}

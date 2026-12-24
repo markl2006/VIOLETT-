@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-56",
+  "family": "planning",
+  "task": "Schedule the speakers B, M, N, Q, S, U, X once each in consecutive slots. The positions of X and B differ by 2. X is earlier than S. S and Q are not adjacent. The positions of N and B differ by 4. S is earlier than B. The positions of N and S differ by 3. The positions of S and Q differ by 2. M and Q are not adjacent. U and Q are not adjacent. U is earlier than X. The positions of U and X differ by 3. U and M are not adjacent. N and Q are not adjacent. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "UNMXSBQ"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-memory-42",
+  "family": "memory",
+  "task": "A deck reads NBODJX from top to bottom. Move card J directly below the top card. Move the bottom 2 cards to the top without reordering them. Swap cards D and B. Give the final deck from top to bottom as uppercase letters without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "BXNJDO"
+}

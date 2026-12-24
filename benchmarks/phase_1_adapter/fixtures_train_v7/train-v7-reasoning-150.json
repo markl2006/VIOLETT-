@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-150",
+  "family": "reasoning",
+  "task": "Start with a positive integer. First add 8, then multiply by 4, then subtract 4, then multiply by 3, then subtract 8. The output is 484. Give the original input in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "34"
+}

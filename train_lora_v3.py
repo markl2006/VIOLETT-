@@ -26,6 +26,9 @@ HOST = "http://127.0.0.1:11434"
 TRAIN_SETS = (("fixtures_train_v2", 30), ("fixtures_train", 10), ("fixtures", 10))
 MARKERS = {"<|im_start|>": 248045, "<|im_end|>": 248046, "<think>": 248068, "</think>": 248069}
 GGUF = "violett-adapter-3-Q4_K_M.gguf"
+# Keep the flat-copy recipes independent of the Lab package.
+THINK_CONTEXT = 65536
+THINK_OUTPUT = 49152
 
 
 def require(ok, message):
@@ -48,6 +51,7 @@ def load_training_sets(repo, sets):
                 "fixtures_train_v4",
                 "fixtures_train_v5",
                 "fixtures_train_v6",
+                "fixtures_train_v7",
             },
             f"Invalid training directory: {name}",
         )
@@ -87,8 +91,8 @@ def chat_body(tag, task, *, think=False):
         "truncate": False,
         "shift": False,
         "options": {
-            "num_ctx": 32768 if think else 8192,
-            "num_predict": 24576 if think else 2048,
+            "num_ctx": THINK_CONTEXT if think else 8192,
+            "num_predict": THINK_OUTPUT if think else 2048,
             "temperature": 0,
             "seed": 42,
             "top_p": 1,
@@ -118,7 +122,11 @@ def encode_example(tok, row, *, think=False):
     target = answer_ids + [tok.eos_token_id]
     ids = prompt_ids + target
     require(
-        (len(prompt_ids) <= 8192 and len(target) <= 24576 if think else len(ids) <= 1024)
+        (
+            len(prompt_ids) <= THINK_CONTEXT - THINK_OUTPUT and len(target) <= THINK_OUTPUT
+            if think
+            else len(ids) <= 1024
+        )
         and ids == tok.encode(prompt + completion + "<|im_end|>", add_special_tokens=False),
         f"Truncation or token boundary mismatch: {row['id']}",
     )
@@ -226,7 +234,7 @@ def shuffled_batches(rows, epochs):
 
 
 def _chunked_loss(model, batch):
-    """Checkpoint the vocabulary projection to avoid retaining 24K × 248K logits."""
+    """Checkpoint the vocabulary projection to avoid retaining the entire logits tensor."""
     from torch.nn.functional import cross_entropy
     from torch.utils.checkpoint import checkpoint
 
@@ -382,6 +390,7 @@ def run(
     args=None,
     expected_prompts=None,
     teacher_digest=None,
+    think=False,
 ):
     """Share the Ollama checks, masked loss, merge and export across recipes."""
     if args is None:
@@ -411,6 +420,7 @@ def run(
         verify = verify_prompts
         if teacher_digest is not None:
             require(installed_digest(client, BASE_TAG) == teacher_digest, "Teacher digest changed")
+        if think or teacher_digest is not None:
             verify = partial(verify_prompts, think=True)
         examples, base = verify(client, BASE_TAG, tok, rows)
         if expected_prompts is not None:

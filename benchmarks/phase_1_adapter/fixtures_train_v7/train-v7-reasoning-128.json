@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-128",
+  "family": "reasoning",
+  "task": "Choose 2 distinct members from B, H, L, N, P, S, Z. Order does not matter. The group must contain at least one of L and Z. How many groups qualify? Give digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "11"
+}

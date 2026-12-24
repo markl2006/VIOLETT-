@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-99",
+  "family": "reasoning",
+  "task": "Start with a positive integer. First add 23, then multiply by 3, then add 5, then multiply by 4, then subtract 27. The output is 1145. Give the original input in digits. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "73"
+}

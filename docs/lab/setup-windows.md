@@ -199,7 +199,7 @@ family map to a temporary UTF-8 file outside the checkout.
 The command probes Ollama locally before replacing `approval.json`. Each
 family needs its own tag and exact digest, the baseline chat template,
 Q4_K_M quantization, matching advertised context and support for thinking
-with 32,768 tokens. A mismatch leaves the previous approval in place.
+with 65,536 tokens. A mismatch leaves the previous approval in place.
 The map is stored as `candidate_models_by_family`. Running `configure` again
 without the family flag removes that map. Existing approvals without it
 continue to work.

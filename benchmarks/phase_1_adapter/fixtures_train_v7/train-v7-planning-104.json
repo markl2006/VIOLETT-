@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-104",
+  "family": "planning",
+  "task": "Travel from Z to U. The only one-way legs are listed as origin, destination and minutes, RE 6, IR 14, ZY 11, YQ 17, QE 5, RG 10, ZI 7, IQ 8, GU 15, EU 13, QG 11, YR 9. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "ZIQEU"
+}

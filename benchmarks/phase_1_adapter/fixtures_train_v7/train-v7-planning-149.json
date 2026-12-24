@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-149",
+  "family": "planning",
+  "task": "Schedule the demos A, F, H, I, Z once each in consecutive slots. A immediately precedes F. H is earlier than F. Z and A are not adjacent. Z and H are not adjacent. I and F are not adjacent. The positions of I and F differ by 3. Z and F are not adjacent. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "ZIHAF"
+}

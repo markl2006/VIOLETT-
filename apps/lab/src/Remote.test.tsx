@@ -245,10 +245,10 @@ it.each([
   ['train_v4', 'benchmarks/phase_1_adapter/fixtures_train_v4', 40],
   ['train_v5', 'benchmarks/phase_1_adapter/fixtures_train_v5', 60],
 ])('shows the approved adapter inputs and submits %s settings', async (configuration, directory, count) => {
-  const adapter = { ...settings, context: 32768, suite: 'phase_1_adapter', configuration }
+  const adapter = { ...settings, context: 65536, suite: 'phase_1_adapter', configuration }
   const active = { ...run, settings: adapter }
   invoke.mockImplementation(async (cmd) => {
-    if (cmd === 'agent_health') return { ...health, adapter_context: 32768, suites: [...health.suites, adapter.suite] }
+    if (cmd === 'agent_health') return { ...health, adapter_context: 65536, suites: [...health.suites, adapter.suite] }
     if (cmd === 'start_run') return active
     if (cmd === 'sync_run') return { run: active, events: [], archived: null }
     return []
@@ -292,7 +292,7 @@ it.each([
 
 const candidate = { candidate_model: 'violett-adapter-1', candidate_digest: '3'.repeat(64) }
 
-it('labels adapter outcomes by the recorded arm and leaves inference errors unscored', () => {
+it('labels adapter outcomes by arm and distinguishes model errors from unscored failures', () => {
   const adapter: Run = {
     ...run, status: 'failed', settings: { ...settings, suite: 'phase_1_adapter', ...candidate },
   }
@@ -300,6 +300,7 @@ it('labels adapter outcomes by the recorded arm and leaves inference errors unsc
     { task: 'heldout-planning-1', arm: 'candidate', status: 'succeeded', error: null },
     { task: 'heldout-planning-1', arm: 'baseline', status: 'failed', error: 'incorrect_reasoning' },
     { task: 'heldout-memory-1', arm: 'baseline', status: 'failed', error: 'inference_failure' },
+    { task: 'heldout-memory-1', arm: 'candidate', status: 'failed', error: 'model_error:output_limit' },
   ]
   const completed = results.map((data, seq) => ({
     seq, utc, kind: 'task_completed', data: { ...coords, ...data },
@@ -310,6 +311,7 @@ it('labels adapter outcomes by the recorded arm and leaves inference errors unsc
   expect(screen.getByRole('row', { name: /Heldout-planning-1 · candidate .* Pass/ })).toBeTruthy()
   expect(screen.getByRole('row', { name: /Heldout-planning-1 · baseline .* Miss/ })).toBeTruthy()
   expect(screen.getByRole('row', { name: /Heldout-memory-1 · baseline .* Unknown/ })).toBeTruthy()
+  expect(screen.getByRole('row', { name: /Heldout-memory-1 · candidate .* 0 · Model error · output limit/ })).toBeTruthy()
   click('Heldout-planning-1 · candidate')
   expect(inspect).toHaveBeenCalledWith('candidate/heldout-planning-1/1')
 })
@@ -344,7 +346,7 @@ it('opens the worker error after the last completed adapter task', () => {
 })
 const paired: Health = {
   ...health,
-  adapter_context: 32768,
+  adapter_context: 65536,
   report_v: 1,
   ...candidate,
   suites: [...health.suites, 'phase_1_adapter'],
@@ -353,7 +355,7 @@ const paired: Health = {
 const fullHealth: Health = {
   ...paired, suites: [...paired.suites, 'phase_1_adapter_full'], adapter_identity: 'verified',
 }
-const fullSettings = { ...settings, context: 32768, suite: 'phase_1_adapter_full', ...candidate } as const
+const fullSettings = { ...settings, context: 65536, suite: 'phase_1_adapter_full', ...candidate } as const
 const familyApprovals = ['memory', 'planning', 'reasoning', 'robustness', 'tools'].map((family, i) => ({
   family, tag: `violett-adapter-v10-${family}:latest`, digest: String(5 + i).repeat(64),
 }))
@@ -440,7 +442,7 @@ it('requires the thinking profile and all family approvals on the returned recei
   await screen.findByText('Connected')
   click('Tests')
   change('Test suite', 'phase_1_adapter')
-  expect(screen.getByDisplayValue('32,768 tokens · Thinking on')).toBeTruthy()
+  expect(screen.getByDisplayValue('65,536 tokens · Thinking on')).toBeTruthy()
   for (const model of familyApprovals) {
     expect(screen.getByText(model.tag)).toBeTruthy()
     expect(screen.getByText(model.digest)).toBeTruthy()
@@ -464,7 +466,9 @@ it('blocks legacy adapter launch and stale family pins while keeping single-set 
   change('Test suite', 'phase_1_adapter')
   const launch = screen.getByRole<HTMLButtonElement>('button', { name: 'Run All' })
   expect(launch.disabled).toBe(true)
-  expect(screen.getByRole('alert').textContent).toContain('32,768-token context')
+  expect(screen.getByRole('alert').textContent).toContain('65,536-token context')
+  rerender(view({ adapter_context: 32768 }))
+  expect(launch.disabled).toBe(true)
   rerender(view({}))
   expect(launch.disabled).toBe(false)
   fireEvent.click(screen.getByText('Debug a single fixture set'))
@@ -493,6 +497,7 @@ it('displays MoL routing metrics and the model used on each task without changin
     result: { ...diagnostic.result, routing_accuracy: 0.975 },
     traces: diagnostic.traces.map((t, i) => i ? t : {
       ...t, routing_predicted: 'base', routing_correct: false, candidate_model: health.model,
+      candidate_score: 0, candidate_error: 'model_error:provider_timeout',
     }),
   }
   const suites = {
@@ -510,6 +515,8 @@ it('displays MoL routing metrics and the model used on each task without changin
   fireEvent.click(screen.getByText('MoL · Router · 40'))
   const table = screen.getByRole('table', { name: 'MoL · Router' })
   expect(within(table).getAllByRole('row')).toHaveLength(41)
+  expect(screen.getByText(/probability of at least 0.45/)).toBeTruthy()
+  expect(within(table).getByRole('cell', { name: '0 · Model error · provider timeout' })).toBeTruthy()
   expect(within(table).getByRole('row', { name: /heldout-0 planning base No qwen3.5:9b/ })).toBeTruthy()
   expect(within(table).getByRole('row', { name: /heldout-1 planning planning Yes violett-adapter-v10-planning/ })).toBeTruthy()
   expect(within(screen.getByLabelText('MoL · Router family deltas')).getAllByText('Δ +0.250')).toHaveLength(5)
@@ -602,7 +609,7 @@ it.each(['train_v3', 'train_v6'])('keeps an unapproved candidate empty and offer
   change('Candidate model', health.model)
   change('Fixture set', configuration)
   click('Run single set')
-  expect(start).toHaveBeenCalledWith({ ...settings, context: 32768, suite: 'phase_1_adapter', configuration })
+  expect(start).toHaveBeenCalledWith({ ...settings, context: 65536, suite: 'phase_1_adapter', configuration })
 })
 
 it('counts completed tasks separately for each arm while a full run is in progress', () => {
@@ -626,7 +633,7 @@ it.each([
   ['train_v4', 40],
   ['train_v5', 60],
 ])('pins both digests for an approved %s comparison', async (configuration, count) => {
-  const adapter = { ...settings, context: 32768, suite: 'phase_1_adapter', configuration, ...candidate }
+  const adapter = { ...settings, context: 65536, suite: 'phase_1_adapter', configuration, ...candidate }
   const active = { ...run, settings: adapter }
   invoke.mockImplementation(async (cmd) => {
     if (cmd === 'agent_health') return paired

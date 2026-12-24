@@ -18,11 +18,11 @@ MODEL = "qwen3.5:9b"
 DIGEST = "b" * 64
 INFO = {
     "capabilities": ["completion", "tools", "thinking"],
-    "model_info": {"general.architecture": "qwen35", "qwen35.context_length": 32768},
+    "model_info": {"general.architecture": "qwen35", "qwen35.context_length": 65536},
     "details": {"quantization_level": "Q4_K_M"},
     "template": "fixture template",
 }
-BUDGET = Budget(context_tokens=8192, output_tokens=24576)
+BUDGET = Budget(context_tokens=16384, output_tokens=49152)
 PROMPT = Inference(
     "Add two and two.",
     Intent.QUESTION,
@@ -39,7 +39,7 @@ def provider(handle):
     return OllamaProvider(
         "http://127.0.0.1:11434",
         MODEL,
-        context=32768,
+        context=65536,
         allow_thinking=True,
         deterministic=True,
         transport=httpx.MockTransport(handle),
@@ -63,11 +63,11 @@ def test_cold_identity_matches_thinking_chat_and_only_content_is_scored(controls
         if path == "/api/tags":
             return httpx.Response(200, json={"models": [tag]})
         if path == "/api/ps":
-            resident = {**tag, "size": 5 << 30, "size_vram": 5 << 30, "context_length": 32768}
+            resident = {**tag, "size": 5 << 30, "size_vram": 5 << 30, "context_length": 65536}
             return httpx.Response(200, json={"models": [resident] if chats else []})
         body = json.loads(request.content)
         if path == "/api/show":
-            assert body == {"model": MODEL, "options": {"num_ctx": 32768}}
+            assert body == {"model": MODEL, "options": {"num_ctx": 65536}}
             return httpx.Response(200, json=info)
         assert path == "/api/chat"
         chats.append(body)
@@ -101,7 +101,7 @@ def test_cold_identity_matches_thinking_chat_and_only_content_is_scored(controls
             cold_start=True,
         ) as verify:
             output = await generate(replace(active, verify_metadata=verify_identity))
-            assert (await verify())["after"]["context_length"] == 32768
+            assert (await verify())["after"]["context_length"] == 65536
             return output
 
     with lab_trace.capture(lambda kind, event: events.append((kind, event))):
@@ -115,8 +115,8 @@ def test_cold_identity_matches_thinking_chat_and_only_content_is_scored(controls
     assert chats[0]["think"] is True
     assert chats[0]["model"] == MODEL
     assert chats[0]["options"] == {
-        "num_ctx": 32768,
-        "num_predict": 24576,
+        "num_ctx": 65536,
+        "num_predict": 49152,
         "temperature": 0,
         "seed": 42,
         "top_p": 1,
@@ -147,7 +147,7 @@ def test_required_thinking_cannot_silently_downgrade(override):
 
 
 @pytest.mark.parametrize(
-    "usage,code", [({}, "missing_usage"), ({"eval_count": 24577}, "output_limit")]
+    "usage,code", [({}, "missing_usage"), ({"eval_count": 49153}, "output_limit")]
 )
 def test_hidden_tokens_are_still_charged(usage, code):
     def handle(request):

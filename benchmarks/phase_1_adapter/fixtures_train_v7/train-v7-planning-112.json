@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-112",
+  "family": "planning",
+  "task": "Schedule the demonstrations E, F, N, U, W, Y, Z once each in consecutive slots. The positions of Z and W differ by 2. The positions of Z and U differ by 4. The positions of W and U differ by 2. U immediately precedes Y. F and E are not adjacent. F is earlier than N. U is earlier than N. Y immediately precedes N. E immediately precedes U. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "ZFWEUYN"
+}

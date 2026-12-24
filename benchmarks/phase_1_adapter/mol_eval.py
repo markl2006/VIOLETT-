@@ -77,12 +77,14 @@ async def evaluate(
         async with arm_context(adapter.benchmark_provider(baseline)) as (active, verify):
             adapter.check_provider(active, baseline)
             for fixture in fixtures:
-                output, score, latency = await adapter._call(active, fixture, "baseline", total)
+                trace = {"id": fixture.id}
+                output, score, latency = await adapter._call(
+                    active, fixture, "baseline", total, trace=trace
+                )
                 await verify()
                 outputs[fixture.id] = output
-                measurements.append(
-                    {"id": fixture.id, "baseline_score": score, "baseline_latency_ms": latency}
-                )
+                trace.update(baseline_score=score, baseline_latency_ms=latency)
+                measurements.append(trace)
     else:
         fixtures, outputs, measurements = shared_baseline
     if not total:
@@ -95,17 +97,22 @@ async def evaluate(
         async with arm_context(adapter.benchmark_provider(tag)) as (active, verify):
             adapter.check_provider(active, tag)
             for suite, fixture in jobs:
+                trace = {}
+                if "baseline_error" in base[fixture.id]:
+                    trace["baseline_error"] = base[fixture.id]["baseline_error"]
                 answer, score, latency = await adapter._call(
                     active,
                     fixture,
                     "candidate",
                     total,
+                    trace=trace,
                     mol_suite=suite,
                     routing_predicted=predicted,
                 )
                 await verify()
                 candidates[suite][fixture.id] = answer
                 rows[suite][fixture.id] = {
+                    **trace,
                     "id": fixture.id,
                     "family": fixture.family,
                     "candidate_model": tag,

@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-21",
+  "family": "planning",
+  "task": "The sound check has stages (13, 16, 28, 30) then (19, 12, 29, 27) then (32, 14, 21, 31) then (25, 23, 29, 25). Each number is a job duration in minutes. Jobs inside a stage start together. Each later stage starts as soon as all jobs in the previous stage finish. To finish by 17:40, give the latest start on the same day in 24-hour HH:MM format. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "15:40"
+}

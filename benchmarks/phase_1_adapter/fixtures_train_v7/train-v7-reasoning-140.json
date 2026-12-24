@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-reasoning-140",
+  "family": "reasoning",
+  "task": "Choose 3 distinct members from C, H, K, Q, U, X, Y. Order does not matter. The group must contain at least one of H and C. Members Y and K cannot both be chosen. How many groups qualify? Give digits only. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "23"
+}

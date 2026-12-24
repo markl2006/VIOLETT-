@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-129",
+  "family": "planning",
+  "task": "Travel from U to O. The only one-way legs are listed as origin, destination and minutes, UL 13, LQ 9, LA 2, FQ 10, FA 9, AO 5, QO 4, UF 17. Transfers take no time. Give the quickest route as uppercase letters including both endpoints, no spaces. Break ties by alphabetically first route string. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "ULAO"
+}

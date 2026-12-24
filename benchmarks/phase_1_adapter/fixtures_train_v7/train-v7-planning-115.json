@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-115",
+  "family": "planning",
+  "task": "Schedule the speakers A, B, C, D, P, Q, Y once each in consecutive slots. B is earlier than Y. Q is earlier than P. Y is earlier than D. Y is earlier than C. D immediately precedes A. P is earlier than D. The positions of Q and A differ by 5. The positions of Y and P differ by 2. The positions of C and A differ by 3. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "BQYCPDA"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-130",
+  "family": "planning",
+  "task": "Schedule the demos I, L, Q, R, S, V, Y once each in consecutive slots. R and V are not adjacent. Y and L are not adjacent. R is earlier than I. The positions of Y and L differ by 5. I is earlier than L. V and L are not adjacent. Y and S are not adjacent. The positions of Y and Q differ by 2. The positions of R and L differ by 6. The positions of R and V differ by 2. The positions of V and I differ by 2. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "RYVQISL"
+}

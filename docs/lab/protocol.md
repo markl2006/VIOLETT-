@@ -46,7 +46,7 @@ type Health = { v:1, platform:string, python:string, cpu_pct:number|null,
   ollama:{version:string,residency:string,placement:string|null,context_length:number|null,size_vram:number|null}|null,
   error:string|null, commit:string, model:string, digest:string, contexts:number[],
   candidate_model?:string, candidate_digest?:string,
-  adapter_context?:32768, family_approvals?:FamilyApproval[],
+  adapter_context?:65536, family_approvals?:FamilyApproval[],
   adapter_identity?:'verified'|'model_identity_mismatch'|'unapproved_candidate'|'busy',
   suites: Settings['suite'][], latest:Run|null, landscape?:{v:1,ready:boolean}, report_v?:1 }
 ```
@@ -59,7 +59,7 @@ type Health = { v:1, platform:string, python:string, cpu_pct:number|null,
 - GET /v1/runs/{id}/result → {v,run:Run,report:object|null} (terminal only, existing benchmark JSON, sanitized counts for compatibility, null when aborted)
 
 IDs are 32 lowercase random hex, generated once by Mac. Settings use health model and
-context 8192 (32768 for Phase 1), default configuration baseline, repeats 1, seed 313. Qualification
+context 8192 (65536 for Phase 1), default configuration baseline, repeats 1, seed 313. Qualification
 allows baseline or heldout, repeats 1..5 and seed 0..2147483647.
 
 ## Phase 1 adapter
@@ -94,7 +94,7 @@ When idle, the Agent reads local Ollama
 metadata without loading or stopping a model. Run All requires `verified`, a
 current diagnostic and a distinct approved candidate. The Mac submits the
 approved pair on the existing run route with configuration `baseline`, context
-32768, one repeat and seed 313. The worker verifies the approval independently.
+65536, one repeat and seed 313. The worker verifies the approval independently.
 
 The worker checks the installed pins, stops all approved tags through the
 local Ollama stop API (`/api/generate` with `keep_alive=0` and no prompt) and
@@ -122,9 +122,13 @@ Only the local approval can supply these pins. The Agent records them in
 `run_started` and verifies each tag before inference.
 
 Run All shares the original 40 held-out baseline measurements with two
-additional reports. The oracle chooses the actual family. The router uses
-the nearest of the 180 v8 training prompts by TF-IDF cosine similarity.
-Below 0.30 it uses the approved base model. Both reports group candidate
+additional reports. The oracle chooses the actual family. The router fits
+word and character TF-IDF features and multiclass logistic regression on the
+available training sets through v7 (980 prompts in a complete checkout).
+It uses the approved base model if the maximum class probability is below
+0.45 or the nearest training prompt has cosine similarity below 0.30.
+Without scikit-learn, the router uses nearest-neighbor word TF-IDF with
+the 0.30 cosine threshold. Both reports group candidate
 calls by adapter, with a separate base batch for fallbacks when needed.
 The journal records 280 baseline and 360 candidate completions.
 
@@ -145,7 +149,7 @@ for each version. Adapters 7 and 8 both exclude the smoke checks and both
 held-out sets. Only adapter 7 trained on the 50 examples in `fixtures_train_v6`.
 For adapter 8 this diagnostic measures performance on unseen examples.
 
-Run each set separately with context 32768, seed 313 and one repeat. Omitting
+Run each set separately with context 65536, seed 313 and one repeat. Omitting
 `candidate_model` or selecting the baseline runs A/A with the original six
 settings. Identical scores produce `delta = 0` and `passed = false` even when
 the run completes successfully.
@@ -161,16 +165,23 @@ Both A/A and A/B run all baseline fixtures first, then all candidate fixtures.
 The worker empties Ollama's resident model list before each batch and on exit.
 Each unload has a 15-second deadline. Each batch starts with a cold model
 identity and environment check. The worker verifies digest and GPU placement
-after every call. Chat requests set `think=true`, `num_ctx=32768`,
-`num_predict=24576`, temperature 0, seed 42, top-p 1 and top-k 1.
-The run's existing schedule seed stays 313.
+after every call. Chat requests set `think=true`, `num_ctx=65536`,
+`num_predict=49152`, temperature 0, seed 42, top-p 1 and top-k 1.
+The run's existing schedule seed stays 313. Each request has a 1,800-second
+deadline. A generation error scores zero, adds `baseline_error` or
+`candidate_error` to the paired trace, and records the same `model_error:<code>`
+in the task completion event. Approval, identity and placement checks still
+stop the run on failure.
+
+The [calibrated comparison](../phase-1-procedural.md) runs separately on the
+5080. Neither it nor the v7 training corpus changes the Run All suite list.
 
 In each Phase 1 `model_identity` event, `thinking_capable` records advertised
 support and `thinking_default` records the boolean default from Ollama's
 `/api/show`, or null when undeclared. `thinking` records the explicit `think`
 value sent to `/api/chat`. Phase 1 requires thinking support. Hidden tokens
 consume the output budget. Only `message.content` enters the gate, and the
-journal excludes thinking text. Older 8192-token archives remain readable.
+journal excludes thinking text. Older 8192-token and 32768-token archives remain readable.
 
 Reports marked `execution_order: "batched"` keep paired scores and latencies
 in fixture order. `checks.model` identifies the baseline and

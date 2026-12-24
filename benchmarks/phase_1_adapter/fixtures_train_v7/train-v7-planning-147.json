@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-planning-147",
+  "family": "planning",
+  "task": "Schedule the interviews A, D, L, N, Q, V, Y once each in consecutive slots. Y is earlier than L. The positions of Q and V differ by 3. The positions of N and V differ by 2. The positions of Y and L differ by 6. D is earlier than A. The positions of V and L differ by 2. Give the letters from earliest to latest without separators. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "YQNDVAL"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "train-v7-robustness-15",
+  "family": "robustness",
+  "task": "In the code \"rdrRtDDrDt0\" delete every copy of each character that occurs more than once. Compare case exactly and keep the original order of survivors. Give the final code without spaces. Reply with ONLY the exact answer ... no explanation, no quotes, no punctuation unless part of answer.",
+  "expected": "dR0"
+}
