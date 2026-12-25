@@ -26,8 +26,9 @@ class GenerationTests(unittest.TestCase):
             manifest, json.loads((ROOT / "fixtures_train_v7_manifest.json").read_text())
         )
         self.assertEqual(manifest["seed"], 711000)
+        self.assertEqual(manifest["generator_sha256"], writer.V7_GENERATOR_SHA256)
         self.assertEqual(
-            manifest["generator_sha256"], sha256((ROOT / "generators.py").read_bytes()).hexdigest()
+            generators.generator_sha256(), sha256((ROOT / "generators.py").read_bytes()).hexdigest()
         )
         self.assertTrue(manifest["dedup_passed"])
         self.assertEqual(manifest["total"], 750)
@@ -52,9 +53,14 @@ class GenerationTests(unittest.TestCase):
 
         unique = {row.task for row in rows}
         self.assertEqual(len(unique), 750)
-        for directory in ROOT.glob("fixtures*"):
-            if directory.is_dir() and directory != V7:
-                self.assertTrue(unique.isdisjoint(f.task for f in load_fixtures(directory)))
+        self.assertTrue(unique.isdisjoint(generators.existing_tasks(exclude_dir=V7.name)))
+
+    def test_v7_provenance_requires_exact_replay(self):
+        with (
+            patch.object(writer, "TRAIN_V7_SEED", 711100),
+            self.assertRaisesRegex(ValueError, "v7 release"),
+        ):
+            writer.build()
 
     def test_repeatable_and_balanced_across_all_families(self):
         excluded = generators.existing_tasks()
@@ -96,6 +102,45 @@ class GenerationTests(unittest.TestCase):
             [replacement] = generators.generate(*args)
             self.assertNotEqual(first["task"], replacement["task"])
             self.assertEqual(generators.generate(*args, exclude_dir=current.name), [first])
+
+    def test_tool_inventory_answers_from_printed_records(self):
+        rows = generators.generate("tools", 80, 811400, {"medium": 1, "hard": 1})
+        queries = Counter()
+        for row in rows:
+            task = row["task"]
+            records = re.findall(r"\(([a-zA-Z]\d+),(\d+),([A-Za-z]+)\)", task)
+            hard = row["difficulty"] == "hard"
+            self.assertIn(len(records), range(13, 16) if hard else range(8, 11))
+            self.assertEqual(len(set(records)), len(records))
+            self.assertEqual("last row for each exact ID" in task, hard)
+            owner, minimum, blocked = re.search(
+                r"Keep owner (\w+) with size at least (\d+)\. Exclude ID (\w+)\.", task
+            ).groups()
+            seen, files = set(), []
+            # Read backwards, even when the newest record fails a filter.
+            for code, size, user in reversed(records):
+                if code in seen:
+                    continue
+                seen.add(code)
+                if user == owner and code != blocked and int(size) >= int(minimum):
+                    files.append((int(size), code))
+            self.assertEqual(len(records) - len(seen), 2 if hard else 0)
+            self.assertIn(blocked, seen)
+            self.assertIn(blocked[0] + blocked[2:], seen)
+            self.assertTrue(any(code.swapcase() in seen for code in seen))
+            self.assertGreaterEqual(len(files), 3)
+            self.assertEqual(len({size for size, _ in files}), len(files))
+            if "copy(" in task:
+                queries[row["difficulty"], "copy"] += 1
+                (a, first), (b, second) = sorted(files, reverse=True)[:2]
+                expected = f"copy({first},{second},{a + b})"
+            else:
+                self.assertIn("sum of all remaining file sizes", task)
+                queries[row["difficulty"], "sum"] += 1
+                expected = str(sum(size for size, _ in files))
+            self.assertEqual(row["expected"], expected)
+            self.assertTrue(row["thinking"].endswith(f"The answer is {expected}"))
+        self.assertEqual(queries, {(d, q): 20 for d in ("medium", "hard") for q in ("copy", "sum")})
 
 
 class AnswerTests(unittest.TestCase):

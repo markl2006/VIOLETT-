@@ -1,6 +1,7 @@
 """Compare two local Ollama models on paired, exact-answer fixtures."""
 
 import asyncio
+import json
 import os
 import re
 import sys
@@ -13,7 +14,8 @@ from time import perf_counter_ns
 
 import httpx
 
-from violett.prime.gate import Fixture, gate, load_fixtures, score
+from violett.prime.gate import Fixture, gate, score
+from violett.prime.gate import load_fixtures as load_gate_fixtures
 from violett.prime.ollama import OllamaProvider
 from violett.prime.routing import Inference, ModelError
 from violett.prime.types import Budget, Finish, Intent, Message, Sensitivity, ToolCall
@@ -21,6 +23,7 @@ from violett.prime.types import Budget, Finish, Intent, Message, Sensitivity, To
 from .. import lab_trace
 from ..diagnostics import _models
 from ..local_models import _metadata
+from . import generators
 
 Verify = Callable[[], Awaitable[dict]]
 ArmContext = Callable[[OllamaProvider], AbstractAsyncContextManager[tuple[OllamaProvider, Verify]]]
@@ -58,6 +61,19 @@ def fixture_path(directory: str) -> Path:
     ):
         return Path(__file__).with_name(path.name)
     return path
+
+
+def calibrated_paths(directory: Path) -> list[Path]:
+    """Keep checkpoint JSON out of both the fingerprint and the scored pairs."""
+    caches = {generators.cache_name(family) for family in generators.FAMILIES}
+    return sorted(path for path in directory.glob("*.json") if path.name not in caches)
+
+
+def load_fixtures(directory: str | Path) -> list[Fixture]:
+    source = Path(directory)
+    if source.name != Path(HELDOUT_CALIBRATED_FIXTURES_DIR).name:
+        return load_gate_fixtures(source)
+    return [Fixture(**json.loads(path.read_bytes())) for path in calibrated_paths(source)]
 
 
 async def _answer(provider: OllamaProvider, text: str) -> str:

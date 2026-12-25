@@ -21,16 +21,23 @@ try:
     from violett.prime.routing import ModelError
 
     from . import evaluate as adapter
+    from .calibrate_heldout import quota_for
 finally:
     del sys.path[:2]
 
 
 def _fingerprint(directory: Path) -> str:
     """Only accept a complete local calibration with one distinct prompt per ID."""
-    expected = {f"calibrated-{family}-{n}": family for family in FAMILIES for n in range(1, 25)}
-    paths = sorted(directory.glob("*.json"))
+    expected = {
+        f"calibrated-{family}-{n}": family
+        for family in FAMILIES
+        for n in range(1, 2 * quota_for(family) + 1)
+    }
+    paths = adapter.calibrated_paths(directory)
     if directory.resolve() != directory or {p.stem for p in paths} != expected.keys():
-        raise ValueError("Run calibrate_heldout first. Expected 24 calibrated fixtures per family.")
+        raise ValueError(
+            f"Run calibrate_heldout first. Expected {len(expected)} calibrated fixtures."
+        )
     tasks = set()
     digest = sha256()
     for path in paths:
