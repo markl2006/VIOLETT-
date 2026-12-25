@@ -25,13 +25,23 @@ def generator_sha256() -> str:
     return sha256(Path(__file__).read_bytes()).hexdigest()
 
 
+def cache_name(family: str) -> str:
+    return f".cache-{family}.json"
+
+
 def existing_tasks(*, exclude_dir: str | None = None) -> set[str]:
-    """Exclude only an output directory being regenerated from the same seed."""
-    return {
-        json.loads(path.read_text(encoding="utf-8"))["task"]
-        for path in ROOT.glob("fixtures*/*.json")
-        if path.parent.name != exclude_dir
-    }
+    """Reserve even the prompts of a partially completed calibration for evaluation."""
+    tasks = set()
+    caches = {cache_name(family) for family in FAMILIES}
+    for path in ROOT.glob("fixtures*/*.json"):
+        if path.parent.name == exclude_dir:
+            continue
+        row = json.loads(path.read_text(encoding="utf-8"))
+        if path.name in caches and path.parent.name == "fixtures_heldout_calibrated":
+            tasks.update(fixture["task"] for fixture in row["fixtures"])
+        else:
+            tasks.add(row["task"])
+    return tasks
 
 
 def _clock(minutes):
@@ -468,6 +478,67 @@ def _billing(rng, level):
     )
 
 
+def _inventory(rng, level):
+    """Build a file listing with near matches that each violate one filter."""
+    count = rng.randint(8, 10) if level == 1 else rng.randint(11, 13)
+    prefix = rng.choice(ascii_uppercase + ascii_lowercase)
+    codes = [f"{prefix}{n:02d}" for n in rng.sample(range(100), count - 2)]
+    key, boundary, small, *others = codes
+    blocked = prefix + "0" + key[1:]
+    owner = rng.choice(("Ari", "Mia", "Ren", "Sam", "Kai"))
+    decoy = owner.upper()
+    minimum = rng.randint(100, 499)
+    # Distinct qualifying sizes make the ranking unique.
+    size, *sizes = rng.sample(range(minimum + 1, minimum + 400), len(others) + 1)
+    rows = [
+        (key, size, owner),
+        (key.swapcase(), size, decoy),
+        (blocked, minimum + 500, owner),
+        (boundary, minimum, owner),
+        (small, minimum - 1, owner),
+    ]
+    for i, (code, value) in enumerate(zip(others, sizes, strict=True)):
+        rows.append((code, value, owner if i == 0 else rng.choice((owner, decoy))))
+    rng.shuffle(rows)
+    task = "A file tool lists (id,size,owner) rows from oldest to newest. "
+    if level == 2:
+        # Both an old size and an old owner would change the selection.
+        for stale in [(key, minimum - 2, owner), (key.swapcase(), minimum + 450, owner)]:
+            latest = next(i for i, row in enumerate(rows) if row[0] == stale[0])
+            rows.insert(rng.randint(0, latest), stale)
+        task += "Keep only the last row for each exact ID before applying any filters. "
+    task += ", ".join(f"({code},{value},{user})" for code, value, user in rows)
+    task += (
+        f". Match case and leading zeros exactly. Keep owner {owner} with size at least "
+        f"{minimum}. Exclude ID {blocked}. "
+    )
+    latest_files = {code: (value, user) for code, value, user in rows}
+    eligible = [
+        (code, value)
+        for code, (value, user) in latest_files.items()
+        if user == owner and value >= minimum and code != blocked
+    ]
+    eligible.sort(key=lambda item: item[1], reverse=True)
+    facts = "Eligible files by size: " + ", ".join(f"{k}={v}" for k, v in eligible) + "."
+    return task, eligible, facts
+
+
+def _file_total(rng, level):
+    task, files, facts = _inventory(rng, level)
+    task += "Give the sum of all remaining file sizes in digits."
+    return task, str(sum(size for _, size in files)), facts
+
+
+def _file_copy(rng, level):
+    task, files, facts = _inventory(rng, level)
+    task += (
+        "Give copy(id1,id2,total) without spaces for the two largest remaining files, "
+        "largest first. Use the sum of their two sizes as total."
+    )
+    (first, a), (second, b) = files[:2]
+    return task, f"copy({first},{second},{a + b})", f"{facts} Sum the first two sizes."
+
+
 _TEMPLATES = {
     "memory": (_deck, _recent, _lockers),
     "planning": (_lineup, _journey, _deadline),
@@ -504,12 +575,14 @@ def generate(
     difficulty_mix: dict[str, float] | None = None,
     *,
     exclude_dir: str | None = None,
+    legacy_tools: bool = False,
 ) -> list[dict[str, str]]:
     """Return distinct tasks, mixing templates evenly within each difficulty.
 
     The default split is even. A mapping such as {"medium": 1, "hard": 2}
     sets relative weights. Regeneration may omit the writer's own output directory
     from the exclusion set. Ordinary generation excludes every bundled fixture.
+    Use legacy_tools solely to reproduce the original v7 corpus.
     """
     if family not in _TEMPLATES:
         raise ValueError(f"Unknown family: {family}")
@@ -522,6 +595,8 @@ def generate(
     for level in _levels(count, difficulty_mix, rng):
         if not pools[level]:
             pools[level] = list(_TEMPLATES[family])
+            if family == "tools" and level > 0 and not legacy_tools:
+                pools[level] = [_file_total, _file_copy]
             rng.shuffle(pools[level])
         make = pools[level].pop()
         for _ in range(100):

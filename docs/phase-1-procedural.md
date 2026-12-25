@@ -18,8 +18,10 @@ generates 50 easy, 50 medium and 50 hard examples in `fixtures_train_v7`.
 Each JSON file contains only the ID, family, task and expected answer.
 The separate `fixtures_train_v7.thinking.json` maps each ID to a computed
 solution. The manifest records the seed, generator SHA-256, counts and
-deduplication result. Regeneration excludes the destination itself from
-duplicate detection so a repeat run can reproduce the same files.
+deduplication result. Replay uses the original tools templates and preserves
+the original generator revision in the v7 manifest. The writer checks a
+digest of all 750 fixtures and explanations before writing. New calibration
+runs use the current generator and record its SHA-256 separately.
 
 ## Prepare for live collection
 
@@ -46,22 +48,42 @@ if ($LASTEXITCODE) { throw 'Calibration failed. Review the counts before continu
 For each family, calibration starts with 40 tasks at each difficulty and
 probes `qwen3.5:9b` with the benchmark's deterministic thinking profile.
 It adds batches of 20 targeting the missing outcome, up to 200 candidates
-per family. Budget for 600 to 1,000 calls. If any family lacks 12 passes
-or 12 failures, the program stops before replacing the current set.
+per family. Budget for 600 to 1,000 calls on the first run. Medium and hard
+tools prompts include lookalike file IDs, case-sensitive owner and size
+filters, exclusions and sums. Hard tasks also require resolving conflicting
+updates in order before applying filters.
 
-A completed set contains 24 examples per family. Its **60/120 selection
-score is fixed by design**. A fresh baseline run can differ. Use this set
+| Family | Passes | Misses | Selected |
+| --- | ---: | ---: | ---: |
+| Memory | 12 | 12 | 24 |
+| Planning | 12 | 12 | 24 |
+| Reasoning | 12 | 12 | 24 |
+| Robustness | 12 | 12 | 24 |
+| Tools | 6 | 6 | 12 |
+| Total | 54 | 54 | 108 |
+
+The **54/108 selection score is fixed by design**. Tools contributes half
+as many pairs as each other family. A fresh baseline run can differ. Use this set
 to compare models on the same prompts, and keep the original extended
 held-out suite as the primary gate. The shared generator templates also mean
 these scores measure transfer within known task types.
 
 The directory `benchmarks/phase_1_adapter/fixtures_heldout_calibrated/`
 and its sibling `fixtures_heldout_calibrated_manifest.json` stay local to
-the checkout. Save them together. Review `model_errors` and
+the checkout. Each completed family immediately writes a `.cache-<family>.json`
+file in that directory. If a family falls short, the final fixtures and
+manifest stay unpublished. Rerun the same command to reuse completed families.
+Only the families with missing checkpoints need model calls. The evaluator
+excludes these files from both the fixture count and the report fingerprint.
+
+Keep the directory and manifest together. Review `model_errors` and
 `selected_model_errors` in the manifest. Generation failures count as
 misses, with regular incorrect answers preferred when filling the quota.
-Use `--force` only for a deliberate replacement. The original held-out
-directories and Run All suite list stay unchanged.
+Calibration checks cached IDs, task uniqueness, schema, counts and the model
+and generator profile before reuse. Use `--force` to discard all checkpoints
+and probe every family again. If a replacement stops partway through, leave
+the previous fixtures and manifest intact and rerun without `--force` to resume.
+The original held-out directories and Run All suite list stay unchanged.
 
 ## Evaluate the approved pair
 
@@ -79,7 +101,7 @@ if ($LASTEXITCODE) { throw 'Calibrated evaluation failed.' }
 By default it reads `%LOCALAPPDATA%\VIOLETT\LabAgent\approval.json`
 and creates `runtime/phase_1_adapter_calibrated.json`. Use `--approval`
 for another local approval file and `--output` for a fresh report filename.
-It evaluates 120 baseline calls and then 120 candidate calls. Compare
+It evaluates 108 baseline calls and then 108 candidate calls. Compare
 `fixtures_sha256` across reports to confirm they used the same rows. Review
 `baseline_error` and `candidate_error` for zero scores caused by model errors.
 
